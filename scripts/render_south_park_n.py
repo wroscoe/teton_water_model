@@ -15,10 +15,10 @@ Exact phone-first 1080x1350 visual standard (matching render_pfas_social.py):
       * 14-24 s: 2026 -> 2036 Mitigated Scenario B (2027–2031 Sewer + WWTP Fix: staggered -85% S. Hwy 89 sewer + -90% WWTP mechanical BNR/liner upgrade across ~3.8 yr Zone-4 vadose lag)
 
 Strict owned outputs:
-  - /srv/work/powjh-water-map/static/media/south_park_n.mp4
-  - /srv/work/powjh-water-map/static/media/south_park_n.gif
-  - /srv/work/powjh-water-map/static/media/south_park_n_2026.png
-  - /srv/work/powjh-water-map/static/media/south_park_n_2036_ab.png
+  - /hd2/data/powjh-water-map/media/south_park_n.mp4
+  - /hd2/data/powjh-water-map/media/south_park_n.gif
+  - /hd2/data/powjh-water-map/media/south_park_n_2026.png
+  - /hd2/data/powjh-water-map/media/south_park_n_2036_ab.png
 """
 
 from __future__ import annotations
@@ -49,7 +49,7 @@ import shapefile
 # ---------------------------------------------------------------------------
 ROOT_DIR = Path("/srv/work/powjh-water-map")
 DATA_DIR = ROOT_DIR / "data"
-MEDIA_DIR = ROOT_DIR / "static" / "media"
+MEDIA_DIR = Path("/hd2/data/powjh-water-map/media")  # rendered media lives outside git
 CACHE_DIR = Path("/hd2/cache/powjh-water-map")
 
 GPU_NPZ_PATH = CACHE_DIR / "mf6" / "gpu" / "gpu_south_park_n.npz"

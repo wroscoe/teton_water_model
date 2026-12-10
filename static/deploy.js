@@ -100,7 +100,7 @@ function renderArchSvg(optionId, bucketName, region) {
         <text x="514" y="79" font-size="9.8" fill="#1d2320">• /water/index.html, *.js, *.css</text>
         <text x="514" y="95" font-size="9.8" fill="#1d2320">• /water/data/*.json, VPL1 + 6× VPH2 plumes</text>
         <text x="514" y="111" font-size="9.8" fill="#1d2320">• /water/tiles/geology/{z}/{x}/{y}.pbf (gzip)</text>
-        <text x="514" y="127" font-size="9.8" fill="#1d2320">• /water/media/*.mp4, *.gif (HTTP Range)</text>
+        <text x="514" y="127" font-size="9.8" fill="#1d2320">• /water/media/card_*.png (story thumbnails)</text>
         <text x="514" y="142" font-size="9.2" fill="#5a625e">Updated via single aws s3 / rclone sync</text>
 
         <!-- USGS Direct CORS -->
@@ -279,7 +279,7 @@ function buildCommands(bucket, region, syncTool) {
   --out ./dist/spaces_dist \\
   --write-manifest data/deploy_manifest.json`;
 
-  const step2Aws = `# 1) Upload HTML, JS, CSS, JSON/GeoJSON, flow_field.bin, and story media
+  const step2Aws = `# 1) Upload HTML, JS, CSS, JSON/GeoJSON, flow_field.bin, and card thumbnails
 aws s3 sync ./dist/spaces_dist/ \\
   s3://${safeBucket}/water/ \\
   --endpoint-url ${endpoint} \\
@@ -379,7 +379,7 @@ function stageLabel(stage) {
     case "on_demand_layer":
       return "On-demand layer";
     case "on_demand_media":
-      return "On-demand #pfas media";
+      return "On-demand media";
     default:
       return stage || "—";
   }
@@ -465,7 +465,7 @@ export function renderDeployPage(containerEl, manifest) {
       <h1 class="briefing-h1">Static CDN &amp; Object Storage Deployment Playbook</h1>
       <p class="briefing-lead">
         <strong>Yes — the entire site can live 100% statically in S3-compatible object storage (${esc(region)}).</strong>
-        HTML, native ES modules, Leaflet/Three.js, JSON/GeoJSON datasets, the binary Darcy flow grid, story media, and all ${esc(tileCountStr)} pre-gzipped geology MVT tiles stream straight from object storage behind a 4-line reverse proxy.
+        HTML, native ES modules, Leaflet/Three.js, JSON/GeoJSON datasets, the binary Darcy flow grid, card thumbnails, and all ${esc(tileCountStr)} pre-gzipped geology MVT tiles stream straight from object storage behind a 4-line reverse proxy.
         No Python server, no Docker container, no systemd unit, and zero frontend build steps are required.
       </p>
       <div class="briefing-meta-row num">

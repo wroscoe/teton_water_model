@@ -19,7 +19,7 @@ Built with zero frontend build steps (plain HTML, CSS, native ES modules, Leafle
 
 ## Quick Start
 
-Requires Python 3.12 stdlib only to serve (once `data/` and `static/media/` are populated locally or generated via `scripts/`):
+Requires Python 3.12 stdlib only to serve (once `data/` is populated locally or generated via `scripts/`):
 
 ```bash
 python3 server.py
@@ -34,7 +34,7 @@ python3 server.py --base-path /water
 
 ## Data & Media Pipeline
 
-Precomputed normalized datasets (`data/`, using the compact `VPH2` 112-year plume format at `3.74 MB` raw / `1.67 MB` gzip) and rendered story animations (`static/media/`) are included so the app runs out-of-the-box locally and on GitHub Pages. To regenerate them from upstream public APIs and 3D GPU models:
+Precomputed normalized datasets (`data/`, using the compact `VPH2` 112-year plume format at `3.74 MB` raw / `1.67 MB` gzip) are included so the app runs out-of-the-box locally and on GitHub Pages. Rendered story animations are not tracked: render scripts write them to `/hd2/data/powjh-water-map/media`. To regenerate them from upstream public APIs and 3D GPU models:
 
 ### 1. Public Data & Geology Refresh
 ```bash

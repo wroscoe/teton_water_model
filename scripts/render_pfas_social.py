@@ -27,9 +27,9 @@ Grounded strictly in local GPU 3D model outputs and verified public records:
   - /hd2/cache/powjh-water-map/tetonwy/roads_shp.zip (Teton County real road network)
 
 Outputs:
-  - static/media/jac_pfas_plume.mp4   (1080x1080, 30 fps, 24.0 s, H.264 NVENC faststart)
-  - static/media/jac_pfas_plume.gif   (<=10 MB 2-pass palette GIF)
-  - static/media/jac_pfas_poster.png  (1080x1080, TODAY Dec 2026 editorial poster)
+  - /hd2/data/powjh-water-map/media/jac_pfas_plume.mp4   (1080x1080, 30 fps, 24.0 s, H.264 NVENC faststart)
+  - /hd2/data/powjh-water-map/media/jac_pfas_plume.gif   (<=10 MB 2-pass palette GIF)
+  - /hd2/data/powjh-water-map/media/jac_pfas_poster.png  (1080x1080, TODAY Dec 2026 editorial poster)
   - data/pfas_airport_story.json      (structured story metadata, GPU 3D metrics & 11/11 well table)
   - /hd2/cache/powjh-water-map/pfas_qa/gpu_{1980,2023,2026_today,2036_jackson}.png
 
@@ -66,7 +66,7 @@ import shapefile
 
 ROOT_DIR = Path("/srv/work/powjh-water-map")
 DATA_DIR = ROOT_DIR / "data"
-MEDIA_DIR = ROOT_DIR / "static" / "media"
+MEDIA_DIR = Path("/hd2/data/powjh-water-map/media")  # rendered media lives outside git
 CACHE_DIR = Path("/hd2/cache/powjh-water-map")
 QA_DIR = CACHE_DIR / "pfas_qa"
 

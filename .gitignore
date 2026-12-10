@@ -12,3 +12,14 @@ local_outreach/
 *.log
 *.tmp
 *.bak
+
+# Rendered story/gallery media lives outside git: /hd2/data/powjh-water-map/media
+# (only static/media/card_*.png thumbnails are tracked)
+static/media/**/*.mp4
+static/media/**/*.gif
+static/media/**/*.webm
+static/media/flow_vectors/
+static/media/fish_creek_n*
+static/media/south_park_n*
+static/media/jackson_benzene*
+static/media/jac_pfas*

@@ -15,10 +15,10 @@ Visual standard matches scripts/render_pfas_social.py:
               with live Fish Creek N load reduction & source-share comparison bars
 
 Strict owned outputs:
-  - /srv/work/powjh-water-map/static/media/fish_creek_n.mp4
-  - /srv/work/powjh-water-map/static/media/fish_creek_n.gif
-  - /srv/work/powjh-water-map/static/media/fish_creek_n_2026.png
-  - /srv/work/powjh-water-map/static/media/fish_creek_n_2036_ab.png
+  - /hd2/data/powjh-water-map/media/fish_creek_n.mp4
+  - /hd2/data/powjh-water-map/media/fish_creek_n.gif
+  - /hd2/data/powjh-water-map/media/fish_creek_n_2026.png
+  - /hd2/data/powjh-water-map/media/fish_creek_n_2036_ab.png
 """
 
 from __future__ import annotations
@@ -49,7 +49,7 @@ import shapefile
 # ---------------------------------------------------------------------------
 ROOT_DIR = Path("/srv/work/powjh-water-map")
 DATA_DIR = ROOT_DIR / "data"
-MEDIA_DIR = ROOT_DIR / "static" / "media"
+MEDIA_DIR = Path("/hd2/data/powjh-water-map/media")  # rendered media lives outside git
 CACHE_DIR = Path("/hd2/cache/powjh-water-map")
 
 GPU_NPZ_PATH = CACHE_DIR / "mf6" / "gpu" / "gpu_fish_creek_n.npz"

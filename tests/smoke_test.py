@@ -613,18 +613,7 @@ class DataSchemaAndPrivacyTests(unittest.TestCase):
         gpu_ids = {w["well_id"] for w in gpu["well_verification_11"]}
         self.assertEqual(mf6_ids, gpu_ids)
 
-        media_dir = ROOT_DIR / "static" / "media"
-        for fname in (
-            "jac_pfas_3way_compare.mp4",
-            "jac_pfas_3way_compare.gif",
-            "jac_pfas_3way_2026_today.png",
-            "jac_pfas_3way_2036_outlook.png",
-        ):
-            mp = media_dir / fname
-            self.assertTrue(mp.is_file(), f"Missing 3-way comparison media file: {fname}")
-            self.assertGreater(mp.stat().st_size, 10_000, f"Unexpectedly small media file: {fname}")
-
-    def test_gpu_3d_studies_schema_and_media(self) -> None:
+    def test_gpu_3d_studies_schema(self) -> None:
         fc = self._load_json("gpu_fish_creek_n.json")
         for key in (
             "generated_at",
@@ -724,25 +713,6 @@ class DataSchemaAndPrivacyTests(unittest.TestCase):
         self.assertIn("secondary_50_s_millward_100ppb_smear", jb["sensitivity"])
         self.assertIn("cumulative_3site_750gpm_on_mogul_plume", jb["sensitivity"])
 
-        media_dir = ROOT_DIR / "static" / "media"
-        for fname in (
-            "fish_creek_n.mp4",
-            "fish_creek_n.gif",
-            "fish_creek_n_2026.png",
-            "fish_creek_n_2036_ab.png",
-            "south_park_n.mp4",
-            "south_park_n.gif",
-            "south_park_n_2026.png",
-            "south_park_n_2036_ab.png",
-            "jackson_benzene.mp4",
-            "jackson_benzene.gif",
-            "jackson_benzene_dewater_2026.png",
-            "jackson_benzene_3way_compare.png",
-        ):
-            mp = media_dir / fname
-            self.assertTrue(mp.is_file(), f"Missing 3D GPU study media file: {fname}")
-            self.assertGreater(mp.stat().st_size, 10_000, f"Unexpectedly small media file: {fname}")
-
     def test_export_static_bundle_script(self) -> None:
         scripts_dir = str(ROOT_DIR / "scripts")
         if scripts_dir not in sys.path:
@@ -809,10 +779,9 @@ class DataSchemaAndPrivacyTests(unittest.TestCase):
             self.assertEqual(hb_manifest_entry.get("load_stage"), "on_demand_tab")
             self.assertLess(hb_manifest_entry.get("raw_bytes", 999_999), 120_000)
             self.assertLess(hb_manifest_entry.get("gzip_bytes", 999_999), 40_000)
-            self.assertTrue((out_dir / "media" / "jac_pfas_3way_compare.mp4").is_file())
-            self.assertTrue((out_dir / "media" / "fish_creek_n.mp4").is_file())
-            self.assertTrue((out_dir / "media" / "south_park_n.mp4").is_file())
-            self.assertTrue((out_dir / "media" / "jackson_benzene.mp4").is_file())
+            self.assertTrue((out_dir / "media" / "card_pfas.png").is_file())
+            self.assertFalse((out_dir / "media" / "flow_vectors").exists())
+            self.assertFalse((out_dir / "flow_gallery.html").exists())
             self.assertLess(manifest["totals"]["initial_map_load_gzip_bytes"], 1_048_576)
             self.assertFalse((out_dir / "data" / "geology.mbtiles").exists())
             self.assertFalse((out_dir / "data" / "geology_analog_vectorized.geojson").exists())
@@ -1910,74 +1879,13 @@ class ServerHttpSmokeTests(unittest.TestCase):
             self.assertIn("javascript", hdrs.get("content-type", ""))
             self.assertGreater(len(body), 1000)
 
-        # Verify 3-way PFAS comparison MP4 loads cleanly with HTTP Range support
-        conn = http.client.HTTPConnection(self.host, self.port, timeout=15)
-        try:
-            conn.request("GET", "/media/jac_pfas_3way_compare.mp4", headers={"Range": "bytes=0-63"})
-            resp = conn.getresponse()
-            chunk = resp.read()
-            hdrs = {k.lower(): v for k, v in resp.getheaders()}
-            self.assertEqual(resp.status, 206)
-            self.assertEqual(hdrs.get("content-type"), "video/mp4")
-            self.assertEqual(hdrs.get("accept-ranges"), "bytes")
-            self.assertEqual(len(chunk), 64)
-            self.assertIn(b"ftyp", chunk[:32])
-        finally:
-            conn.close()
-
-        for media_path, expected_ct in (
-            ("/media/jac_pfas_3way_2026_today.png", "image/png"),
-            ("/media/jac_pfas_3way_2036_outlook.png", "image/png"),
-        ):
+        # Home page Tools and Stories card thumbnails (the only media tracked in git)
+        for card in ("capture", "flow3d", "hoback", "lab", "mogul", "pfas", "pubplace", "wells3d"):
+            media_path = f"/media/card_{card}.png"
             st_m, hdrs_m, body_m = self._get(media_path, accept_gzip=False)
-            self.assertEqual(st_m, 200)
-            self.assertEqual(hdrs_m.get("content-type"), expected_ct)
-            self.assertGreater(len(body_m), 100_000)
-
-    def test_gpu_3d_studies_assets_and_mp4_range(self) -> None:
-        st, hdrs, body = self._get("/models_3d.js", accept_gzip=True)
-        self.assertEqual(st, 200)
-        self.assertIn("javascript", hdrs.get("content-type", ""))
-        self.assertGreater(len(body), 1000)
-
-        conn = http.client.HTTPConnection(self.host, self.port, timeout=15)
-        try:
-            for mp4_path in (
-                "/media/fish_creek_n.mp4",
-                "/media/south_park_n.mp4",
-                "/media/jackson_benzene.mp4",
-            ):
-                conn.request("GET", mp4_path, headers={"Range": "bytes=0-63"})
-                resp = conn.getresponse()
-                chunk = resp.read()
-                rhdrs = {k.lower(): v for k, v in resp.getheaders()}
-                self.assertEqual(resp.status, 206, f"Expected 206 Range response for {mp4_path}")
-                self.assertEqual(rhdrs.get("content-type"), "video/mp4")
-                self.assertEqual(rhdrs.get("accept-ranges"), "bytes")
-                self.assertEqual(len(chunk), 64)
-                self.assertIn(b"ftyp", chunk[:32])
-
-                conn.request("HEAD", mp4_path)
-                hresp = conn.getresponse()
-                hresp.read()
-                hhdrs = {k.lower(): v for k, v in hresp.getheaders()}
-                self.assertEqual(hresp.status, 200)
-                self.assertGreater(int(hhdrs.get("content-length", "0")), 1_000_000)
-        finally:
-            conn.close()
-
-        for poster_path in (
-            "/media/fish_creek_n_2026.png",
-            "/media/fish_creek_n_2036_ab.png",
-            "/media/south_park_n_2026.png",
-            "/media/south_park_n_2036_ab.png",
-            "/media/jackson_benzene_dewater_2026.png",
-            "/media/jackson_benzene_3way_compare.png",
-        ):
-            st_p, hdrs_p, body_p = self._get(poster_path, accept_gzip=False)
-            self.assertEqual(st_p, 200)
-            self.assertEqual(hdrs_p.get("content-type"), "image/png")
-            self.assertGreater(len(body_p), 100_000)
+            self.assertEqual(st_m, 200, f"Expected 200 for {media_path}")
+            self.assertEqual(hdrs_m.get("content-type"), "image/png")
+            self.assertGreater(len(body_m), 50_000)
 
     def test_ecoli_route_and_assets(self) -> None:
         status, _, html = self._get("/")

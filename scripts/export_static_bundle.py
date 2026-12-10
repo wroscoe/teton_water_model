@@ -86,10 +86,6 @@ ON_DEMAND_TAB_DATA_FILES: set[str] = {
     "public_records_guide.json",
 }
 
-SOCIAL_MEDIA_DATA_PREFIXES: tuple[str, ...] = (
-    "jac_pfas_3way_compare.",
-)
-
 ON_DEMAND_VENDOR_FILES: set[str] = {
     "vendor/three.module.min.js",
     "vendor/OrbitControls.js",
@@ -100,8 +96,6 @@ def classify_data_file(name: str) -> tuple[str, str]:
     """Return (category, load_stage) for a runtime file under data/."""
     if name in LEGACY_GEOLOGY_FILES:
         return "lazy_geology_data", "on_demand_layer"
-    if name.startswith(SOCIAL_MEDIA_DATA_PREFIXES):
-        return "social_media", "on_demand_media"
     if name in INITIAL_MAP_DATA_FILES:
         return "core_data", "initial_map"
     if name in ON_DEMAND_LAYER_FILES:
@@ -173,15 +167,6 @@ def _cache_control_for(rel_path: str, category: str) -> str:
 
 
 def _feature_matrix(static_dir: Path | None = None) -> list[dict[str, str]]:
-    has_3way_media = bool(
-        static_dir
-        and (static_dir / "media").is_dir()
-        and any((static_dir / "media").glob("jac_pfas_3way_compare.*"))
-    )
-    pfas_media_dep = "data/*.json + media/jac_pfas_plume.{mp4,gif}"
-    if has_3way_media:
-        pfas_media_dep += " + media/jac_pfas_3way_compare.*"
-
     return [
         {
             "feature": "Map + 1:24k MVT Geology",
@@ -233,11 +218,11 @@ def _feature_matrix(static_dir: Path | None = None) -> list[dict[str, str]]:
             "explanation": "WebGL Three.js terrain and 3D well-casing viewer loads lazily on demand from static files.",
         },
         {
-            "feature": "Briefing / Actions / Risks / PFAS Video",
+            "feature": "Briefing / Actions / Risks / Records",
             "status": "full",
             "status_label": "100% Static",
-            "runtime_dependency": pfas_media_dep,
-            "explanation": "All editorial tabs, 36-document POWJH synthesis, deploy guide, and HTTP Range-seekable PFAS MP4/GIF assets stream statically from Spaces.",
+            "runtime_dependency": "data/*.json",
+            "explanation": "All editorial tabs, the 36-document POWJH synthesis, and the deploy guide load statically from Spaces.",
         },
         {
             "feature": "112-Year 3D Valley Plumes (Two-Tier VPL1 + VPH2)",
@@ -376,11 +361,11 @@ def export_static_bundle(
         },
         "social_media": {
             "id": "social_media",
-            "label": "3D GPU & PFAS Media Assets (MP4, GIF, Posters)",
+            "label": "Home Card Thumbnails (PNG)",
             "file_count": 0,
             "raw_bytes": 0,
             "gzip_bytes": 0,
-            "notes": "Loaded lazily on #pfas and #models (JAC PFAS, Fish Creek N, South Park NO3/NH3, Jackson Benzene MP4/GIF/posters); Spaces natively supports HTTP Range requests for video seeking.",
+            "notes": "Home page Tools and Stories card thumbnails (static/media/card_*.png). Rendered story animations and the flow-vector gallery live outside the repo (/hd2/data/powjh-water-map/media) and are not deployed.",
             "cache_control": "public, max-age=86400",
             "content_encoding": "identity (already compressed)",
         },
@@ -422,7 +407,6 @@ def export_static_bundle(
             category = "vendor_libs"
             load_stage = "on_demand_tab" if rel in ON_DEMAND_VENDOR_FILES else "initial_map"
         elif rel.startswith("media/"):
-            # Includes jac_pfas_plume.* and jac_pfas_3way_compare.* when present.
             category = "social_media"
             load_stage = "on_demand_media"
         else:

@@ -12,7 +12,7 @@ Example:
         --title "Depth-Resolved Groundwater Flow Vectors Across Jackson Hole" \\
         --summary "3D hydrogeologic flow paths show shallow vs. deep aquifer velocities across the valley floor." \\
         --body "Shallow alluvial flow responds rapidly to seasonal Snake River recharge..." \\
-        --visual static/media/flow_vectors/flow_vectors.gif \\
+        --visual /hd2/data/powjh-water-map/media/flow_vectors/flow_composite_all_annual.gif \\
         --alt "Animated depth-resolved groundwater flow vectors" \\
         --caption "Simulated shallow and deep flow vectors across the alluvial aquifer." \\
         --source "USGS NWIS Groundwater Data|Well water-level observations in Teton County, WY|https://waterdata.usgs.gov/wy/nwis/gw" \\
@@ -26,6 +26,7 @@ import argparse
 import hashlib
 import json
 import mimetypes
+import os
 import re
 import shutil
 import sys
@@ -43,7 +44,9 @@ DEFAULT_TAGS = ["water"]
 DEFAULT_KIND = "water"
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
-FLOW_VECTORS_MANIFEST = REPO_ROOT / "static" / "media" / "flow_vectors" / "manifest.json"
+# Rendered media (story animations, flow-vector gallery) lives outside git.
+MEDIA_DIR = Path(os.environ.get("POWJH_MEDIA_DIR") or "/hd2/data/powjh-water-map/media")
+FLOW_VECTORS_MANIFEST = MEDIA_DIR / "flow_vectors" / "manifest.json"
 
 SUPPORTED_MEDIA_TYPES: dict[str, tuple[str, str]] = {
     ".gif": ("image/gif", "image"),
@@ -184,14 +187,18 @@ def normalize_tags(raw_tags: list[str] | None) -> list[str]:
 
 
 def _resolve_manifest_path(raw_path: str, manifest_dir: Path) -> Path | None:
-    """Resolve a media path from a manifest relative to manifest dir or repo root."""
+    """Resolve a media path from a manifest relative to the manifest, media root, or repo root."""
     p = Path(raw_path)
     if p.is_absolute():
         return p if p.is_file() else None
-    for base in (manifest_dir, REPO_ROOT / "static", REPO_ROOT):
+    # Manifest paths look like "media/flow_vectors/<name>"; manifest_dir.parent.parent is the media root's parent.
+    for base in (manifest_dir, manifest_dir.parent.parent, REPO_ROOT / "static", REPO_ROOT):
         cand = base / p
         if cand.is_file():
             return cand
+    cand = manifest_dir / p.name
+    if cand.is_file():
+        return cand
     return None
 
 

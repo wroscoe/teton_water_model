@@ -442,7 +442,7 @@ export function createWikiView(
           <p class="doc-kicker" style="margin:0 0 4px 0;color:var(--amber);">Static Code Preview · Data Not Hosted Here</p>
           <h3 style="margin:0 0 6px 0;font-size:16px;color:var(--ink);">${esc(secTitle)} requires the generated <code>data/</code> bundle</h3>
           <p class="briefing-p" style="margin:0 0 12px 0;">
-            Large normalized agency datasets (<code>data/</code>) and story videos (<code>static/media/</code>) are excluded from the GitHub repository to keep it lightweight.
+            The generated <code>data/</code> bundle could not be loaded here.
             To view this section with full records, run locally (<code>python3 server.py</code>) or deploy the exported static Spaces bundle.
           </p>
           <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;">

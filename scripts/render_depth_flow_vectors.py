@@ -36,7 +36,7 @@ from PIL import Image, ImageDraw, ImageFont
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 DATA_DIR = REPO_ROOT / "data"
-DEFAULT_OUT_DIR = REPO_ROOT / "static" / "media" / "flow_vectors"
+DEFAULT_OUT_DIR = Path("/hd2/data/powjh-water-map/media/flow_vectors")  # rendered media lives outside git
 
 MF6_CACHE = Path("/hd2/cache/powjh-water-map/mf6")
 GRID_3D_NPZ = MF6_CACHE / "grid_3d.npz"

@@ -11,10 +11,10 @@ Reads exact outputs from run_gpu_jackson_benzene.py:
   - /srv/work/powjh-water-map/data/impaired_streams.geojson (Flat Creek)
 
 Owned Outputs:
-  - /srv/work/powjh-water-map/static/media/jackson_benzene.mp4          (1080x1350, 30 fps, 24 s, h264_nvenc -cq 25 -g 60)
-  - /srv/work/powjh-water-map/static/media/jackson_benzene.gif          (<= 10.0 MB, 2-pass palette GIF)
-  - /srv/work/powjh-water-map/static/media/jackson_benzene_dewater_2026.png (1080x1350, 400 GPM phone poster)
-  - /srv/work/powjh-water-map/static/media/jackson_benzene_3way_compare.png (1920x1080, 3-panel 0 vs 150 vs 400 GPM)
+  - /hd2/data/powjh-water-map/media/jackson_benzene.mp4          (1080x1350, 30 fps, 24 s, h264_nvenc -cq 25 -g 60)
+  - /hd2/data/powjh-water-map/media/jackson_benzene.gif          (<= 10.0 MB, 2-pass palette GIF)
+  - /hd2/data/powjh-water-map/media/jackson_benzene_dewater_2026.png (1080x1350, 400 GPM phone poster)
+  - /hd2/data/powjh-water-map/media/jackson_benzene_3way_compare.png (1920x1080, 3-panel 0 vs 150 vs 400 GPM)
 
 Visual Standard (matching render_pfas_social.py):
   - Phone-first 1080x1350: HEADER_H=172, MAP_W=1032, MAP_H=1020, FOOTER_Y0=1192
@@ -52,7 +52,7 @@ import shapefile
 # ---------------------------------------------------------------------------
 ROOT_DIR = Path("/srv/work/powjh-water-map")
 DATA_DIR = ROOT_DIR / "data"
-MEDIA_DIR = ROOT_DIR / "static" / "media"
+MEDIA_DIR = Path("/hd2/data/powjh-water-map/media")  # rendered media lives outside git
 CACHE_DIR = Path("/hd2/cache/powjh-water-map")
 GPU_DIR = CACHE_DIR / "mf6" / "gpu"
 

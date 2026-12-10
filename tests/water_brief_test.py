@@ -188,6 +188,29 @@ class WaterBriefBuilderTest(unittest.TestCase):
         self.assertEqual(len(data["media"]), 2)
         self.assertGreaterEqual(len(data["sources"]), 1)
 
+    def test_manifest_media_paths_resolve_outside_repo(self) -> None:
+        # Real manifests (render_depth_flow_vectors.py) store paths as "media/flow_vectors/<name>"
+        # relative to the media root's parent, and the media root now lives outside git.
+        manifest_dir = self.tmp / "media" / "flow_vectors"
+        manifest_dir.mkdir(parents=True)
+        (manifest_dir / "vectors.gif").write_bytes(TINY_GIF)
+        manifest_path = manifest_dir / "manifest.json"
+        manifest_path.write_text(
+            json.dumps({"composite": {"depths_ft": [25, 95], "files": {"gif": "media/flow_vectors/vectors.gif"}}}),
+            encoding="utf-8",
+        )
+        out_dir = self.tmp / "bundle_outside_repo"
+        rc = bwb.main(
+            ["--preset", "depth-vectors", "--manifest", str(manifest_path), "--out-dir", str(out_dir)]
+        )
+        self.assertEqual(rc, 0)
+        data = json.loads((out_dir / "brief.json").read_text(encoding="utf-8"))
+        self.assertEqual(len(data["media"]), 1)
+        self.assertFalse(
+            bwb.FLOW_VECTORS_MANIFEST.is_relative_to(REPO_ROOT / "static"),
+            "Flow-vector media must not be read from the git-tracked static/ tree",
+        )
+
     def test_preset_depth_vectors_without_manifest_uses_explicit_visual(self) -> None:
         png = self._write_asset("custom_vectors.png", TINY_PNG)
         missing_manifest = self.tmp / "does_not_exist" / "manifest.json"

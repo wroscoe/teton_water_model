@@ -18,10 +18,10 @@ calendar timeline:
                       conc_l1_l2_l3_max_ppt in identical 0.5 / 4.0 / 40.0 ppt bands.
 
 Outputs:
-  - static/media/jac_pfas_3way_compare.mp4      (1920x1080, 30 fps, 24.0 s, NVENC)
-  - static/media/jac_pfas_3way_compare.gif      (<=10 MB, 2-pass palette GIF)
-  - static/media/jac_pfas_3way_2026_today.png   (1920x1080 TODAY Dec 2026 poster)
-  - static/media/jac_pfas_3way_2036_outlook.png (1920x1080 2036 Outlook poster)
+  - /hd2/data/powjh-water-map/media/jac_pfas_3way_compare.mp4      (1920x1080, 30 fps, 24.0 s, NVENC)
+  - /hd2/data/powjh-water-map/media/jac_pfas_3way_compare.gif      (<=10 MB, 2-pass palette GIF)
+  - /hd2/data/powjh-water-map/media/jac_pfas_3way_2026_today.png   (1920x1080 TODAY Dec 2026 poster)
+  - /hd2/data/powjh-water-map/media/jac_pfas_3way_2036_outlook.png (1920x1080 2036 Outlook poster)
   - /hd2/cache/powjh-water-map/pfas_qa/3way_{1980,2023,2026_today,2036_jackson}.png
 
 Run with /srv/work/powjh-water-map/.venv-gpu/bin/python.
@@ -59,7 +59,7 @@ import torch.nn.functional as F
 
 ROOT_DIR = Path("/srv/work/powjh-water-map")
 DATA_DIR = ROOT_DIR / "data"
-MEDIA_DIR = ROOT_DIR / "static" / "media"
+MEDIA_DIR = Path("/hd2/data/powjh-water-map/media")  # rendered media lives outside git
 CACHE_DIR = Path("/hd2/cache/powjh-water-map")
 QA_DIR = CACHE_DIR / "pfas_qa"
 
