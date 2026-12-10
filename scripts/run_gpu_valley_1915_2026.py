@@ -3597,11 +3597,18 @@ def main(argv: list[str] | None = None) -> None:
             c_mf = int(np.clip(round((ux - xc[0]) / 100.0), 0, len(xc) - 1))
             r_mf = int(np.clip(round((yc[0] - uy) / 100.0), 0, len(yc) - 1))
             z_vrp = int(zone0[r_mf, c_mf])
-            if z_vrp in (4, 5, 6, 9):
-                # Distribute low-K zone_id=5 non-benzene pesticide/metals VRP (Walton Ranch vrp_58.156)
-                # over ~160 m agricultural parcel footprint and calibrate weight without pinning at 25 ppb cap
+            if z_vrp in (5, 6, 9):
+                # Distribute ultra-low-K zone_id=5/6/9 non-benzene pesticide/metals VRP
+                # over ~160 m agricultural parcel footprint without pinning at 25 ppb cap
                 xy_vrp = sample_local_active_footprint(ux, uy, 160.0, xc, yc, idom0)
                 w_vrp = 4_500.0
+                jit_vrp = 85.0
+                mix_vrp = 6.0
+            elif z_vrp == 4:
+                # Terrace/bench dipping-vat UCA (e.g., Walton Ranch vrp_58.156 at 1360 N Walton Ranch Rd):
+                # moderate-K zone_id=4 flushes ~3.5x faster than stagnant zone_id=5 -> calibrated localized ~6-7 ppb plume
+                xy_vrp = sample_local_active_footprint(ux, uy, 160.0, xc, yc, idom0)
+                w_vrp = 16_000.0
                 jit_vrp = 85.0
                 mix_vrp = 6.0
             else:

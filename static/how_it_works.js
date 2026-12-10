@@ -1445,12 +1445,12 @@ export function renderHowItWorksPage(
                   <strong>Hoback Junction (25 m, 4-layer fractured shale):</strong> Thin 8–12 m Q<sub>f</sub>/Q<sub>ls</sub> canyon bench
                   over fractured Cretaceous <strong>Aspen &amp; Bear River Shales</strong> (K = 2.2–4.6 m/d, n<sub>e</sub> = 0.055–0.070,
                   med yield 12 gpm, 59 ft DTW, 263&deg; westward flow into Snake–Hoback confluence). Calibrated to 161-acre CSM core
-                  (<strong>22.84 mg/L</strong> L1 / <strong>16.59 mg/L</strong> WS vs. TCD 10.1–19.6 mg/L), <strong>J-W Subdiv.</strong>
-                  (9.43 vs. obs 10.4 mg/L), <strong>Hoback RV Park</strong> (<code>NOV 6016-20</code>, 2020–2021 leachfield &amp; RO brine
-                  upgrade) &amp; <strong>Hoback Market</strong> (<code>SWF2016-0034</code>, 59.4 mg/L 2004 well peak; 30.2 &rarr; 14.1 mg/L
-                  post-NOV), <strong>Horse Creek / Hog Island</strong> (3.3–5.5 vs. TCD 2.3–6.9 mg/L), corrected <code>uic_13-021</code>
-                  (9705 S Hwy 89, 3.73 mg/L; canyon-wall artifact eliminated at 0.15 mg/L), and <strong>2036 Scenario B</strong> HJWSD
-                  0.09 MGD package WWTP (<strong>&minus;90%</strong> drop to 2.39 mg/L).
+                  (<strong>21.37 mg/L</strong> L1 / <strong>15.56 mg/L</strong> WS vs. TCD 10.1–19.6 mg/L), <strong>J-W Subdiv.</strong>
+                  (9.45 vs. obs 10.4 mg/L), <strong>Hoback RV Park</strong> (<code>NOV 6016-20</code>, 2020–2021 leachfield &amp; RO brine
+                  upgrade) &amp; <strong>Hoback Market</strong> (<code>SWF2016-0034</code>, 59.4 mg/L 2004 well peak; 31.6 &rarr; 13.7 mg/L
+                  post-NOV), <strong>Horse Creek / Hog Island</strong> (2.7–6.1 vs. TCD 2.3–6.9 mg/L), parcel-verified <code>uic_13-021</code>
+                  (9705 S Hwy 89, Sec 14, 6.28 mg/L; canyon-wall artifact eliminated at 0.16 mg/L), and <strong>2036 Scenario B</strong> HJWSD
+                  0.09 MGD package WWTP (<strong>&minus;90%</strong> drop to 2.13 mg/L).
                 </p>
               </div>
               <div class="hiw-cal-col">

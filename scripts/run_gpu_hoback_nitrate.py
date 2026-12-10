@@ -194,10 +194,10 @@ MONITORS: dict[str, dict[str, Any]] = {
     },
     "snake_river_rv_9705": {
         "label": "Snake River RV Park (9705 S Hwy 89, uic_13-021)",
-        "lon": -110.7238,
-        "lat": 43.3560,
+        "lon": -110.723462,
+        "lat": 43.340851,
         "radius_m": 90.0,
-        "obs_note": "Corrected uic_13-021 location; Horse Creek/Hog Island 2.0-7.0 mg/L",
+        "obs_note": "Verified E-911/parcel uic_13-021 location (Sec 14); Horse Creek/Hog Island 2.0-7.0 mg/L",
     },
     "horse_creek_lower": {
         "label": "Lower Horse Creek / Hog Island",
@@ -1171,10 +1171,10 @@ def build_source_births(
     tag1_sy = rng_lots.uniform(1960.0, 2020.0, size=136)
 
     # Tag 4 (VER): Northern sub-domain verified sources
-    #   4a) uic_13-021 Snake River RV Park at corrected 9705 S Hwy 89 (43.3560, -110.7238, start 1983)
+    #   4a) uic_13-021 Snake River RV Park at verified 9705 S Hwy 89, Sec 14 (43.340851, -110.723462, start 1983)
     #   4b) SRMHP (WY0095320 at 43.34655, -110.72055)
     #   4c) Horse Creek / Hog Island WSEO DOM wells (lat >= 43.3385, routed to valley/bench elev <= 25 m!)
-    sr_rv_x, sr_rv_y = tr_wgs_utm.transform(-110.7238, 43.3560)
+    sr_rv_x, sr_rv_y = tr_wgs_utm.transform(-110.723462, 43.340851)
     srmhp_x, srmhp_y = tr_wgs_utm.transform(-110.72055, 43.34655)
 
     north_bench_mask = (
@@ -1199,11 +1199,13 @@ def build_source_births(
                 north_wseo.append((ux_w, uy_w, sy))
     north_wseo_arr = np.array(north_wseo, dtype=np.float64)
 
-    # Tag 5 (EST): Outer Horse Creek / Hog Island unpermitted rural septic proxy (strictly lat >= 43.3405, elev <= 26 m!)
+    # Tag 5 (EST): Outer Horse Creek / Hog Island unpermitted rural septic proxy (strictly lat >= 43.3405, elev <= 26 m;
+    # exclude verified commercial UIC pad uic_13-021 at 9705 S Hwy 89 so EST does not double-count on top of Tag 4 VER)
     north_proxy_mask = (
         (LAT >= 43.3405) & (LAT <= 43.366)
         & (LON >= -110.734) & (LON <= -110.710)
         & idom_2d & (~riv_mask) & (elev_above_riv <= 26.0)
+        & ((grid_ctx["XX"] - sr_rv_x) ** 2 + (grid_ctx["YY"] - sr_rv_y) ** 2 >= 110.0 ** 2)
     )
     nw_mask = np.zeros((NY, NX), dtype=bool)
     for w in grid_ctx["wseo_in_domain"]:
@@ -1212,12 +1214,12 @@ def build_source_births(
     dist_nw = distance_transform_edt(~nw_mask) * DX
     north_proxy_mask &= (dist_nw <= 380.0)
     north_proxy_rc = np.argwhere(north_proxy_mask)
-    # Weight lower Horse Creek / Hog Island corridor (43.3405..43.3450, -110.722..-110.715) matching TCD 2.7-3.3 mg/L
+    # Weight lower Horse Creek / Hog Island corridor (43.3405..43.3448, -110.7225..-110.7155) matching TCD 2.7-3.3 mg/L
     np_la = LAT[north_proxy_rc[:, 0], north_proxy_rc[:, 1]]
     np_lo = LON[north_proxy_rc[:, 0], north_proxy_rc[:, 1]]
     in_hc_mouth = (np_la >= 43.3405) & (np_la <= 43.3448) & (np_lo >= -110.7225) & (np_lo <= -110.7155)
     in_hog = (np_la > 43.3448) & (np_la <= 43.3500)
-    np_w = np.where(in_hc_mouth, 6.5, np.where(in_hog, 1.6, 0.75))
+    np_w = np.where(in_hc_mouth, 4.2, np.where(in_hog, 1.6, 0.85))
     north_proxy_p = np_w / np_w.sum()
 
     print(
@@ -2376,7 +2378,7 @@ def main() -> None:
         },
         "caveats": [
             "Local 4-layer fractured Aspen Shale / Bear River Fm hydrostratigraphy replaces the coarse 100 m Zone-3 gravel fan; discrete fracture-network channeling at <25 m scale is represented via continuum equivalent Kh/ne and weak IST (beta=0.12).",
-            "Tag 4 relocates uic_13-021 (Snake River RV Park) to its verified physical address at 9705 S Hwy 89 (43.3560, -110.7238), eliminating the legacy canyon-wall coordinate artifact at (43.3361, -110.7277).",
+            "Tag 4 relocates uic_13-021 (Snake River RV Park) to its verified physical address at 9705 S Hwy 89, Sec 14 (43.340851, -110.723462), eliminating the legacy canyon-wall coordinate artifact at (43.3361, -110.7277).",
             "Verified (ver = Tags 0+2+3+4) and Estimated (est = Tags 1+5) excess tracks are strictly additive; holistic concentrations add 0.14 mg/L natural background.",
         ],
     }

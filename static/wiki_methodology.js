@@ -662,12 +662,14 @@ export function renderWikiMethodologyPage(
             </li>
             <li>
               <strong>Verified facility coordinate, ID &amp; status overrides (${esc(stats.overridesCount)} applied; 128 total pins = 111 verified + 17 inventory-only USTs):</strong>
-              Parcel-verified WDEQ QA fixes relocated <strong><code>uic_13-021</code> (Snake River RV Park)</strong> off the erroneous
-              6,575 ft west canyon wall to its verified valley-floor site at <strong>9705 S Hwy 89</strong> (6,031 ft, active since 1983
-              under legacy WQD 83-186R, eliminating the phantom canyon-wall nitrate artifact) and moved <strong><code>uic_5C4-98-1</code>
+              Parcel-verified Teton County E-911 / parcel / DEM QA fixes relocated <strong><code>uic_13-021</code> (Snake River RV Park)</strong> off the erroneous
+              6,575 ft west canyon wall to its verified valley-floor parcel at <strong>9705 S Hwy 89, Sec 14</strong> (5,946 ft, active since 1983
+              under legacy WQD 83-186R, eliminating the phantom canyon-wall nitrate artifact), moved <strong><code>uic_13-512</code> (Broken Arrow Ranch)</strong>
+              9.4 km south from a 1-Township USFS ridge typo onto active Hoback alluvium, anchored <strong><code>vrp_58.156</code> (Walton Ranch)</strong>
+              on its verified 1360 N Walton Ranch Rd dipping-vat UCA, and moved <strong><code>uic_5C4-98-1</code>
               (Snow King Resort)</strong> from Horse Creek to Jackson with disambiguated IDs (<code>uic_5C4-98-1_snow_king</code> vs.
-              <code>uic_5C4-98-1_jh_ski</code>), alongside overrides for <strong>Fireside Resort (Hwy 390, Wilson)</strong>,
-              <strong>Wilson Gas (reconciled to WDEQ Resolved 2024-07-23)</strong>, and two added verified Hoback commercial septic pins:
+              <code>uic_5C4-98-1_jh_ski</code>), alongside parcel overrides for <strong>Fireside Resort (Hwy 390, Wilson)</strong>,
+              <strong>Wilson Gas (reconciled to WDEQ Resolved 2024-07-23)</strong>, 19 additional verified UIC/UST/LUST/VRP/WYPDES pins, and two added verified Hoback commercial septic pins:
               <strong>Hoback RV Park (<code>NOV 6016-20</code> · <code>SWF1999-0114</code>)</strong> and
               <strong>Hoback Market (<code>SWF2016-0034</code>, 1,700 gpd)</strong>, plus zero-PII sanitization of private residential names.
             </li>

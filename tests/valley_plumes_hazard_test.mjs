@@ -322,9 +322,9 @@ test("Site-scale Domenico benzene math: 375 N Cache ambient/dewatering, WSK/Walt
     "West Snow King Well must be strictly 0 in 2026"
   );
 
-  // 4. Walton Ranch vrp_58.156 (43.51948, -110.814541) 2026 === 0
+  // 4. Walton Ranch vrp_58.156 (43.502590, -110.827889) 2026 === 0
   assert.equal(
-    evalBenzeneSiteConcentration(43.51948, -110.814541, { siteData, year: 2026, horizon: "L1", confidence: "holistic" }),
+    evalBenzeneSiteConcentration(43.502590, -110.827889, { siteData, year: 2026, horizon: "L1", confidence: "holistic" }),
     0,
     "Walton Ranch vrp_58.156 must be strictly 0 for benzene in 2026"
   );

@@ -1378,10 +1378,30 @@ class DataSchemaAndPrivacyTests(unittest.TestCase):
         )
         by_id = {(f.get("properties") or {}).get("id"): f for f in feats}
 
-        # uic_13-021 moved off canyon wall to 9705 S Hwy 89 (lat > 43.350)
+        # uic_13-021 verified via E-911/parcel audit at 9705 S Hwy 89, Sec 14 (43.340851)
         uic_13_021 = by_id.get("uic_13-021")
         self.assertIsNotNone(uic_13_021, "Missing uic_13-021 in verified_sources.geojson")
-        self.assertGreater(float(uic_13_021["geometry"]["coordinates"][1]), 43.350)
+        lat_13_021 = float(uic_13_021["geometry"]["coordinates"][1])
+        self.assertGreater(lat_13_021, 43.338)
+        self.assertLess(lat_13_021, 43.345)
+
+        # E-911/parcel/DEM audit spot-checks (Broken Arrow, Walton Ranch, Wrangler, Maverik #28)
+        uic_13_512 = by_id.get("uic_13-512")
+        self.assertIsNotNone(uic_13_512, "Missing uic_13-512 in verified_sources.geojson")
+        self.assertLess(float(uic_13_512["geometry"]["coordinates"][1]), 43.30)
+        self.assertIs(uic_13_512["properties"].get("mf6_active"), True)
+
+        vrp_walton = by_id.get("vrp_58.156")
+        self.assertIsNotNone(vrp_walton, "Missing vrp_58.156 in verified_sources.geojson")
+        self.assertLess(float(vrp_walton["geometry"]["coordinates"][1]), 43.51)
+
+        ust_wrangler = by_id.get("ust_0-003569")
+        self.assertIsNotNone(ust_wrangler, "Missing ust_0-003569 in verified_sources.geojson")
+        self.assertLess(float(ust_wrangler["geometry"]["coordinates"][1]), 43.478)
+
+        lust_maverik = by_id.get("lust_0-001517")
+        self.assertIsNotNone(lust_maverik, "Missing lust_0-001517 in verified_sources.geojson")
+        self.assertGreater(float(lust_maverik["geometry"]["coordinates"][1]), 43.46)
 
         # Snow King UIC moved off Horse Creek to Jackson (lat > 43.460)
         snow_king = by_id.get("uic_5C4-98-1_snow_king")

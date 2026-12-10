@@ -328,28 +328,177 @@ LUST_OVERRIDES: dict[str, dict[str, Any]] = {
         "modeled_in": "gpu_jackson_benzene",
         "qa_note": "Primary source of audited 25 m gpu_jackson_benzene.npz sub-model; release onset ~1986 (discovered 1989); excluded from coarse complement post-1989 to prevent double-counting.",
     },
+    "0-001517": {
+        "address": "1005 S Highway 89, Jackson",
+        "lat": 43.466494,
+        "lon": -110.793735,
+        "qa_note": "E-911/parcel audit: relocated Maverik Country Store #28 14,699 m north from erroneous Hoback cliff coord (43.344950,-110.722207) to 1005 S Highway 89, Jackson (43.466494,-110.793735).",
+    },
+    "0-001276": {
+        "address": "~5 Miles South of Jackson, S Hwy 89 (South Park corridor estimate)",
+        "lat": 43.418471,
+        "lon": -110.775583,
+        "notes": "Location refined to ~5 miles south of Jackson along the S Hwy 89 South Park corridor (replacing erroneous Downtown Jackson centroid geocode).",
+        "qa_note": "E-911/parcel audit: relocated Max's Mobil 6,824 m south from erroneous Downtown Jackson coord (43.479490,-110.766520) to ~5 Miles South of Jackson, S Hwy 89 corridor (43.418471,-110.775583).",
+    },
+    "0-003158": {
+        "address": "1140 W Highway 22, Jackson",
+        "lat": 43.474097,
+        "lon": -110.789710,
+        "qa_note": "E-911/parcel audit: relocated Teton Gables Motel 1,226 m north from wrong-highway S Hwy 89 coord (43.463381,-110.793304) to 1140 W Highway 22, Jackson (43.474097,-110.789710).",
+    },
+    "0-001316": {
+        "address": "7255 S Highway 89, Jackson",
+        "lat": 43.381179,
+        "lon": -110.747729,
+        "qa_note": "E-911/parcel audit: relocated Evans Construction, Inc. 710 m north from erroneous Evans MHP coord (43.375177,-110.744725) to 7255 S Highway 89, Jackson (43.381179,-110.747729).",
+    },
+    "0-003949": {
+        "address": "8405 E Ditch Creek Rd, Kelly",
+        "lat": 43.670520,
+        "lon": -110.597135,
+        "qa_note": "E-911/parcel audit: relocated Teton Science School 643 m NE from sagebrush offset (43.666982,-110.603456) to 8405 E Ditch Creek Rd, Kelly (43.670520,-110.597135).",
+    },
+    "0-003724": {
+        "address": "5355 W Highway 22, Wilson",
+        "lat": 43.498239,
+        "lon": -110.870452,
+        "qa_note": "E-911/parcel audit: relocated Sleeping Indian Motel 353 m east from Fish Creek Inn offset (43.498148,-110.874830) to 5355 W Highway 22, Wilson (43.498239,-110.870452).",
+    },
+    "0-002521": {
+        "address": "7652 Granite Loop Rd, Teton Village",
+        "lat": 43.590869,
+        "lon": -110.826005,
+        "qa_note": "E-911/parcel audit: refined Jackson Hole Mountain Resort ~184 m to 7652 Granite Loop Rd, Teton Village (43.590869,-110.826005).",
+    },
+    "0-005127": {
+        "address": "4525 N Fish Creek Rd, Wilson",
+        "lat": 43.545423,
+        "lon": -110.859355,
+        "qa_note": "E-911/parcel audit: refined Former Toppan Estate ~175 m to 4525 N Fish Creek Rd, Wilson (43.545423,-110.859355).",
+    },
+    "0-003112": {
+        "address": "340 N Cache St, Jackson",
+        "lat": 43.483742,
+        "lon": -110.761897,
+        "qa_note": "E-911/parcel audit: refined Bridger Teton NF Supervisors Office ~152 m to 340 N Cache St, Jackson (43.483742,-110.761897).",
+    },
+    "0-000905": {
+        "address": "P.O. Box 101, Jackson (Town of Jackson centroid)",
+        "notes": (
+            "WDEQ STP lists only a P.O. Box mailing address (P.O. Box 101, Jackson) for this resolved historic "
+            "petroleum release; plotted at the Town of Jackson centroid pending WDEQ WYIMS file review."
+        ),
+        "qa_note": "Added transparent centroid disclaimer for P.O. Box-only historic LUST 0-000905 pending WDEQ WYIMS file review.",
+    },
 }
 
 UIC_OVERRIDES: list[dict[str, Any]] = [
     {
         "permit_no": "13-021",
         "name_match": "snake river rv park",
-        "lat": 43.3560,
-        "lon": -110.7238,
-        "address": "9705 S Hwy 89, Jackson (Hog Island)",
+        "lat": 43.340851,
+        "lon": -110.723462,
+        "address": "9705 S Hwy 89, Jackson — Snake River Cabins & RV Village (Sec 14)",
         "start_year": 1983,
         "nitrate_modeled_in": "gpu_hoback_nitrate",
         "notes": (
             "WDEQ Class V Septic UIC 13-021 (legacy permit WQD 83-186R, active since 1983) at "
-            "9705 S Hwy 89 (6,031 ft valley floor). Coordinates corrected from erroneous WDEQ GIS "
-            "geocode (43.341159, -110.731099 on west canyon wall at 6,575 ft). Nitrate modeled in "
-            "high-resolution gpu_hoback_nitrate sub-model; ammonia/E. coli retained in valley_rwpt."
+            "9705 S Hwy 89 — Snake River Cabins & RV Village, Sec 14 (5,946 ft Hwy 89 floodplain). "
+            "Coordinates verified via Teton County E-911/parcel audit (fixing 1,685 m north offset in Sec 11 "
+            "and original erroneous WDEQ GIS west canyon-wall point at 43.341159, -110.731099). "
+            "Nitrate modeled in high-resolution gpu_hoback_nitrate sub-model; ammonia/E. coli retained in valley_rwpt."
         ),
         "qa_note": (
-            "Overrode erroneous WDEQ GIS canyon-wall coords (43.341159,-110.731099, 6,575 ft) to "
-            "9705 S Hwy 89 valley floor (43.3560,-110.7238, 6,031 ft), set start_year=1983 "
-            "(legacy WQD 83-186R), and set nitrate_modeled_in='gpu_hoback_nitrate' (keeping "
-            "modeled_in='valley_rwpt' for ammonia/E. coli)."
+            "E-911/parcel audit: updated uic_13-021 from prior Sec 11 override (43.3560,-110.7238) 1,685 m south "
+            "to verified 9705 S Hwy 89 parcel (43.340851,-110.723462, Snake River Cabins & RV Village, Sec 14, "
+            "5,946 ft), keeping start_year=1983 (legacy WQD 83-186R) and nitrate_modeled_in='gpu_hoback_nitrate'."
+        ),
+    },
+    {
+        "permit_no": "13-512",
+        "name_match": "broken arrow",
+        "lat": 43.292333,
+        "lon": -110.666607,
+        "address": "13055 S Highway 191, Jackson (T38N R115W S5 NENW)",
+        "notes": (
+            "Broken Arrow Ranch (City Kids Wilderness Project) Class V Septic UIC 13-512 at 13055 S Hwy 191 "
+            "(T38N R115W S5 NENW, Hoback River valley floor). Relocated 9,449 m south from erroneous 1-Township "
+            "WDEQ typo on a 7,934 ft USFS ridge onto active alluvial aquifer."
+        ),
+        "qa_note": (
+            "E-911/parcel audit: relocated uic_13-512 (Broken Arrow Ranch — City Kids Wilderness Project) "
+            "9,449 m south from 1-Township WDEQ typo on 7,934 ft USFS ridge (43.377262,-110.670688) to "
+            "13055 S Highway 191, Jackson / T38N R115W S5 NENW (43.292333,-110.666607); flips mf6_active=True."
+        ),
+    },
+    {
+        "permit_no": "16-316",
+        "name_match": "gros ventre river ranch",
+        "lat": 43.635910,
+        "lon": -110.572063,
+        "address": "9750 E Upper Gros Ventre Rd, Kelly",
+        "qa_note": (
+            "E-911/parcel audit: relocated uic_16-316 (Gros Ventre River Ranch) 659 m SE off 22.1 deg USFS "
+            "slope (43.638560,-110.580926) onto ranch valley floor at 9750 E Upper Gros Ventre Rd, Kelly "
+            "(43.635910,-110.572063)."
+        ),
+    },
+    {
+        "permit_no": "16-433",
+        "name_match": "moose enterprises",
+        "lat": 43.656578,
+        "lon": -110.710822,
+        "address": "12170 Dornan Rd, Moose (Dornan's)",
+        "qa_note": (
+            "E-911/parcel audit: relocated uic_16-433 (Moose Enterprises Inc. / Dornan's) 576 m east across "
+            "Snake River from GTNP HQ (43.655926,-110.717920) to 12170 Dornan Rd, Moose (43.656578,-110.710822)."
+        ),
+    },
+    {
+        "permit_no": "5E3-98-1",
+        "name_match": "camp creek",
+        "lat": 43.301536,
+        "lon": -110.669296,
+        "address": "12330 S Highway 191, Jackson (Camp Creek Inn lodge parcel)",
+        "qa_note": (
+            "E-911/parcel audit: relocated uic_5E3-98-1_camp_creek (Camp Creek Inn) 682 m NW off Bridger-Teton "
+            "NF slope (43.297205,-110.663326) to 12330 S Highway 191, Jackson (43.301536,-110.669296)."
+        ),
+    },
+    {
+        "permit_no": "13-119",
+        "name_match": "flat creek motel",
+        "lat": 43.505162,
+        "lon": -110.757527,
+        "address": "1755 N Hwy 89, Jackson",
+        "qa_note": (
+            "E-911/parcel audit: relocated uic_13-119 (Flat Creek Motel) to verified 1755 N Hwy 89 parcel "
+            "(43.505162,-110.757527), excluding 4 erroneous 6,495 ft cliff rows from averaged centroid."
+        ),
+    },
+    {
+        "permit_no": "WQD 88-359",
+        "name_match": "crystal valley view",
+        "lat": 43.471171,
+        "lon": -110.785233,
+        "address": "1040 Smith Ln / S32 NESE corridor, Jackson",
+        "qa_note": (
+            "E-911/parcel audit: relocated uic_WQD 88-359 (Crystal Valley View Apartments) 784 m south off "
+            "29.4 deg East Gros Ventre Butte cliff (43.478221,-110.784883) to 1040 Smith Ln / S32 NESE "
+            "corridor, Jackson (43.471171,-110.785233)."
+        ),
+    },
+    {
+        "permit_no": "WQD 82-240",
+        "name_match": "private class v septic",
+        "lat": 43.510700,
+        "lon": -110.854350,
+        "address": "Nethercott Ln / T41N R117W S14 SESW, Wilson",
+        "qa_note": (
+            "E-911/parcel audit: relocated uic_WQD 82-240 (Private Class V Septic UIC, West Bank) 633 m SW "
+            "from Section 14 centroid (43.516101,-110.851860) to Nethercott Ln / T41N R117W S14 SESW, Wilson "
+            "(43.510700,-110.854350)."
         ),
     },
     {
@@ -408,6 +557,74 @@ UIC_OVERRIDES: list[dict[str, Any]] = [
 
 WYPDES_EXCLUDED_PERMITS = {
     "WY0024708": "Grand Targhee Resort is in Alta, WY (west of Teton Range); WDEQ outfall coords (43.473,-110.575) are erroneous.",
+}
+
+VRP_OVERRIDES: dict[str, dict[str, Any]] = {
+    "58.156": {
+        "lat": 43.502590,
+        "lon": -110.827889,
+        "address": "1360 N Walton Ranch Rd, Jackson (corral dipping-vat UCA ~2,900 ft N of Hwy 22)",
+        "notes": (
+            "Walton Ranch WDEQ VRP 58.156 (Open, pesticides — historic corral livestock dipping-vat UCA "
+            "~2,900 ft N of Hwy 22 at 1360 N Walton Ranch Rd). Relocated 2,165 m SW from 1,878-acre parcel "
+            "centroid to verified UCA location."
+        ),
+        "qa_note": (
+            "E-911/parcel audit: relocated vrp_58.156 (Walton Ranch) 2,165 m SW from 1,878-ac parcel centroid "
+            "(43.519480,-110.814541) to corral dipping-vat UCA at 1360 N Walton Ranch Rd, Jackson "
+            "(43.502590,-110.827889)."
+        ),
+    },
+    "58.048": {
+        "lat": 43.543330,
+        "lon": -110.780270,
+        "address": "Bar BC Ranch, SW 1/4 Sec 4 & NE 1/4 Sec 5 T41N R116W",
+        "qa_note": (
+            "E-911/parcel audit: relocated vrp_58.048 (Bar BC Ranch, Closed) 3,200 m SW from erroneous "
+            "JH Golf & Tennis geocode (43.563446,-110.751911) to Bar BC Ranch SW 1/4 Sec 4 & NE 1/4 Sec 5 "
+            "T41N R116W (43.543330,-110.780270)."
+        ),
+    },
+}
+
+WYPDES_OVERRIDES: dict[str, dict[str, Any]] = {
+    "WY0049484": {
+        "lat": 43.466070,
+        "lon": -110.788610,
+        "address": "Flat Creek Outfalls 001–004 (anchored at Outfall #2), Jackson",
+        "notes": (
+            "Jackson Thaw Well Project (WY0049484) covers 4 Flat Creek thermal thaw-well outfalls "
+            "(Outfall 001: 43.45839, -110.79716; Outfall 002: 43.46607, -110.78861; "
+            "Outfall 003: 43.47276, -110.77491; Outfall 004: 43.46097, -110.79402). "
+            "Anchored on Outfall #2 directly on Flat Creek rather than averaging all 4 outfalls onto a hillside parcel."
+        ),
+        "qa_note": (
+            "E-911/DEM audit: anchored wypdes_WY0049484 (Jackson Thaw Well Project) on actual Flat Creek "
+            "Outfall #2 (43.466070,-110.788610) instead of 4-outfall mean (43.464548,-110.788675 on 13.1 deg slope)."
+        ),
+    },
+}
+
+UST_OVERRIDES: dict[str, dict[str, Any]] = {
+    "0-003569": {
+        "lat": 43.475631,
+        "lon": -110.773702,
+        "address": "580 W Broadway Ave, Jackson",
+        "qa_note": (
+            "E-911/parcel audit: relocated ust_0-003569 (Wrangler Petroleum) 1,028 m SW off 29.7 deg Saddle "
+            "Butte hillside (DMS-rounded 43.483333,-110.766667) to 580 W Broadway Ave, Jackson "
+            "(43.475631,-110.773702)."
+        ),
+    },
+    "0-003983": {
+        "lat": 43.476195,
+        "lon": -110.772517,
+        "address": "560 W Broadway Ave, Jackson",
+        "qa_note": (
+            "E-911/parcel audit: relocated ust_0-003983 (Cowboy Exxon) 522 m SW off duplicate Loaf 'N Jug "
+            "cluster (43.479780,-110.768344) to 560 W Broadway Ave, Jackson (43.476195,-110.772517)."
+        ),
+    },
 }
 
 # Teton County Census population anchors (1915-2026)
@@ -1333,8 +1550,8 @@ def build_hoback_nitrate_sources(
                 "permit_no": srv_rv["permit_no"],
                 "legacy_permit_no": "WQD 83-186R",
                 "name": srv_rv["name"],
-                "address": "9705 S Hwy 89",
-                "elevation_ft": 6031,
+                "address": "9705 S Hwy 89 — Snake River Cabins & RV Village (Sec 14)",
+                "elevation_ft": 5946,
                 "lat": srv_rv["lat"],
                 "lon": srv_rv["lon"],
                 "original_erroneous_coords": [43.341159, -110.731099],
@@ -1466,8 +1683,14 @@ def main() -> None:
             for k, v in ov.items():
                 if k != "qa_note":
                     lust_by_id[aid][k] = v
-            lust_by_id[aid]["coord_source"] = "section_2_3_override"
-            qa_log["overrides_applied"].append({"id": aid, "name": ov["name"], "note": ov["qa_note"]})
+            if "lat" in ov or "lon" in ov:
+                lust_by_id[aid]["coord_source"] = "section_2_3_override"
+            qa_log["overrides_applied"].append({
+                "id": f"lust_{aid}",
+                "alt_id": aid,
+                "name": ov.get("name") or lust_by_id[aid]["name"],
+                "note": ov["qa_note"],
+            })
 
     table_c5d_confirmed_open_lusts = frozenset({
         "0-003436", "0-001916", "0-002019", "0-001061", "0-001453",
@@ -1719,6 +1942,20 @@ def main() -> None:
                 "WDEQ VRP contaminated medium is Soil only (no confirmed groundwater plume); "
                 "plotted as inventory marker only (0 modeled groundwater plume)."
             )
+        vrp_no = vrp_rec["vrp_number"]
+        if vrp_no in VRP_OVERRIDES:
+            ov = VRP_OVERRIDES[vrp_no]
+            for k, v in ov.items():
+                if k != "qa_note":
+                    vrp_rec[k] = round(float(v), 6) if k in ("lat", "lon") else v
+            vrp_rec["mf6_active"] = is_mf6_active(vrp_rec["lat"], vrp_rec["lon"])
+            vrp_rec["coord_source"] = "vrp_geocode_override"
+            qa_log["overrides_applied"].append({
+                "id": vrp_rec["id"],
+                "vrp_number": vrp_no,
+                "name": vrp_rec["name"],
+                "note": ov["qa_note"],
+            })
         clean_vrps.append(vrp_rec)
 
     # -----------------------------------------------------------------------
@@ -1785,6 +2022,19 @@ def main() -> None:
             wy_rec["subtitle"] = "South Park WWTP Lagoons (WY0021458)"
         if hist_note:
             wy_rec["notes"] = hist_note
+        if pno in WYPDES_OVERRIDES:
+            ov = WYPDES_OVERRIDES[pno]
+            for k, v in ov.items():
+                if k != "qa_note":
+                    wy_rec[k] = round(float(v), 6) if k in ("lat", "lon") else v
+            wy_rec["mf6_active"] = is_mf6_active(wy_rec["lat"], wy_rec["lon"])
+            wy_rec["coord_source"] = "wypdes_geocode_override"
+            qa_log["overrides_applied"].append({
+                "id": wy_rec["id"],
+                "permit_no": pno,
+                "name": wy_rec["name"],
+                "note": ov["qa_note"],
+            })
         clean_wypdes.append(wy_rec)
 
     # -----------------------------------------------------------------------
@@ -1826,6 +2076,19 @@ def main() -> None:
                 "Active registered UST with no confirmed WDEQ LUST release; "
                 "plotted as inventory marker only (0 modeled plume)."
             )
+        if aid in UST_OVERRIDES:
+            ov = UST_OVERRIDES[aid]
+            for k, v in ov.items():
+                if k != "qa_note":
+                    ust_rec[k] = round(float(v), 6) if k in ("lat", "lon") else v
+            ust_rec["mf6_active"] = is_mf6_active(ust_rec["lat"], ust_rec["lon"])
+            ust_rec["coord_source"] = "ust_geocode_override"
+            qa_log["overrides_applied"].append({
+                "id": ust_rec["id"],
+                "alt_id": aid,
+                "name": ust_rec["name"],
+                "note": ov["qa_note"],
+            })
         clean_usts.append(ust_rec)
 
     # -----------------------------------------------------------------------
