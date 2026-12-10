@@ -23,6 +23,18 @@ function round5(v) {
   return Math.round(v * 100000) / 100000;
 }
 
+function parseDrilledYear(priorityDate) {
+  if (priorityDate === null || priorityDate === undefined || priorityDate === "") return null;
+  if (typeof priorityDate === "number" && Number.isFinite(priorityDate)) {
+    const y = Math.trunc(priorityDate);
+    return y >= 1800 && y <= 2099 ? y : null;
+  }
+  const m = String(priorityDate).match(/\b(18\d{2}|19\d{2}|20\d{2})\b/);
+  if (!m) return null;
+  const y = Number(m[1]);
+  return y >= 1800 && y <= 2099 ? y : null;
+}
+
 function haversineM(lon1, lat1, lon2, lat2) {
   const phi1 = lat1 * DEG_TO_RAD;
   const phi2 = lat2 * DEG_TO_RAD;
@@ -90,6 +102,7 @@ function parseWellsAndLandmarks(wdoc) {
   const iSwl = colIdx.get("static_water_level_ft");
   const iYield = colIdx.get("yield_gpm");
   const iUses = colIdx.get("uses");
+  const iPriority = colIdx.get("priority_date");
   const iGeolSym = colIdx.get("geol_symbol");
   const iGeolIdx = colIdx.get("geol_idx");
   const iAqClass = colIdx.get("aquifer_class");
@@ -109,6 +122,7 @@ function parseWellsAndLandmarks(wdoc) {
           geolSym = palette[gi]?.symbol || null;
         }
       }
+      const priorityDate = iPriority !== undefined && iPriority < row.length ? row[iPriority] : null;
       wells.push({
         id: iId !== undefined ? row[iId] : null,
         src: iSrc !== undefined ? row[iSrc] : null,
@@ -124,6 +138,8 @@ function parseWellsAndLandmarks(wdoc) {
         static_water_level_ft: iSwl !== undefined ? row[iSwl] : null,
         yield_gpm: iYield !== undefined ? row[iYield] : null,
         uses: iUses !== undefined ? row[iUses] : null,
+        priority_date: priorityDate,
+        drilled_year: parseDrilledYear(priorityDate),
         geol_symbol: geolSym,
         aquifer_class: iAqClass !== undefined ? row[iAqClass] : null,
         wt_eligible: iWtElig !== undefined ? row[iWtElig] : null,
@@ -586,6 +602,8 @@ export function createTransectSlicer({
         static_water_level_ft: w.static_water_level_ft,
         yield_gpm: w.yield_gpm,
         uses: w.uses,
+        priority_date: w.priority_date ?? null,
+        drilled_year: w.drilled_year ?? null,
         geol_symbol: w.geol_symbol,
         aquifer_class: w.aquifer_class,
         wt_eligible: w.wt_eligible,

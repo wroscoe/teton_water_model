@@ -11,8 +11,71 @@ import {
 import { hexToRgb, metersPerDegLat, metersPerDegLon } from "./shared.js";
 
 const DEG_TO_RAD = Math.PI / 180;
-const NUM_STREAM_PARTICLES = 1500;
+const CM_TO_FT = M_TO_FT / 100.0;
+const NUM_STREAM_PARTICLES_2D = 1500;
+const NUM_STREAM_PARTICLES_SINGLE_3D = 1500;
+const NUM_STREAM_PARTICLES_PER_LEVEL_ALL3 = 600;
+const MAX_STREAM_PARTICLES = 1800;
 const MAX_DPR = 2;
+
+const STREAM_3D_HEX = Object.freeze({
+  light: Object.freeze(["#c97a00", "#1472a4", "#a62c6f"]),
+  dark: Object.freeze(["#f0b429", "#38bdf8", "#f472b6"]),
+});
+
+const LEVEL_INDEX_BY_MODE = Object.freeze({
+  shallow: 0,
+  mid: 1,
+  deep: 2,
+});
+
+function normalizeDepthMode(mode) {
+  if (mode === null || mode === undefined || mode === false) return "off";
+  const s = String(mode).trim().toLowerCase();
+  if (!s || s === "off" || s === "none" || s === "false") return "off";
+  if (s === "shallow" || s === "25" || s === "25ft" || s === "0") return "shallow";
+  if (s === "mid" || s === "95" || s === "95ft" || s === "1") return "mid";
+  if (s === "deep" || s === "320" || s === "320ft" || s === "2") return "deep";
+  if (s === "all3" || s === "all" || s === "layered" || s === "3") return "all3";
+  return "off";
+}
+
+function normalizeBasemapTone(tone) {
+  const s = String(tone || "light").trim().toLowerCase();
+  return s === "dark" || s === "satellite" ? "dark" : "light";
+}
+
+function buildRgbaStyle(hex, alpha) {
+  const [r, g, b] = hexToRgb(hex);
+  return `rgba(${r}, ${g}, ${b}, ${alpha})`;
+}
+
+const STREAM_3D_STROKE_STYLES = Object.freeze({
+  light: Object.freeze({
+    single: Object.freeze([
+      buildRgbaStyle(STREAM_3D_HEX.light[0], 0.86),
+      buildRgbaStyle(STREAM_3D_HEX.light[1], 0.86),
+      buildRgbaStyle(STREAM_3D_HEX.light[2], 0.86),
+    ]),
+    all3: Object.freeze([
+      buildRgbaStyle(STREAM_3D_HEX.light[0], 0.92),
+      buildRgbaStyle(STREAM_3D_HEX.light[1], 0.84),
+      buildRgbaStyle(STREAM_3D_HEX.light[2], 0.78),
+    ]),
+  }),
+  dark: Object.freeze({
+    single: Object.freeze([
+      buildRgbaStyle(STREAM_3D_HEX.dark[0], 0.88),
+      buildRgbaStyle(STREAM_3D_HEX.dark[1], 0.88),
+      buildRgbaStyle(STREAM_3D_HEX.dark[2], 0.88),
+    ]),
+    all3: Object.freeze([
+      buildRgbaStyle(STREAM_3D_HEX.dark[0], 0.94),
+      buildRgbaStyle(STREAM_3D_HEX.dark[1], 0.86),
+      buildRgbaStyle(STREAM_3D_HEX.dark[2], 0.80),
+    ]),
+  }),
+});
 
 const CONTAMINANT_HEX = {
   nitrate: "#a84a28",
@@ -60,6 +123,10 @@ export function createMapFlowOverlay({
   map,
   flowStore,
   getFlowField,
+  getFlowField3D,
+  flowField3D = null,
+  streamDepthMode = null,
+  basemapTone: initialBasemapTone = "light",
   getWellIndex,
   onWellClick,
   onPlumeUpdate,
@@ -91,7 +158,13 @@ export function createMapFlowOverlay({
   let lastFrameMs = 0;
   let destroyed = false;
 
-  // Cached simulation state
+  // Cached simulation & 3D flow state
+  let overrideField2d = null;
+  let overrideField3d = flowField3D || null;
+  let explicitDepthMode = streamDepthMode !== null && streamDepthMode !== undefined
+    ? normalizeDepthMode(streamDepthMode)
+    : null;
+  let basemapTone = normalizeBasemapTone(initialBasemapTone);
   let currentSim = null;
   let currentSimKey = "";
   let currentSimField = null;
@@ -110,27 +183,59 @@ export function createMapFlowOverlay({
   }
 
   // Streamline particle pool (typed arrays for zero-GC 60fps animation)
-  const N = NUM_STREAM_PARTICLES;
-  const pLon = new Float64Array(N);
-  const pLat = new Float64Array(N);
-  const pPrevX = new Float32Array(N);
-  const pPrevY = new Float32Array(N);
-  const pAge = new Float32Array(N);
-  const pMaxAge = new Float32Array(N);
-  const pAlive = new Uint8Array(N);
-  const pHasPrev = new Uint8Array(N);
+  const pLon = new Float64Array(MAX_STREAM_PARTICLES);
+  const pLat = new Float64Array(MAX_STREAM_PARTICLES);
+  const pPrevX = new Float32Array(MAX_STREAM_PARTICLES);
+  const pPrevY = new Float32Array(MAX_STREAM_PARTICLES);
+  const pAge = new Float32Array(MAX_STREAM_PARTICLES);
+  const pMaxAge = new Float32Array(MAX_STREAM_PARTICLES);
+  const pAlive = new Uint8Array(MAX_STREAM_PARTICLES);
+  const pHasPrev = new Uint8Array(MAX_STREAM_PARTICLES);
+  const levelHasViewportCells = new Uint8Array(3);
   const sampleBuf = new Float64Array(6);
   const midBuf = new Float64Array(6);
+  const sampleBuf3 = new Float64Array(3);
+  const midBuf3 = new Float64Array(3);
   const streamRng = mulberry32(20261208);
 
-  // Per-frame segment buckets (3 speed tiers -> 3 batched Canvas strokes)
+  // Per-frame segment buckets (2D: 3 speed tiers; 3D: 1 reused segment buffer per pass)
   // Each segment stores [x0, y0, x1, y1]
-  const segSlow = new Float32Array(N * 4);
-  const segMod = new Float32Array(N * 4);
-  const segFast = new Float32Array(N * 4);
+  const segSlow = new Float32Array(NUM_STREAM_PARTICLES_2D * 4);
+  const segMod = new Float32Array(NUM_STREAM_PARTICLES_2D * 4);
+  const segFast = new Float32Array(NUM_STREAM_PARTICLES_2D * 4);
+  const seg3d = new Float32Array(MAX_STREAM_PARTICLES * 4);
 
   function readField() {
+    if (overrideField2d) return overrideField2d;
     return typeof getFlowField === "function" ? getFlowField() : null;
+  }
+
+  function readField3D() {
+    if (overrideField3d) return overrideField3d;
+    return typeof getFlowField3D === "function" ? getFlowField3D() : null;
+  }
+
+  function getActiveDepthMode(st = flowStore.getState()) {
+    if (explicitDepthMode !== null) return explicitDepthMode;
+    if (st && st.streamDepthMode !== undefined && st.streamDepthMode !== null) {
+      return normalizeDepthMode(st.streamDepthMode);
+    }
+    return "off";
+  }
+
+  function resolveStreamBackend(st = flowStore.getState()) {
+    const mode = getActiveDepthMode(st);
+    const f3d = readField3D();
+    const f2d = readField();
+    if (mode !== "off") {
+      if (f3d) return { kind: "3d", mode, field3d: f3d };
+      if (f2d) return { kind: "2d", mode: "2d", field2d: f2d };
+      return { kind: "none", mode: "off" };
+    }
+    if (st && st.streamlinesEnabled && f2d) {
+      return { kind: "2d", mode: "2d", field2d: f2d };
+    }
+    return { kind: "none", mode: "off" };
   }
 
   function readWellIndex() {
@@ -190,20 +295,94 @@ export function createMapFlowOverlay({
     return true;
   }
 
-  function reseedAllStreamParticles() {
-    const ff = readField();
-    clearStreamCanvas();
-    if (!ff || cssW <= 0 || cssH <= 0) {
-      pAlive.fill(0);
-      pHasPrev.fill(0);
+  function seedParticle3D(i, f3d, levelIdx, viewBbox, staggerAge) {
+    const s = f3d.sampleLevelActiveRandom(levelIdx, streamRng, viewBbox);
+    if (!s) {
+      pAlive[i] = 0;
+      pHasPrev[i] = 0;
+      return false;
+    }
+    pLon[i] = s.lon;
+    pLat[i] = s.lat;
+    const maxLife = levelIdx === 2
+      ? 92 + streamRng() * 108
+      : 68 + streamRng() * 92;
+    pMaxAge[i] = maxLife;
+    pAge[i] = staggerAge ? streamRng() * maxLife : 0;
+    pAlive[i] = 1;
+    const pt = map.latLngToContainerPoint([s.lat, s.lon]);
+    pPrevX[i] = pt.x;
+    pPrevY[i] = pt.y;
+    pHasPrev[i] = 1;
+    return true;
+  }
+
+  function seedParticleRange3D(startIdx, count, f3d, levelIdx, viewBbox) {
+    if (levelIdx >= f3d.nLevels) {
+      levelHasViewportCells[levelIdx] = 0;
+      for (let i = startIdx; i < startIdx + count; i++) {
+        pAlive[i] = 0;
+        pHasPrev[i] = 0;
+      }
       return;
     }
+    const probe = f3d.sampleLevelActiveRandom(levelIdx, streamRng, viewBbox);
+    if (!probe) {
+      levelHasViewportCells[levelIdx] = 0;
+      for (let i = startIdx; i < startIdx + count; i++) {
+        pAlive[i] = 0;
+        pHasPrev[i] = 0;
+      }
+      return;
+    }
+    levelHasViewportCells[levelIdx] = 1;
+    pLon[startIdx] = probe.lon;
+    pLat[startIdx] = probe.lat;
+    const maxLife0 = levelIdx === 2 ? 92 + streamRng() * 108 : 68 + streamRng() * 92;
+    pMaxAge[startIdx] = maxLife0;
+    pAge[startIdx] = streamRng() * maxLife0;
+    pAlive[startIdx] = 1;
+    const pt0 = map.latLngToContainerPoint([probe.lat, probe.lon]);
+    pPrevX[startIdx] = pt0.x;
+    pPrevY[startIdx] = pt0.y;
+    pHasPrev[startIdx] = 1;
+
+    for (let i = startIdx + 1; i < startIdx + count; i++) {
+      seedParticle3D(i, f3d, levelIdx, viewBbox, true);
+    }
+  }
+
+  function reseedAllStreamParticles() {
+    clearStreamCanvas();
+    pAlive.fill(0);
+    pHasPrev.fill(0);
+    levelHasViewportCells.fill(0);
+    if (cssW <= 0 || cssH <= 0) return;
+
+    const backend = resolveStreamBackend();
+    if (backend.kind === "none") return;
+
     const viewBbox = getViewportBbox();
+
+    if (backend.kind === "3d") {
+      const f3d = backend.field3d;
+      if (backend.mode === "all3") {
+        // Partition: [0..599] Deep (2), [600..1199] Mid (1), [1200..1799] Shallow (0)
+        const perLvl = NUM_STREAM_PARTICLES_PER_LEVEL_ALL3;
+        seedParticleRange3D(0, perLvl, f3d, 2, viewBbox);
+        seedParticleRange3D(perLvl, perLvl, f3d, 1, viewBbox);
+        seedParticleRange3D(perLvl * 2, perLvl, f3d, 0, viewBbox);
+      } else {
+        const lvl = LEVEL_INDEX_BY_MODE[backend.mode] ?? 1;
+        seedParticleRange3D(0, NUM_STREAM_PARTICLES_SINGLE_3D, f3d, lvl, viewBbox);
+      }
+      return;
+    }
+
+    const ff = backend.field2d;
     // Quick probe: if viewport has zero active cells, don't waste 1500 reservoir scans
     const probe = ff.sampleActiveRandom(streamRng, viewBbox);
     if (!probe || !probe.active) {
-      pAlive.fill(0);
-      pHasPrev.fill(0);
       return;
     }
     pLon[0] = probe.lon;
@@ -216,7 +395,7 @@ export function createMapFlowOverlay({
     pPrevY[0] = pt0.y;
     pHasPrev[0] = 1;
 
-    for (let i = 1; i < N; i++) {
+    for (let i = 1; i < NUM_STREAM_PARTICLES_2D; i++) {
       seedParticle(i, ff, viewBbox, true);
     }
   }
@@ -521,8 +700,194 @@ export function createMapFlowOverlay({
     }
   }
 
+  function advectAndDraw3DLevelPass(
+    sCtx,
+    f3d,
+    levelIdx,
+    startIdx,
+    count,
+    viewBbox,
+    proj,
+    dtNorm,
+    strokeStyle,
+    lineWidth
+  ) {
+    if (!levelHasViewportCells[levelIdx] || levelIdx >= f3d.nLevels) return;
+
+    const { pCx, pCy, lon0, pxPerDegLon, mercFactor, mercY0, invMLon, invMLat, metersPerPx } = proj;
+    const padPx = 18;
+    const endIdx = startIdx + count;
+    let nSeg = 0;
+
+    for (let i = startIdx; i < endIdx; i++) {
+      if (!pAlive[i] || pAge[i] >= pMaxAge[i]) {
+        seedParticle3D(i, f3d, levelIdx, viewBbox, false);
+        continue;
+      }
+
+      const lon = pLon[i];
+      const lat = pLat[i];
+
+      if (!f3d._sampleLevelFast(levelIdx, lon, lat, sampleBuf3)) {
+        seedParticle3D(i, f3d, levelIdx, viewBbox, false);
+        continue;
+      }
+
+      const vx = sampleBuf3[0];
+      const vy = sampleBuf3[1];
+      const spCm = sampleBuf3[2];
+      if (spCm < 0.5) {
+        seedParticle3D(i, f3d, levelIdx, viewBbox, false);
+        continue;
+      }
+
+      // Sqrt visual speed compression: keeps slow 2 ft/d deep flow gliding smoothly
+      // alongside 39 ft/d outwash jets while preserving true velocity direction & relative contrast.
+      const invSp = 1.0 / spCm;
+      const ux = vx * invSp;
+      const uy = vy * invSp;
+      const spFt = spCm * CM_TO_FT;
+      const visPx = clamp(0.42 * Math.sqrt(Math.max(0.15, spFt)), 0.38, 3.2) * dtNorm;
+      const stepM = visPx * metersPerPx;
+
+      // RK2 midpoint advection
+      const midLon = lon + ux * (stepM * 0.5) * invMLon;
+      const midLat = lat + uy * (stepM * 0.5) * invMLat;
+
+      let ux2 = ux;
+      let uy2 = uy;
+      let stepM2 = stepM;
+      if (f3d._sampleLevelFast(levelIdx, midLon, midLat, midBuf3) && midBuf3[2] >= 0.5) {
+        const invSp2 = 1.0 / midBuf3[2];
+        ux2 = midBuf3[0] * invSp2;
+        uy2 = midBuf3[1] * invSp2;
+        const spFt2 = midBuf3[2] * CM_TO_FT;
+        stepM2 = clamp(0.42 * Math.sqrt(Math.max(0.15, spFt2)), 0.38, 3.2) * dtNorm * metersPerPx;
+      }
+
+      const nextLon = lon + ux2 * stepM2 * invMLon;
+      const nextLat = lat + uy2 * stepM2 * invMLat;
+
+      const x1 = pCx + (nextLon - lon0) * pxPerDegLon;
+      const mercY1 = Math.log(Math.tan(Math.PI * 0.25 + nextLat * DEG_TO_RAD * 0.5));
+      const y1 = pCy - (mercY1 - mercY0) * mercFactor;
+
+      if (x1 < -padPx || x1 > cssW + padPx || y1 < -padPx || y1 > cssH + padPx) {
+        seedParticle3D(i, f3d, levelIdx, viewBbox, false);
+        continue;
+      }
+
+      if (pHasPrev[i]) {
+        const x0 = pPrevX[i];
+        const y0 = pPrevY[i];
+        const segDist = Math.hypot(x1 - x0, y1 - y0);
+        if (segDist > 0.10 && segDist < 42) {
+          const off = nSeg * 4;
+          seg3d[off] = x0;
+          seg3d[off + 1] = y0;
+          seg3d[off + 2] = x1;
+          seg3d[off + 3] = y1;
+          nSeg++;
+        }
+      }
+
+      pLon[i] = nextLon;
+      pLat[i] = nextLat;
+      pPrevX[i] = x1;
+      pPrevY[i] = y1;
+      pHasPrev[i] = 1;
+      pAge[i] += dtNorm;
+    }
+
+    if (nSeg > 0) {
+      sCtx.beginPath();
+      for (let k = 0; k < nSeg; k++) {
+        const off = k * 4;
+        sCtx.moveTo(seg3d[off], seg3d[off + 1]);
+        sCtx.lineTo(seg3d[off + 2], seg3d[off + 3]);
+      }
+      sCtx.lineWidth = lineWidth;
+      sCtx.strokeStyle = strokeStyle;
+      sCtx.stroke();
+    }
+  }
+
+  function stepStreamlines3D(dtMs, f3d, mode) {
+    if (!f3d || !streamCtx || cssW <= 0 || cssH <= 0) return;
+
+    const sCtx = streamCtx;
+    sCtx.save();
+    sCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+    // Soft trail fade
+    sCtx.globalCompositeOperation = "destination-out";
+    sCtx.fillStyle = "rgba(0, 0, 0, 0.085)";
+    sCtx.fillRect(0, 0, cssW, cssH);
+    sCtx.globalCompositeOperation = "source-over";
+    sCtx.lineCap = "round";
+
+    const center = map.getCenter();
+    const lat0 = center.lat;
+    const lon0 = center.lng;
+    const zoom = map.getZoom();
+    const worldScale = 256 * Math.pow(2, zoom);
+    const pxPerDegLon = worldScale / 360;
+    const mercFactor = worldScale / (2 * Math.PI);
+    const mercY0 = Math.log(Math.tan(Math.PI * 0.25 + lat0 * DEG_TO_RAD * 0.5));
+    const pC = map.latLngToContainerPoint(center);
+    const mLon = metersPerDegLon(lat0);
+    const mLat = metersPerDegLat(lat0);
+
+    const proj = {
+      pCx: pC.x,
+      pCy: pC.y,
+      lon0,
+      pxPerDegLon,
+      mercFactor,
+      mercY0,
+      invMLon: 1.0 / mLon,
+      invMLat: 1.0 / mLat,
+      metersPerPx: mLon / pxPerDegLon,
+    };
+
+    const dtNorm = clamp(dtMs / 16.667, 0.5, 2.2);
+    const viewBbox = getViewportBbox();
+    const toneStyles = STREAM_3D_STROKE_STYLES[basemapTone] || STREAM_3D_STROKE_STYLES.light;
+
+    if (mode === "all3") {
+      // 3 batched .stroke() passes in strict painter's order: Deep [2] -> Mid [1] -> Shallow [0]
+      const perLvl = NUM_STREAM_PARTICLES_PER_LEVEL_ALL3;
+      advectAndDraw3DLevelPass(sCtx, f3d, 2, 0, perLvl, viewBbox, proj, dtNorm, toneStyles.all3[2], 1.35);
+      advectAndDraw3DLevelPass(sCtx, f3d, 1, perLvl, perLvl, viewBbox, proj, dtNorm, toneStyles.all3[1], 1.48);
+      advectAndDraw3DLevelPass(sCtx, f3d, 0, perLvl * 2, perLvl, viewBbox, proj, dtNorm, toneStyles.all3[0], 1.62);
+    } else {
+      const lvl = LEVEL_INDEX_BY_MODE[mode] ?? 1;
+      advectAndDraw3DLevelPass(
+        sCtx,
+        f3d,
+        lvl,
+        0,
+        NUM_STREAM_PARTICLES_SINGLE_3D,
+        viewBbox,
+        proj,
+        dtNorm,
+        toneStyles.single[lvl],
+        1.5
+      );
+    }
+
+    sCtx.restore();
+  }
+
   function stepStreamlines(dtMs) {
-    const ff = readField();
+    const backend = resolveStreamBackend();
+    if (backend.kind === "none") return;
+    if (backend.kind === "3d") {
+      stepStreamlines3D(dtMs, backend.field3d, backend.mode);
+      return;
+    }
+
+    const ff = backend.field2d;
     if (!ff || !streamCtx || cssW <= 0 || cssH <= 0) return;
 
     const sCtx = streamCtx;
@@ -564,7 +929,7 @@ export function createMapFlowOverlay({
     let nMod = 0;
     let nFast = 0;
 
-    for (let i = 0; i < N; i++) {
+    for (let i = 0; i < NUM_STREAM_PARTICLES_2D; i++) {
       if (!pAlive[i] || pAge[i] >= pMaxAge[i]) {
         seedParticle(i, ff, viewBbox, false);
         continue;
@@ -723,8 +1088,7 @@ export function createMapFlowOverlay({
 
   function shouldAnimate() {
     if (destroyed || !isActive || isInteracting || document.hidden) return false;
-    const st = flowStore.getState();
-    return Boolean(st.streamlinesEnabled && readField());
+    return resolveStreamBackend().kind !== "none";
   }
 
   function stopLoop() {
@@ -745,8 +1109,7 @@ export function createMapFlowOverlay({
   }
 
   function syncLoop() {
-    const st = flowStore.getState();
-    if (!st.streamlinesEnabled) {
+    if (resolveStreamBackend().kind === "none") {
       clearStreamCanvas();
     }
     if (shouldAnimate()) {
@@ -820,8 +1183,7 @@ export function createMapFlowOverlay({
   function handleMoveEnd() {
     isInteracting = false;
     syncCanvasLayout();
-    const st = flowStore.getState();
-    if (st.streamlinesEnabled && readField()) {
+    if (resolveStreamBackend().kind !== "none") {
       reseedAllStreamParticles();
     } else {
       clearStreamCanvas();
@@ -841,11 +1203,16 @@ export function createMapFlowOverlay({
   const layer = new FlowCanvasLayer();
   layer.addTo(map);
   document.addEventListener("visibilitychange", handleVisibilityChange);
+  if (resolveStreamBackend().kind !== "none") {
+    reseedAllStreamParticles();
+    syncLoop();
+  }
 
   const unsubscribe = flowStore.subscribe((next, prev, changedKeys) => {
     if (destroyed) return;
 
     const streamToggled = changedKeys.includes("streamlinesEnabled");
+    const depthModeChanged = changedKeys.includes("streamDepthMode");
     const plumeToggled = changedKeys.includes("plumeEnabled");
     const simParamsChanged =
       changedKeys.includes("lon") ||
@@ -855,8 +1222,14 @@ export function createMapFlowOverlay({
       changedKeys.includes("contaminantId");
     const timeChanged = changedKeys.includes("timeDays");
 
-    if (streamToggled) {
-      if (next.streamlinesEnabled) {
+    if (depthModeChanged) {
+      explicitDepthMode = next.streamDepthMode !== undefined && next.streamDepthMode !== null
+        ? normalizeDepthMode(next.streamDepthMode)
+        : null;
+    }
+
+    if (streamToggled || depthModeChanged) {
+      if (resolveStreamBackend(next).kind !== "none") {
         syncCanvasLayout();
         reseedAllStreamParticles();
       } else {
@@ -880,6 +1253,48 @@ export function createMapFlowOverlay({
     }
   });
 
+  function setFlowField(field2d) {
+    overrideField2d = field2d || null;
+    refreshPlume(true);
+  }
+
+  function setFlowField3D(field3d) {
+    overrideField3d = field3d || null;
+    syncCanvasLayout();
+    if (resolveStreamBackend().kind !== "none") {
+      reseedAllStreamParticles();
+    } else {
+      clearStreamCanvas();
+    }
+    syncLoop();
+  }
+
+  function setStreamDepthMode(mode) {
+    const nextMode = normalizeDepthMode(mode);
+    if (explicitDepthMode === nextMode) return nextMode;
+    explicitDepthMode = nextMode;
+    syncCanvasLayout();
+    if (resolveStreamBackend().kind !== "none") {
+      reseedAllStreamParticles();
+    } else {
+      clearStreamCanvas();
+    }
+    syncLoop();
+    return nextMode;
+  }
+
+  function getStreamDepthMode() {
+    return getActiveDepthMode();
+  }
+
+  function setBasemapTone(tone) {
+    const nextTone = normalizeBasemapTone(tone);
+    if (nextTone === basemapTone) return basemapTone;
+    basemapTone = nextTone;
+    clearStreamCanvas();
+    return basemapTone;
+  }
+
   function setActive(active) {
     isActive = Boolean(active);
     if (!isActive) {
@@ -888,7 +1303,7 @@ export function createMapFlowOverlay({
     }
     syncCanvasLayout();
     const st = flowStore.getState();
-    if (st.streamlinesEnabled && readField()) {
+    if (resolveStreamBackend(st).kind !== "none") {
       reseedAllStreamParticles();
     }
     if (st.plumeEnabled && readField()) {
@@ -900,7 +1315,7 @@ export function createMapFlowOverlay({
   function refreshPlume(forceRebuild = false) {
     syncCanvasLayout();
     const st = flowStore.getState();
-    if (st.streamlinesEnabled && readField()) {
+    if (resolveStreamBackend(st).kind !== "none") {
       reseedAllStreamParticles();
     }
     if (st.plumeEnabled && readField()) {
@@ -933,6 +1348,11 @@ export function createMapFlowOverlay({
 
   return {
     setActive,
+    setFlowField,
+    setFlowField3D,
+    setStreamDepthMode,
+    getStreamDepthMode,
+    setBasemapTone,
     refreshPlume,
     getCurrentSimulation,
     getImpactedSummary,

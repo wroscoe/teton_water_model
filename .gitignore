@@ -7,6 +7,7 @@ __pycache__/
 # Exported static build output & scratch artifacts
 dist/
 _site/
+local_outreach/
 .DS_Store
 *.log
 *.tmp

@@ -19,6 +19,7 @@ import gzip
 import json
 import math
 import os
+import re
 import struct
 import sys
 import time
@@ -181,11 +182,11 @@ CROSS_SECTION_PRESETS: list[dict[str, Any]] = [
     },
     {
         "id": "jackson_flat_creek",
-        "title": "West Gros Ventre Butte → Flat Creek → Jackson Town Square → Snow King Foot",
+        "title": "West Gros Ventre Butte → Flat Creek → 375 N. Cache / Downtown Jackson → East Jackson",
         "short_label": "W. Gros Ventre Butte → Jackson",
         "direction": "W → E",
-        "start": [-110.812, 43.482],
-        "end": [-110.742, 43.471],
+        "start": [-110.810, 43.4842],
+        "end": [-110.742, 43.4849],
         "area": "flat_creek",
     },
     {
@@ -194,7 +195,7 @@ CROSS_SECTION_PRESETS: list[dict[str, Any]] = [
         "short_label": "South Park → Hoback Junction",
         "direction": "N → S",
         "start": [-110.790, 43.425],
-        "end": [-110.735, 43.318],
+        "end": [-110.728, 43.317],
         "area": "hoback",
     },
 ]
@@ -249,6 +250,22 @@ def round_half(val: float) -> int | float:
     """Round to nearest 0.5 ft; emit int when whole number to keep JSON compact."""
     r = round(float(val) * 2.0) / 2.0
     return int(r) if r.is_integer() else r
+
+
+def parse_drilled_year(priority_date: Any) -> int | None:
+    """Parse integer year (1800 <= y <= 2099) from priority_date; return None if absent/invalid."""
+    if priority_date is None or priority_date == "":
+        return None
+    if isinstance(priority_date, (int, float)) and not isinstance(priority_date, bool):
+        if math.isfinite(priority_date):
+            y = int(priority_date)
+            return y if 1800 <= y <= 2099 else None
+        return None
+    m = re.search(r"\b(18\d{2}|19\d{2}|20\d{2})\b", str(priority_date))
+    if not m:
+        return None
+    y = int(m.group(1))
+    return y if 1800 <= y <= 2099 else None
 
 
 def fetch_3dep_dem(dem_path: Path, force: bool = False) -> Path:
@@ -1133,6 +1150,8 @@ def build_cross_sections(
                 "static_water_level_ft": r["static_water_level_ft"],
                 "yield_gpm": r["yield_gpm"],
                 "uses": r["uses"],
+                "priority_date": r.get("priority_date"),
+                "drilled_year": parse_drilled_year(r.get("priority_date")),
                 "geol_symbol": r["geol_symbol"],
                 "aquifer_class": r["aquifer_class"],
                 "wt_eligible": r["wt_eligible"],
@@ -1378,6 +1397,11 @@ def parse_args() -> argparse.Namespace:
         action="store_true",
         help="Fast re-run using cached DEM to re-join geology (e.g. after geology_analog_vectorized.geojson lands).",
     )
+    p.add_argument(
+        "--only-cross-sections",
+        action="store_true",
+        help="Rebuild and write ONLY cross_sections_presets.json using cached DEM without overwriting other datasets.",
+    )
     p.add_argument("--dem-path", type=Path, default=DEM_CACHE_PATH, help="Cached merged 10m DEM GeoTIFF path.")
     p.add_argument("--data-dir", type=Path, default=DATA_DIR, help="Output data directory.")
     return p.parse_args()
@@ -1387,7 +1411,7 @@ def main() -> int:
     args = parse_args()
     t_start = time.monotonic()
 
-    if args.skip_dem_download or args.refresh_geology:
+    if args.skip_dem_download or args.refresh_geology or args.only_cross_sections:
         if not args.dem_path.is_file():
             print(f"ERROR: Cached DEM not found at {args.dem_path}", file=sys.stderr)
             return 1
@@ -1406,6 +1430,16 @@ def main() -> int:
     records, wells_3d_doc, rbf, wt_tree, wt_model_stats = build_wells_and_wt_model(
         args.data_dir, dem, geol, landmarks, to_utm
     )
+
+    if args.only_cross_sections:
+        xsec_doc = build_cross_sections(
+            args.data_dir, dem, geol, records, landmarks, to_utm, from_utm, rbf, wt_tree, wt_model_stats
+        )
+        x_raw, x_gz = write_json_atomic(args.data_dir / "cross_sections_presets.json", xsec_doc, compact=True)
+        print(f"[OUT] cross_sections_presets.json: {x_raw/1e6:.2f} MB raw ({x_gz/1e3:.1f} KB gz)")
+        print(f"\n[DONE] Cross-sections-only rebuild completed in {time.monotonic() - t_start:.1f}s")
+        return 0
+
     w_raw, w_gz = write_json_atomic(args.data_dir / "wells_3d.json", wells_3d_doc, compact=True)
     print(f"[OUT] wells_3d.json: {w_raw/1e6:.2f} MB raw ({w_gz/1e3:.1f} KB gz)")
 

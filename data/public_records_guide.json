@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-12-09T05:20:00Z",
+  "generated_at": "2026-12-09T20:45:00Z",
   "title": "Public Records & Data Request Guide",
   "subtitle": "Exact agencies, permit IDs, and copy-ready Wyoming Public Records Act requests to validate, calibrate, and close data gaps across every Jackson Hole water model.",
   "statute_note": "Under the Wyoming Public Records Act (W.S. § 16-4-201 et seq.), environmental permits, lab monitoring sheets, remediation files, and public special-district utility records are public records. Unlike surface-water WYPDES discharges (which flow to EPA ECHO), most Wyoming Class V UIC groundwater monitoring, LUST remediation files, and local well testing tables are not published on live self-service dashboards and must be requested directly.",
@@ -178,21 +178,21 @@
     },
     {
       "id": "teton_texaco_benzene_latest",
-      "title": "Teton Texaco / N. Cache St. Benzene Plume Monitoring & Mogul / Millward Dewatering Permits",
+      "title": "Teton Texaco (375 N. Cache, 0-003436) & All 6 Open LUST Benzene Monitoring Tables",
       "project": "jackson_benzene",
       "priority": "high",
       "agency": "WDEQ Storage Tank Program & Water Quality Div.",
       "portal_url": "https://wydeq.nextrequest.com",
-      "portal_label": "WDEQ NextRequest",
+      "portal_label": "WDEQ NextRequest (WYIMS / STP)",
       "identifiers": [
-        "Former Teton Texaco (417 N. Glenwood St. / 235 N. Cache St.)",
-        "Proposed Mogul Capital Site (N. Cache St.)",
-        "50 S. Millward St. & 175 N. Jackson St. Dewatering / LUST Files"
+        "Former Teton Texaco / Mogul Capital: 375 N. Cache St. (WDEQ 0-003436; Open LUST)",
+        "Adjacent 235 N. Cache St. (WDEQ 0-004305; Resolved 2010 — distinct from 0-003436)",
+        "All 6 Valley Open LUSTs (incl. 0-004164 Fireside Resort, 0-001916, 0-002019, 0-001061, 0-001453) & 50 S. Millward / 175 N. Jackson Dewatering"
       ],
-      "what_to_ask": "Most recent (2022–present) quarterly groundwater benzene/BTEX iso-concentration maps and monitoring-well lab tables for the Teton Texaco LUST site and 50 S. Millward, plus any Temporary Discharge Permits (WYPDES) for downtown excavation dewatering (pumping rates, GAC effluent sampling, and drawdown monitoring).",
-      "model_impact": "Updates our modeled 1,040 ppb smear-zone peak and 60-day aerobic half-life to the latest measured monitoring-well concentrations, and validates our 3D pumping drawdown and GAC influent predictions (273–436 ppb at 150–400 GPM).",
-      "current_gap": "Public news coverage cites peak historical benzene levels (~1,040 ppb) and qualitative dewatering debates without full recent monitoring-well contour tables or approved dewatering pumping schedules.",
-      "draft_request": "Pursuant to the Wyoming Public Records Act (W.S. § 16-4-201 et seq.), I request electronic copies of the most recent (2022–present) groundwater monitoring reports, benzene/BTEX analytical tables, and plume contour maps for the former Teton Texaco / 417 N. Glenwood St. / 235 N. Cache St. Storage Tank Program remediation site and the 50 S. Millward St. site in Jackson, WY, along with any active or proposed WYPDES temporary construction dewatering permits and GAC treatment monitoring data for downtown Jackson excavations."
+      "what_to_ask": "Most recent (2022–2026) WDEQ WYIMS quarterly groundwater benzene/BTEX iso-concentration maps and monitoring-well lab tables for 375 N. Cache St. (0-003436; tanks removed 1990, ORC applied 2003–2004) and the other 5 Teton County Open LUSTs (including 0-004164 Fireside Resort), plus 50 S. Millward and any downtown WYPDES Temporary Discharge Permits (pumping rates, GAC effluent sampling, and drawdown logs).",
+      "model_impact": "Calibrates our 10 m oxic-kinetics model (t½ = 12 d oxygenated gravel fringe, 40 d O₂-depleted core; 2.5 m water-table smear; 44 g/d residual flux) from historical 1989 peak (~4.9 mg/L) and recent local smear estimates (~360–1,040 ppb) to exact 2025–2026 monitoring-well plume lengths across all 6 Open LUSTs (including 0-004164 Fireside Resort), and validates dewatering sump GAC influent predictions (~18–46 ppb at 150–400 GPM).",
+      "current_gap": "Public summaries cite historical Teton Texaco peaks (~4.9 mg/L in 1989; ~360–1,040 ppb residual smear) without full 2025–2026 WDEQ WYIMS per-well BTEX contour tables needed to pin exact active plume lengths across all 6 Open LUSTs (especially 0-004164 Fireside Resort, which lacks public concentration tables) or approved dewatering pumping schedules.",
+      "draft_request": "Pursuant to the Wyoming Public Records Act (W.S. § 16-4-201 et seq.), I request electronic copies (PDF and Excel/CSV where available) from WDEQ WYIMS / Storage Tank Program of the most recent (2022–present) groundwater monitoring reports, benzene/BTEX analytical tables, and plume contour maps for all six Open LUST sites in Teton County—specifically 375 N. Cache St. / Former Teton Texaco (WDEQ 0-003436; distinguishing it from resolved 235 N. Cache St. 0-004305), 0-004164 (Fireside Resort), 0-001916 (260 Broadway), 0-002019 (Reynolds Petroleum), 0-001061, and 0-001453 (Hoback Market)—plus 50 S. Millward St. and any active or proposed WYPDES temporary construction dewatering permits and GAC effluent monitoring logs in downtown Jackson."
     },
     {
       "id": "town_wsk_voc_pumping",
@@ -205,12 +205,12 @@
       "identifiers": [
         "West Snow King Municipal Well (WSEO P69746.0W)",
         "Elk Refuge Municipal Wellfield",
-        "Town of Jackson PWS Consumer Confidence & VOC Lab Reports"
+        "Town of Jackson PWS (WY5600213) EPA Method 524.2 VOC Lab Reports"
       ],
       "what_to_ask": "Monthly municipal pumping volumes (2020–present) and raw-well EPA Method 524.2 VOC (benzene/BTEX) lab reports with method detection limits for West Snow King and Elk Refuge wells.",
-      "model_impact": "In our benzene model, steady year-round municipal pumping (-538 gpm at West Snow King, -2,344 gpm at Elk Refuge) creates a conservative continuous-smear screening bound of 5.9–7.3 ppb at WSK, whereas actual Town tap water tests ND. Seasonal pumping schedules and raw-well detection limits let us refine capture-zone boundaries.",
-      "current_gap": "Annual Consumer Confidence Reports summarize detections only and omit non-detect reporting limits and monthly per-well pumping schedules.",
-      "draft_request": "Pursuant to the Wyoming Public Records Act (W.S. § 16-4-201 et seq.), I request electronic copies of monthly production pumping volumes (2020–present) and all EPA Method 524.2 Volatile Organic Compound (VOC / benzene) raw-water laboratory reports (including non-detects and method detection limits) for the Town of Jackson West Snow King Well (P69746.0W) and Elk Refuge wellfield."
+      "model_impact": "Our revised 10 m oxic-kinetics model (t½ = 12 d oxic gravel fringe, 40 d core; 2.5 m water-table smear) predicts West Snow King raw water ND (< 0.5 µg/L) under ambient flow—even with year-round municipal pumping (-538 gpm at WSK, -2,344 gpm at Elk Refuge)—matching Town of Jackson PWSID WY5600213 compliance records. WDEQ/Town EPA Method 524.2 series and monthly pumping logs remain valuable to independently verify zero capture during peak summer pumping and nearby downtown construction dewatering.",
+      "current_gap": "Annual Consumer Confidence Reports summarize detections only and omit raw-well EPA Method 524.2 non-detect reporting limits and monthly per-well peak summer pumping schedules.",
+      "draft_request": "Pursuant to the Wyoming Public Records Act (W.S. § 16-4-201 et seq.), I request electronic copies of monthly production pumping volumes (2020–present) and all EPA Method 524.2 Volatile Organic Compound (VOC / benzene) raw-water laboratory reports (including non-detects and method detection limits) for the Town of Jackson West Snow King Well (P69746.0W) and Elk Refuge wellfield (PWSID WY5600213)."
     },
     {
       "id": "wilson_gas_lust_closure",

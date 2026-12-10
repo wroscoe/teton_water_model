@@ -480,26 +480,26 @@ const POST_ITEMS = [
   {
     slug: "jackson-benzene",
     pillLabel: "Jackson Benzene",
-    kicker: "Downtown Jackson · 25 m 3D GPU Model",
+    kicker: "Downtown Jackson · 10 m 3D GPU Model",
     badges: [
       { text: "Verified Incident", cls: "is-incident" },
       { text: "3D GPU Study", cls: "is-study" },
     ],
     title: "Downtown Jackson Benzene & Construction Dewatering",
     summary:
-      "A 25 m 3D GPU dewatering hydraulics and 2M-particle benzene transport model evaluates the historic Former Teton Texaco / Mogul smear zone (~1,040 ppb shallow groundwater) along North Cache and Flat Creek under 0, 150, and 400 GPM construction dewatering. Nearby Wilson Gas (Station 22, Facility 0-001098) reached WDEQ regulatory resolution in 2024 and is tracked alongside open downtown LUST sites.",
+      "A 10 m 3D GPU dewatering hydraulics and 1.0M-particle reactive benzene model (b_mix = 2.5 m, t½ = 12 d oxic / 40 d O₂-depleted core) evaluates the 375 N. Cache St. (WDEQ 0-003436, Teton Texaco / Mogul Capital) smear zone (356 ppb 2026 L1 peak; 1,040 ppb 1989–1992 historical peak prior to 1990 tank removals and 2003–2004 ORC; 235 N. Cache 0-004305 resolved 2010). The ambient >5 ppb plume extends 230 m (753 ft) and stops at gaining Flat Creek, leaving West Snow King Well (P69746.0W) non-detect (<0.5 ppb). Under 150 / 400 GPM dewatering, raw sump effluent hits 46.1 / 18.4 ppb (9.2× / 3.7× MCL, 85.6%–91.1% capture), requiring GAC treatment before discharge. Nearby Wilson Gas (0-001098) reached WDEQ closure in 2024.",
     kpis: [
-      { val: "~1,040 ppb", lbl: "Smear-zone shallow L1 peak" },
-      { val: "0 / 150 / 400", lbl: "GPM dewatering scenarios tested" },
-      { val: "25 m · 100%", lbl: "Transport grid & mass closure" },
-      { val: "Resolved 2024", lbl: "Wilson Gas (Station 22) closure" },
+      { val: "356 ppb", lbl: "2026 smear peak (1,040 hist.)" },
+      { val: "230 m · ND", lbl: "Ambient >5 ppb reach · WSK well" },
+      { val: "46.1 / 18.4", lbl: "Raw sump ppb (150/400 GPM, GAC)" },
+      { val: "10 m · 2.5 m", lbl: "Grid & b_mix (t½ 12/40 d)" },
     ],
     media: {
       kind: "video",
       mp4: "./media/jackson_benzene.mp4",
       gif: "./media/jackson_benzene.gif",
       poster: "./media/jackson_benzene_dewater_2026.png",
-      caption: "25 m downtown benzene plume under 0, 150, and 400 GPM dewatering",
+      caption: "10 m downtown benzene plume (375 N. Cache) under 0, 150, and 400 GPM dewatering",
       mp4DownloadName: "jackson_benzene_dewatering_3d_gpu.mp4",
       gifDownloadName: "jackson_benzene_dewatering_3d_gpu.gif",
     },

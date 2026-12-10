@@ -41,7 +41,7 @@ const STUDIES = [
     id: "jackson-benzene",
     tabLabel: "3 · Jackson Benzene & Dewatering",
     shortLabel: "Jackson Benzene",
-    kicker: "Downtown Jackson · 3D GPU Dewatering Hydraulics & 25 m Benzene Transport",
+    kicker: "Downtown Jackson · 3D GPU Dewatering Hydraulics & 10 m Benzene Transport",
     scenarioId: "mogul_benzene",
     scenarioLabel: "Mogul / N. Cache Benzene",
     dataPath: "data/gpu_jackson_benzene.json",
@@ -764,6 +764,7 @@ function renderSouthParkBody(data, study) {
 
 function renderJacksonBenzeneBody(data, study) {
   const gp = data.grid_and_physics || {};
+  const cal = data.calibration || {};
   const rt = data.runtime_seconds || {};
   const fs = data.flow_solves || {};
   const sc = data.scenarios || {};
@@ -786,10 +787,25 @@ function renderJacksonBenzeneBody(data, study) {
   const cumFcDeplGpm = Number(fCum.hydraulics?.flat_creek_depletion_gpm);
   const cumFcDeplPctOf750 = Number.isFinite(cumFcDeplGpm) ? (cumFcDeplGpm / 750.0) * 100.0 : null;
 
+  const dxM = gp.conc_cell_m ?? gp.dx_m ?? cal.dx_m ?? 10;
+  const bMixM = gp.b_mix_m ?? cal.b_mix_m ?? 2.5;
+  const bMixFt = bMixM * 3.28084;
+  const targetCorePpb = smear.calibrated_l1_peak_ppb ?? cal.target_core_peak_2026_ppb ?? 360;
+  const histPeakPpb = smear.historical_peak_1989_1992_ppb ?? cal.historical_peak_1989_1992_ppb ?? 1040;
+  const mDotGDay = smear.calibrated_dissolution_g_day ?? cal.calibrated_m_dot_g_day ?? 44.0;
+  const mDotKgYr = (Number(mDotGDay) * 365.25) / 1000.0;
+  const recoveryEndDay = (Number(gp.dewatering_days) || 365) + (Number(gp.recovery_days) || 180);
+
+  const fmtWsk = (val) => {
+    const n = Number(val);
+    if (!Number.isFinite(n)) return "—";
+    return n < 0.5 ? "ND (<0.5)" : `${n.toFixed(1)} ppb`;
+  };
+
   const pumpRows = [
     {
       name: "S0 · 0 GPM Ambient",
-      sub: "No dewatering (Mogul 1,040 ppb smear)",
+      sub: `No dewatering (375 N. Cache ${fmtInt(targetCorePpb)} ppb 2026 smear; ${fmtInt(histPeakPpb)} ppb 1989–92 hist.)`,
       mb: f0.mass_balance_pct,
       pitFt: 0,
       sumpFt: 0,
@@ -798,13 +814,14 @@ function renderJacksonBenzeneBody(data, study) {
       sumpMcl: s0.steady_dewater_budget?.sump_x_epa_mcl ?? 0,
       sumpKg: s0.steady_dewater_budget?.sump_annual_kg ?? 0,
       receptors: s0.day365_snapshot?.receptors_ppb || {},
+      reach5m: s0.day365_snapshot?.reach_5ppb_m,
       wskWell: s0.day365_snapshot?.wsk_well_ppb,
       elkRefuge: s0.steady_dewater_budget?.elk_refuge_g_day ?? 0,
       highlightSump: false,
     },
     {
-      name: "S1 · 150 GPM Mogul",
-      sub: "Moderate L1 dewatering at Mogul / N. Cache",
+      name: "S1 · 150 GPM 375 N. Cache",
+      sub: "Moderate L1 dewatering at 375 N. Cache St. (WDEQ 0-003436)",
       mb: f1.mass_balance_pct,
       pitFt: f1.hydraulics?.peaceman_pit_drawdown_l1_ft,
       sumpFt: f1.hydraulics?.peaceman_sump_1m_drawdown_l1_ft,
@@ -813,13 +830,14 @@ function renderJacksonBenzeneBody(data, study) {
       sumpMcl: s1.steady_dewater_budget?.sump_x_epa_mcl,
       sumpKg: s1.steady_dewater_budget?.sump_annual_kg,
       receptors: s1.day365_snapshot?.receptors_ppb || {},
+      reach5m: s1.day365_snapshot?.reach_5ppb_m,
       wskWell: s1.day365_snapshot?.wsk_well_ppb,
       elkRefuge: s1.steady_dewater_budget?.elk_refuge_g_day ?? 0,
       highlightSump: true,
     },
     {
-      name: "S2 · 400 GPM Mogul",
-      sub: "Heavy dewatering (65% L1 + 35% L2)",
+      name: "S2 · 400 GPM 375 N. Cache",
+      sub: "Heavy dewatering (65% L1 + 35% L2) at 375 N. Cache St.",
       mb: f2.mass_balance_pct,
       pitFt: f2.hydraulics?.peaceman_pit_drawdown_l1_ft,
       sumpFt: f2.hydraulics?.peaceman_sump_1m_drawdown_l1_ft,
@@ -828,6 +846,7 @@ function renderJacksonBenzeneBody(data, study) {
       sumpMcl: s2.steady_dewater_budget?.sump_x_epa_mcl,
       sumpKg: s2.steady_dewater_budget?.sump_annual_kg,
       receptors: s2.day365_snapshot?.receptors_ppb || {},
+      reach5m: s2.day365_snapshot?.reach_5ppb_m,
       wskWell: s2.day365_snapshot?.wsk_well_ppb,
       elkRefuge: s2.steady_dewater_budget?.elk_refuge_g_day ?? 0,
       highlightSump: true,
@@ -843,13 +862,14 @@ function renderJacksonBenzeneBody(data, study) {
       sumpMcl: millDew.budget?.sump_x_epa_mcl,
       sumpKg: millDew.budget?.sump_annual_kg,
       receptors: millDew.day365?.receptors_ppb || {},
+      reach5m: millDew.day365?.reach_5ppb_m,
       wskWell: millDew.day365?.wsk_well_ppb,
       elkRefuge: millDew.budget?.elk_refuge_g_day ?? 0,
       highlightSump: false,
     },
     {
       name: "Cumulative 3-Site · 750 GPM",
-      sub: cum750.sites || "Mogul 400 + 50 S. Millward 150 + 175 N. Jackson 200 GPM",
+      sub: cum750.sites || "375 N. Cache 400 + 50 S. Millward 150 + 175 N. Jackson 200 GPM",
       mb: fCum.mass_balance_pct,
       pitFt: fCum.hydraulics?.peaceman_pit_drawdown_l1_ft,
       sumpFt: fCum.hydraulics?.peaceman_sump_1m_drawdown_l1_ft,
@@ -858,6 +878,7 @@ function renderJacksonBenzeneBody(data, study) {
       sumpMcl: cum750.budget?.sump_x_epa_mcl,
       sumpKg: cum750.budget?.sump_annual_kg,
       receptors: cum750.day365?.receptors_ppb || {},
+      reach5m: cum750.day365?.reach_5ppb_m,
       wskWell: cum750.day365?.wsk_well_ppb,
       elkRefuge: cum750.budget?.elk_refuge_g_day ?? 0,
       highlightSump: true,
@@ -868,12 +889,12 @@ function renderJacksonBenzeneBody(data, study) {
     .map((r) => {
       const sumpTxt =
         Number(r.sumpPpb) > 0
-          ? `<strong>${fmtFixed(r.sumpPpb, 1)} ppb</strong> <span class="m3d-mcl-badge">${fmtFixed(r.sumpMcl, 0)}× MCL</span><div class="micro-note num">${fmtFixed(r.sumpKg, 1)} kg/yr raw</div>`
+          ? `<strong>${fmtFixed(r.sumpPpb, 1)} ppb</strong> <span class="m3d-mcl-badge">${fmtFixed(r.sumpMcl, 1)}× MCL</span><div class="micro-note num">${fmtFixed(r.sumpKg, 1)} kg/yr raw</div>`
           : "0 ppb (no pump)";
       const recSummary =
         r.name.startsWith("50 S. Millward")
-          ? `50 S. Millward L1: ${fmtFixed(r.receptors.millward_50_l1, 1)} · WSK*: ${fmtFixed(r.wskWell, 2)} · Elk Ref: 0.0`
-          : `175 N. Jackson: ${fmtFixed(r.receptors.jackson_175_l1, 0)} · Hidden H: ${fmtFixed(r.receptors.hidden_hollow_l1, 0)} · WSK*: ${fmtFixed(r.wskWell, 1)} · Town Sq / Elk: 0`;
+          ? `50 S. Millward L1: ${fmtFixed(r.receptors.millward_50_l1, 1)} · >5 ppb: ${fmtFixed(r.reach5m, 1)} m · WSK: ${fmtWsk(r.wskWell)} · Elk: 0`
+          : `375 N. Cache L1: ${fmtFixed(r.receptors.mogul_l1, 1)} · >5 ppb: ${fmtFixed(r.reach5m, 1)} m · WSK: ${fmtWsk(r.wskWell)} · Town Sq / Elk: 0`;
       return `<tr>
         <td>
           <strong>${esc(r.name)}</strong>
@@ -888,19 +909,19 @@ function renderJacksonBenzeneBody(data, study) {
     })
     .join("");
 
-  const b30 = sens.biodegradation_half_life?.t_half_30d || {};
-  const b90 = sens.biodegradation_half_life?.t_half_90d || {};
+  const bFast = sens.biodegradation_half_life?.t_half_7d || {};
+  const bSlow = sens.biodegradation_half_life?.t_half_20d || {};
   const bioRows = [
     {
-      label: `t½ = ${fmtNum(b30.half_life_days ?? 30, 0)} d (Fast aerobic; core ${fmtNum(b30.core_half_life_days ?? 60, 0)} d)`,
-      s0b: b30.S0?.budget,
-      s0d: b30.S0?.day365,
-      s1b: b30.S1?.budget,
-      s2b: b30.S2?.budget,
+      label: `t½ = ${fmtNum(bFast.half_life_days ?? 7, 0)} d (Fast oxic; core ${fmtNum(bFast.core_half_life_days ?? 25, 0)} d)`,
+      s0b: bFast.S0?.budget,
+      s0d: bFast.S0?.day365,
+      s1b: bFast.S1?.budget,
+      s2b: bFast.S2?.budget,
       nominal: false,
     },
     {
-      label: `t½ = ${fmtNum(bioNom.half_life_days ?? 60, 0)} d (Nominal; core ${fmtNum(bioNom.o2_depleted_core_half_life_days ?? 120, 0)} d)`,
+      label: `t½ = ${fmtNum(bioNom.half_life_days ?? 12, 0)} d (Nominal oxic; core ${fmtNum(bioNom.o2_depleted_core_half_life_days ?? 40, 0)} d)`,
       s0b: s0.steady_dewater_budget,
       s0d: s0.day365_snapshot,
       s1b: s1.steady_dewater_budget,
@@ -908,32 +929,39 @@ function renderJacksonBenzeneBody(data, study) {
       nominal: true,
     },
     {
-      label: `t½ = ${fmtNum(b90.half_life_days ?? 90, 0)} d (Slow O₂-limited; core ${fmtNum(b90.core_half_life_days ?? 180, 0)} d)`,
-      s0b: b90.S0?.budget,
-      s0d: b90.S0?.day365,
-      s1b: b90.S1?.budget,
-      s2b: b90.S2?.budget,
+      label: `t½ = ${fmtNum(bSlow.half_life_days ?? 20, 0)} d (Slow O₂-limited; core ${fmtNum(bSlow.core_half_life_days ?? 60, 0)} d)`,
+      s0b: bSlow.S0?.budget,
+      s0d: bSlow.S0?.day365,
+      s1b: bSlow.S1?.budget,
+      s2b: bSlow.S2?.budget,
       nominal: false,
     },
   ];
+
+  const sumpMclVals = bioRows
+    .flatMap((r) => [Number(r.s1b?.sump_x_epa_mcl), Number(r.s2b?.sump_x_epa_mcl)])
+    .filter((v) => Number.isFinite(v) && v > 0);
+  const minSumpMcl = sumpMclVals.length ? Math.min(...sumpMclVals) : 3.6;
+  const maxSumpMcl = sumpMclVals.length ? Math.max(...sumpMclVals) : 9.8;
 
   const bioRowsHtml = bioRows
     .map((r) => {
       return `<tr${r.nominal ? ' class="m3d-row-nominal"' : ""}>
         <td><strong>${esc(r.label)}</strong></td>
         <td class="num">${fmtPct(r.s0b?.biodegradation_pct, 1)}</td>
-        <td class="num">${fmtFixed(r.s0d?.area_gt5_ha, 1)} ha (${fmtInt(r.s0d?.reach_5ppb_m)} m)</td>
-        <td class="num"><strong>${fmtFixed(r.s1b?.sump_raw_ppb, 1)} ppb</strong> (${fmtFixed(r.s1b?.sump_x_epa_mcl, 0)}×)</td>
-        <td class="num"><strong>${fmtFixed(r.s2b?.sump_raw_ppb, 1)} ppb</strong> (${fmtFixed(r.s2b?.sump_x_epa_mcl, 0)}×)</td>
-        <td class="num">${fmtFixed(r.s0b?.wsk_well_ppb, 2)} / ${fmtFixed(r.s2b?.wsk_well_ppb, 2)} ppb*</td>
+        <td class="num">${fmtFixed(r.s0d?.area_gt5_ha, 2)} ha (${fmtFixed(r.s0d?.reach_5ppb_m, 1)} m)</td>
+        <td class="num"><strong>${fmtFixed(r.s1b?.sump_raw_ppb, 1)} ppb</strong> (${fmtFixed(r.s1b?.sump_x_epa_mcl, 1)}×)</td>
+        <td class="num"><strong>${fmtFixed(r.s2b?.sump_raw_ppb, 1)} ppb</strong> (${fmtFixed(r.s2b?.sump_x_epa_mcl, 1)}×)</td>
+        <td class="num">${esc(fmtWsk(r.s0b?.wsk_well_ppb))} / ${esc(fmtWsk(r.s2b?.wsk_well_ppb))}</td>
       </tr>`;
     })
     .join("");
 
   const gridStr = Array.isArray(gp.flow_grid_shape) ? gp.flow_grid_shape.join("×") : "6×490×355";
+  const concGridStr = Array.isArray(gp.conc_grid_shape) ? gp.conc_grid_shape.join("×") : "300×300";
   const nPartM = Number.isFinite(Number(gp.n_particles))
     ? `${(Number(gp.n_particles) / 1e6).toFixed(1)}M`
-    : "2.0M";
+    : "1.0M";
 
   return `
     <header class="m3d-study-header">
@@ -942,7 +970,7 @@ function renderJacksonBenzeneBody(data, study) {
           <p class="briefing-kicker">${esc(study.kicker)}</p>
           <h2 class="briefing-h1 m3d-h1">${esc(data.title || "Downtown Jackson Benzene Plume & Active Construction Dewatering")}</h2>
           <p class="briefing-lead">
-            Exact 3D GPU finite-volume groundwater flow solves (${fmtMassBalancePct(f1.mass_balance_pct)} mass balance) coupled to ${esc(nPartM)}-particle 25 m benzene transport stress-testing construction dewatering (0 / 150 / 400 GPM, 50 S. Millward, and 750 GPM cumulative) across downtown Jackson.
+            Exact 3D GPU finite-volume groundwater flow solves (${fmtMassBalancePct(f1.mass_balance_pct)} mass balance) coupled to ${esc(nPartM)}-particle ${fmtNum(dxM, 0)} m reactive benzene transport (b<sub>mix</sub> = ${fmtFixed(bMixM, 1)} m / ${fmtFixed(bMixFt, 1)} ft; t½ = ${fmtNum(bioNom.half_life_days ?? 12, 0)} d oxic / ${fmtNum(bioNom.o2_depleted_core_half_life_days ?? 40, 0)} d core) evaluating 375 N. Cache St. (WDEQ 0-003436) under 0, 150, and 400 GPM construction dewatering, 50 S. Millward, and 750 GPM cumulative pumping.
           </p>
         </div>
         <div class="m3d-head-actions">
@@ -953,9 +981,9 @@ function renderJacksonBenzeneBody(data, study) {
       </div>
 
       <div class="briefing-meta-row num">
-        <span>Flow grid: <strong>${esc(gridStr)}</strong> · Transport: <strong>${fmtNum(gp.conc_cell_m, 0)} m</strong> (${esc(nPartM)} particles)</span>
+        <span>Flow grid: <strong>${esc(gridStr)}</strong> · Transport: <strong>${fmtNum(dxM, 0)} m (${esc(concGridStr)})</strong> · <strong>${esc(nPartM)}</strong> particles · b<sub>mix</sub> = <strong>${fmtFixed(bMixM, 1)} m</strong></span>
         <span>10 FV solves + transport: <strong>${fmtFixed(rt.total_wall_s, 1)} s</strong> on ${esc(data.gpu_device || "Blackwell GPU")}</span>
-        <span>Calibrated smear peak: <strong>${fmtInt(smear.calibrated_l1_peak_ppb)} ppb</strong> (${fmtInt(smear.peak_multiple_mcl)}× EPA 5 ppb MCL)</span>
+        <span>2026 smear core: <strong>${fmtFixed(s0.day365_snapshot?.max_l1_ppb, 1)} ppb</strong> (${fmtFixed(mDotGDay, 1)} g/d ≈ ${fmtFixed(mDotKgYr, 0)} kg/yr · ${fmtInt(histPeakPpb)} ppb 1989–92 hist.)</span>
         ${data.generated_at ? `<span>Run ${esc(fmtDateShort(data.generated_at))}</span>` : ""}
       </div>
     </header>
@@ -963,29 +991,29 @@ function renderJacksonBenzeneBody(data, study) {
     <div class="m3d-kpi-strip num" role="list" aria-label="Jackson benzene key findings">
       <div class="m3d-kpi-card is-terracotta" role="listitem">
         <span class="m3d-kpi-kicker">Raw Sump Benzene (150 / 400 GPM)</span>
-        <span class="m3d-kpi-val">${fmtFixed(s1.steady_dewater_budget?.sump_raw_ppb, 0)} / ${fmtFixed(s2.steady_dewater_budget?.sump_raw_ppb, 0)} ppb</span>
-        <span class="m3d-kpi-sub">${fmtFixed(s1.steady_dewater_budget?.sump_x_epa_mcl, 0)}× / ${fmtFixed(s2.steady_dewater_budget?.sump_x_epa_mcl, 0)}× EPA 5 ppb MCL without GAC!</span>
+        <span class="m3d-kpi-val">${fmtFixed(s1.steady_dewater_budget?.sump_raw_ppb, 1)} / ${fmtFixed(s2.steady_dewater_budget?.sump_raw_ppb, 1)} ppb</span>
+        <span class="m3d-kpi-sub">${fmtFixed(s1.steady_dewater_budget?.sump_x_epa_mcl, 1)}× / ${fmtFixed(s2.steady_dewater_budget?.sump_x_epa_mcl, 1)}× EPA MCL (${fmtPct(s1.steady_dewater_budget?.sump_pct, 1)}–${fmtPct(s2.steady_dewater_budget?.sump_pct, 1)} capture; GAC required)</span>
       </div>
       <div class="m3d-kpi-card is-accent" role="listitem">
         <span class="m3d-kpi-kicker">Flat Creek Stream Depletion</span>
-        <span class="m3d-kpi-val">${fmtPct(f1.hydraulics?.flat_creek_depletion_pct_of_pump, 1)} of pumping</span>
-        <span class="m3d-kpi-sub">60.3 GPM (S1) · 160.7 GPM (S2) · 273.3 GPM (750 cum.)</span>
+        <span class="m3d-kpi-val">${fmtPct(f1.hydraulics?.flat_creek_depletion_pct_of_pump, 1)} downtown</span>
+        <span class="m3d-kpi-sub">${fmtFixed(f1.hydraulics?.flat_creek_depletion_gpm, 1)} GPM (S1) · ${fmtFixed(f2.hydraulics?.flat_creek_depletion_gpm, 1)} GPM (S2) · ${fmtFixed(cumFcDeplGpm, 1)} GPM (750 cum.)</span>
       </div>
       <div class="m3d-kpi-card is-moss" role="listitem">
-        <span class="m3d-kpi-kicker">3D FV Flow Mass Balance</span>
-        <span class="m3d-kpi-val">${fmtMassBalancePct(f1.mass_balance_pct)}</span>
-        <span class="m3d-kpi-sub">Pit / 1 m sump drawdown: ${fmtFixed(f2.hydraulics?.peaceman_pit_drawdown_l1_ft, 2)} / ${fmtFixed(f2.hydraulics?.peaceman_sump_1m_drawdown_l1_ft, 2)} ft (400 GPM)</span>
+        <span class="m3d-kpi-kicker">S0 Ambient Plume (&gt;5 ppb)</span>
+        <span class="m3d-kpi-val">${fmtFixed(s0.day365_snapshot?.reach_5ppb_m, 1)} m (${fmtInt(s0.day365_snapshot?.reach_5ppb_ft)} ft)</span>
+        <span class="m3d-kpi-sub">Stops at gaining Flat Creek (${fmtFixed(s0.day365_snapshot?.area_gt5_ha, 2)} ha) · FV bal. ${fmtMassBalancePct(f1.mass_balance_pct)}</span>
       </div>
       <div class="m3d-kpi-card is-moss" role="listitem">
-        <span class="m3d-kpi-kicker">Elk Refuge &amp; Town Square</span>
-        <span class="m3d-kpi-val">0.0 ppb across all scenarios</span>
-        <span class="m3d-kpi-sub">Biodegradation removes ${fmtPct(s0.steady_dewater_budget?.biodegradation_pct, 1)} (ambient) to ${fmtPct(s2.steady_dewater_budget?.biodegradation_pct, 1)} (S2)</span>
+        <span class="m3d-kpi-kicker">West Snow King &amp; Elk Refuge</span>
+        <span class="m3d-kpi-val">ND (&lt;0.5 ppb) all scenarios</span>
+        <span class="m3d-kpi-sub">WSK P69746.0W = ${fmtFixed(s0.steady_dewater_budget?.wsk_well_ppb, 5)} ppb · Biodeg. ${fmtPct(s0.steady_dewater_budget?.biodegradation_pct, 1)} (S0)</span>
       </div>
     </div>
 
     <div class="m3d-caveat-banner">
-      <strong>Important Screening Caveat (Continuous Unmitigated Source vs. Real Municipal Tap Water):</strong>
-      This model simulates a continuous, unmitigated <strong>${fmtInt(smear.calibrated_l1_peak_ppb)} ppb LNAPL smear zone</strong> (${fmtFixed(smear.calibrated_dissolution_g_day, 0)} g/day) to quantify worst-case dewatering capture, Flat Creek depletion, and why raw sump water (${fmtFixed(s1.steady_dewater_budget?.sump_raw_ppb, 0)}–${fmtFixed(s2.steady_dewater_budget?.sump_raw_ppb, 0)} ppb) requires granular activated carbon (GAC) treatment before storm-drain/creek discharge. Modeled West Snow King well values (<code>WSK*</code>) reflect this continuous unmitigated screening source; <strong>real Town of Jackson municipal tap water (PWSID WY5600213) tests non-detect (ND) for benzene</strong> under EPA/WDEQ compliance monitoring.
+      <strong>Calibrated Residual Smear Reality &amp; Dewatering GAC Requirement:</strong>
+      This ${fmtNum(dxM, 0)} m sub-model simulates the calibrated <strong>375 N. Cache St. (WDEQ 0-003436)</strong> residual LNAPL smear (${fmtFixed(mDotGDay, 1)} g/day ≈ ${fmtFixed(mDotKgYr, 0)} kg/yr calibrated to the ${fmtInt(targetCorePpb)} ppb 2026 smear core; historical 1989–1992 peak was ${fmtInt(histPeakPpb)} ppb prior to 1990 tank removals and 2003–2004 ORC; neighboring 235 N. Cache <code>0-004305</code> resolved 2010). Ambient &gt;5 ppb benzene reaches <strong>${fmtFixed(s0.day365_snapshot?.reach_5ppb_m, 1)} m (${fmtInt(s0.day365_snapshot?.reach_5ppb_ft)} ft)</strong> and stops at gaining Flat Creek, so <strong>West Snow King Well (P69746.0W) remains Non-Detect (&lt;0.5 ppb; modeled ${fmtFixed(s0.steady_dewater_budget?.wsk_well_ppb, 5)} ppb)</strong>, matching Town of Jackson (<code>PWSID WY5600213</code>) compliance monitoring. Active 150–400 GPM dewatering captures <strong>${fmtPct(s1.steady_dewater_budget?.sump_pct, 1)}–${fmtPct(s2.steady_dewater_budget?.sump_pct, 1)}</strong> of dissolved benzene (${fmtFixed(s1.steady_dewater_budget?.sump_raw_ppb, 1)}–${fmtFixed(s2.steady_dewater_budget?.sump_raw_ppb, 1)} ppb raw sump effluent), confirming granular activated carbon (GAC) treatment is required before storm-drain or creek discharge.
     </div>
 
     <div class="m3d-hero-grid">
@@ -1008,21 +1036,21 @@ function renderJacksonBenzeneBody(data, study) {
                   <th>Pit / Sump Drawdown</th>
                   <th>Flat Creek Depletion</th>
                   <th>Raw Sump Benzene (no GAC)</th>
-                  <th>Day-365 Receptors (ppb)</th>
+                  <th>Day-365 Receptors &amp; Reach</th>
                 </tr>
               </thead>
               <tbody>${pumpRowsHtml}</tbody>
             </table>
           </div>
           <p class="micro-note" style="margin:8px 0 0 0;">
-            *<code>WSK</code> = West Snow King well under unmitigated continuous smear screening source (real Town tap is ND). Dewatering stops at Day 365; by Day 730 recovery, ambient plume rebounds to baseline without permanent source removal.
+            <code>WSK</code> = West Snow King municipal well (<code>P69746.0W</code>), Non-Detect (&lt;0.5 ppb) across all scenarios matching Town of Jackson <code>WY5600213</code> compliance monitoring. Dewatering stops at Day ${fmtInt(gp.dewatering_days ?? 365)}; by Day ${fmtInt(recoveryEndDay)} recovery, the localized plume rebounds to ambient S0 baseline without permanent source removal.
           </p>
         </section>
 
         <section class="card-flat m3d-card">
-          <h3 class="m3d-card-title">Biodegradation Half-Life Sensitivity (t½ = 30 / 60 / 90 d)</h3>
+          <h3 class="m3d-card-title">Biodegradation Half-Life Sensitivity (t½ = ${fmtNum(bFast.half_life_days ?? 7, 0)} / ${fmtNum(bioNom.half_life_days ?? 12, 0)} / ${fmtNum(bSlow.half_life_days ?? 20, 0)} d oxic)</h3>
           <p class="micro-note" style="margin:0 0 8px 0;">
-            O₂-depleted smear core (&gt;${fmtInt(bioNom.o2_depleted_core_threshold_ppb ?? 200)} ppb) decays at 2× the aerobic fringe half-life. Raw sump concentrations stay 51×–87× EPA MCL across the full 3× biodegradation range, confirming GAC treatment is required regardless of decay kinetics.
+            O₂-depleted smear core (&gt;${fmtInt(bioNom.o2_depleted_core_threshold_ppb ?? 250)} ppb) slows to ${fmtNum(bFast.core_half_life_days ?? 25, 0)} / ${fmtNum(bioNom.o2_depleted_core_half_life_days ?? 40, 0)} / ${fmtNum(bSlow.core_half_life_days ?? 60, 0)} d half-life. Raw sump effluent stays ${fmtFixed(minSumpMcl, 1)}×–${fmtFixed(maxSumpMcl, 1)}× EPA 5 ppb MCL across the full sensitivity range—confirming GAC treatment is required regardless of decay kinetics—while West Snow King Well remains ND (&lt;0.5 ppb) in every regime.
           </p>
           <div class="deploy-table-wrap">
             <table class="compact-table deploy-table m3d-table">
@@ -1033,7 +1061,7 @@ function renderJacksonBenzeneBody(data, study) {
                   <th>S0 Plume &gt;5 ppb (Reach)</th>
                   <th>S1 150 GPM Sump</th>
                   <th>S2 400 GPM Sump</th>
-                  <th>WSK* S0 / S2</th>
+                  <th>WSK S0 / S2</th>
                 </tr>
               </thead>
               <tbody>${bioRowsHtml}</tbody>
@@ -1047,9 +1075,9 @@ function renderJacksonBenzeneBody(data, study) {
       <summary>Sources, Hydraulic Parameters &amp; Screening Caveats</summary>
       <div class="m3d-details-body">
         <ul class="briefing-list deploy-compact-list">
-          <li><strong>Source &amp; retardation:</strong> ${esc(smear.label || "Mogul / Teton Texaco LNAPL smear (417 N Glenwood to 235 N Cache)")}; retardation R = ${fmtNum(gp.retardation_R?.zones_1_2_3_7_8, 1)} in coarse gravel alluvium, ${fmtNum(gp.retardation_R?.zones_4_5_6_9, 1)} in finer zones; ${fmtInt(gp.spinup_days)} d spin-up + ${fmtInt(gp.dewatering_days)} d dewatering + ${fmtInt(gp.recovery_days)} d recovery at Δt = ${fmtNum(gp.dt_days, 0)} d.</li>
-          <li><strong>Hydraulic capture physics:</strong> Because downtown Jackson alluvial gravels have high transmissivity (~2,300 m²/d), 150–400 GPM dewatering creates modest drawdowns (0.4–1.0 ft pit; 0.95–1.92 ft at 1 m sump) and draws 40.2% of pumped water from Flat Creek baseflow depletion while capturing 9.2%–15.4% of dissolved benzene mass.</li>
-          <li><strong>Primary Sources:</strong> WDEQ Contaminated Sites &amp; LUST records (Mogul / Teton Texaco 417 N Glenwood &amp; 235 N Cache, 50 S. Millward St., 175 N. Jackson St.); WYPDES construction dewatering permit requirements; Town of Jackson PWS WY5600213 water quality reports; USGS SIR 2009–5160 &amp; WSEO well logs.</li>
+          <li><strong>Source &amp; retardation:</strong> ${esc(smear.label || "375 N. Cache St. (WDEQ 0-003436 Teton Texaco / Mogul Capital) tank-pit LNAPL smear")} (235 N. Cache <code>0-004305</code> resolved 2010); b<sub>mix</sub> = ${fmtFixed(bMixM, 1)} m (${fmtFixed(bMixFt, 1)} ft), calibrated flux ${fmtFixed(mDotGDay, 1)} g/d (~${fmtFixed(mDotKgYr, 0)} kg/yr); retardation R = ${fmtNum(gp.retardation_R?.zones_1_2_3_7_8, 1)} in coarse gravel alluvium, ${fmtNum(gp.retardation_R?.zones_4_5_6_9, 1)} in finer zones; ${fmtInt(gp.spinup_days)} d spin-up + ${fmtInt(gp.dewatering_days)} d dewatering + ${fmtInt(gp.recovery_days)} d recovery at Δt = ${fmtNum(gp.dt_days, 0)} d.</li>
+          <li><strong>Hydraulic capture physics:</strong> Downtown Jackson alluvial gravels have high transmissivity (T ≈ ${fmtInt(f1.hydraulics?.local_T_l1_m2d)} m²/d), so 150–400 GPM dewatering creates modest drawdowns (${fmtFixed(f1.hydraulics?.peaceman_pit_drawdown_l1_ft, 2)}–${fmtFixed(f2.hydraulics?.peaceman_pit_drawdown_l1_ft, 2)} ft pit; ${fmtFixed(f1.hydraulics?.peaceman_sump_1m_drawdown_l1_ft, 2)}–${fmtFixed(f2.hydraulics?.peaceman_sump_1m_drawdown_l1_ft, 2)} ft at 1 m sump), induces ${fmtPct(f1.hydraulics?.flat_creek_depletion_pct_of_pump, 1)}–${fmtPct(f2.hydraulics?.flat_creek_depletion_pct_of_pump, 1)} downtown Flat Creek baseflow depletion (${fmtFixed(f1.hydraulics?.flat_creek_depletion_gpm, 1)}–${fmtFixed(f2.hydraulics?.flat_creek_depletion_gpm, 1)} GPM; ${fmtPct(f1.hydraulics?.flat_creek_basin_depletion_pct_of_pump, 1)} basin-wide), and captures ${fmtPct(s1.steady_dewater_budget?.sump_pct, 1)}–${fmtPct(s2.steady_dewater_budget?.sump_pct, 1)} of dissolved benzene mass.</li>
+          <li><strong>Primary Sources:</strong> WDEQ Contaminated Sites &amp; LUST records (375 N. Cache St. WDEQ 0-003436 Teton Texaco / Mogul Capital; 235 N. Cache St. 0-004305 resolved 2010; 50 S. Millward St.; 175 N. Jackson St.; Wilson Gas 0-001098 resolved 2024); WYPDES construction dewatering permit requirements; Town of Jackson PWS WY5600213 water quality reports; USGS SIR 2009–5160 &amp; WSEO well logs.</li>
         </ul>
       </div>
     </details>

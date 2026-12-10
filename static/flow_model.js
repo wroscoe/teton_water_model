@@ -94,12 +94,13 @@ export const DEFAULT_CONTAMINANTS = Object.freeze({
     id: "benzene",
     label: "Benzene / Fuel LNAPL",
     shortLabel: "Benzene",
-    halfLifeDays: 180,
+    halfLifeDays: 12,
     retardationByClass: Object.freeze({ 1: 1.5, 2: 1.5, 3: 1.5, 4: 1.5, 5: 1.5, 6: 1.5 }),
-    maxPlumeThicknessFt: 40,
+    maxPlumeThicknessFt: 10,
     color: "#5b4a7a",
     mclLabel: "5 µg/L EPA MCL",
-    summary: "Light hydrocarbon plume remaining near the upper saturated zone with aerobic biodegradation.",
+    summary:
+      "Buoyant shallow water-table LNAPL smear (~10 ft / 3 m cap) with rapid aerobic biodegradation (t½ ≈ 12 d in oxygenated Snake River gravels; Suarez & Rifai 1999) that limits plumes to short stabilized lengths.",
   }),
   pfas: Object.freeze({
     id: "pfas",
@@ -162,14 +163,14 @@ export const DEFAULT_SCENARIOS = Object.freeze([
   }),
   Object.freeze({
     id: "mogul_benzene",
-    label: "Mogul / N. Cache St. Plume",
-    shortLabel: "Mogul / N. Cache",
-    lon: -110.76298,
-    lat: 43.48271,
+    label: "375 N. Cache St. (Teton Texaco / Mogul)",
+    shortLabel: "375 N. Cache / Mogul",
+    lon: -110.762408,
+    lat: 43.484706,
     releaseLevel: "water_table",
     customDepthFt: 5,
     contaminantId: "benzene",
-    timeDays: 365,
+    timeDays: 90,
   }),
   Object.freeze({
     id: "jac_pfas",
@@ -581,10 +582,21 @@ function normalizeContaminants(meta) {
       }
     }
 
-    const maxThick =
+    let maxThick =
       "max_plume_thickness_ft" in item || "maxPlumeThicknessFt" in item
         ? toFiniteOrNull(item.max_plume_thickness_ft ?? item.maxPlumeThicknessFt)
         : base.maxPlumeThicknessFt;
+
+    if (id === "benzene") {
+      // Guard against legacy flow_field_meta.json presets carrying pre-calibration
+      // 180 d half-life or >10 ft smear thickness; enforce realistic oxic gravel kinetics.
+      if (!Number.isFinite(halfLifeDays) || halfLifeDays > base.halfLifeDays) {
+        halfLifeDays = base.halfLifeDays;
+      }
+      if (maxThick === null || maxThick > base.maxPlumeThicknessFt) {
+        maxThick = base.maxPlumeThicknessFt;
+      }
+    }
 
     result[id] = {
       ...base,
@@ -1772,7 +1784,7 @@ export function createPlumeSimulation(flowField, userConfig = {}) {
   // Upper-aquifer LNAPL buoyancy cap applies to light hydrocarbons (benzene)
   const applyBuoyancyCap = contaminantId === "benzene";
   const buoyancyDepthFt = applyBuoyancyCap
-    ? Math.min(45.0, Math.max(20.0, (contaminant.maxPlumeThicknessFt || 40.0) + 5.0))
+    ? Math.min(45.0, Math.max(6.0, contaminant.maxPlumeThicknessFt || 10.0))
     : 0;
 
   const sampleFast = typeof flowField._sampleFast === "function" ? flowField._sampleFast : null;
@@ -2571,6 +2583,7 @@ export function createFlowStore(meta = null) {
 
   let state = {
     streamlinesEnabled: false,
+    streamDepthMode: "off",
     plumeEnabled: false,
     pickMode: false,
     scenarioId: defaultScen ? defaultScen.id : "wilson_septic",
@@ -2610,6 +2623,9 @@ export function createFlowStore(meta = null) {
         v = Number(v);
       } else if (k === "contaminantId" && typeof v === "string") {
         v = v.toLowerCase();
+      } else if (k === "streamDepthMode") {
+        const s = String(v ?? "off").trim().toLowerCase();
+        v = ["off", "shallow", "mid", "deep", "all3"].includes(s) ? s : "off";
       }
       if (!Object.is(next[k], v)) {
         next[k] = v;

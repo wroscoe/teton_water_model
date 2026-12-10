@@ -1,8 +1,9 @@
-// Floating Draw-a-Transect Cross-Section Modal for Desktop & Tablet (>= 760px ONLY)
+// Docked Below-Map Draw-a-Transect Cross-Section Split-Pane for Desktop & Tablet (>= 760px ONLY)
 // Features 2-click interactive corridor drawing + draggable A/B markers on Leaflet,
 // 5 valley presets + custom client-side slicing (< 5 ms), rich Tufte SVG profile
 // (10m 3DEP ground, surficial geology ribbon, faults, water table, use-colored wells),
-// and live-synced 3D vertical contaminant plume bands (L1, L2, L3) via valleyPlumes.
+// well-year timeline sync, and live-synced 3D vertical contaminant plume bands (L1, L2, L3)
+// with Contaminant Hue & Regulatory Hazard Band rendering via valleyPlumes.
 
 import {
   METERS_PER_DEG_LAT,
@@ -30,6 +31,130 @@ const WELL_USE_STYLE = Object.freeze({
   irr_stock: { color: "#4a7342", label: "Irr/Stock" },
   other: { color: "#6d6961", label: "Other" },
 });
+
+const HAZARD_BAND_COLORS = Object.freeze({
+  trace: "#6e93b5",
+  advisory: "#e39d25",
+  mcl: "#c93b2b",
+  severe: "#7a1638",
+});
+
+const HAZARD_BAND_OUTLINES = Object.freeze({
+  trace: "#3c5a75",
+  advisory: "#9e640c",
+  mcl: "#7c1d13",
+  severe: "#47091e",
+});
+
+const BENZENE_MIN_CONC = 0.5;
+const BENZENE_MCL_CONC = 5.0;
+const BENZENE_DEFAULT_SMEAR_FT = 8.2;
+const BENZENE_MIN_SMEAR_PX = 2.5;
+const BENZENE_MULTILAYER_FILL = "#8c2d52";
+const BENZENE_MULTILAYER_OUTLINE = "#571430";
+const BENZENE_CORRIDOR_SAMPLE_FRAC = 0.3;
+
+function parseYear(val) {
+  if (val === null || val === undefined || val === "") return null;
+  if (typeof val === "number") {
+    return Number.isFinite(val) && val >= 1800 && val <= 2100 ? Math.trunc(val) : null;
+  }
+  const m = String(val).trim().match(/^(\d{4})/);
+  if (!m) return null;
+  const yr = Number(m[1]);
+  return Number.isFinite(yr) && yr >= 1800 && yr <= 2100 ? yr : null;
+}
+
+function getHazardBandColor(rec, valleyPlumes) {
+  if (!rec) return HAZARD_BAND_COLORS.trace;
+  if (rec.hazardColor) return rec.hazardColor;
+  if (valleyPlumes && typeof valleyPlumes.getHazardColor === "function") {
+    const c = valleyPlumes.getHazardColor(rec);
+    if (c) return c;
+  }
+  const mclMult = Number(rec.mclMultiple) || 0;
+  const normAdv = Number(rec.normAdv) || 0;
+  if (mclMult >= 3.0) return HAZARD_BAND_COLORS.severe;
+  if (mclMult >= 1.0 || rec.exceedsMcl) return HAZARD_BAND_COLORS.mcl;
+  if (normAdv >= 1.0 || rec.exceedsAdv) return HAZARD_BAND_COLORS.advisory;
+  return HAZARD_BAND_COLORS.trace;
+}
+
+function getHazardBandOutlineColor(rec) {
+  if (!rec) return HAZARD_BAND_OUTLINES.mcl;
+  const mclMult = Number(rec.mclMultiple) || 0;
+  const normAdv = Number(rec.normAdv) || 0;
+  if (mclMult >= 3.0) return HAZARD_BAND_OUTLINES.severe;
+  if (mclMult >= 1.0 || rec.exceedsMcl) return HAZARD_BAND_OUTLINES.mcl;
+  if (normAdv >= 1.0 || rec.exceedsAdv) return HAZARD_BAND_OUTLINES.advisory;
+  return HAZARD_BAND_OUTLINES.trace;
+}
+
+function computeTransectPerpOffset(transect, halfWidthM) {
+  const hw = Number(halfWidthM) || 500;
+  if (!(hw > 0)) return null;
+  let lon1;
+  let lat1;
+  let lon2;
+  let lat2;
+  if (Array.isArray(transect?.start) && Array.isArray(transect?.end)) {
+    [lon1, lat1] = transect.start;
+    [lon2, lat2] = transect.end;
+  } else {
+    const lonArr = transect?.profile?.lon;
+    const latArr = transect?.profile?.lat;
+    if (!Array.isArray(lonArr) || lonArr.length < 2 || !Array.isArray(latArr) || latArr.length < 2) {
+      return null;
+    }
+    lon1 = lonArr[0];
+    lat1 = latArr[0];
+    lon2 = lonArr[lonArr.length - 1];
+    lat2 = latArr[latArr.length - 1];
+  }
+  const midLat = (lat1 + lat2) * 0.5;
+  const mLon = metersPerDegLon(midLat);
+  const dx = (lon2 - lon1) * mLon;
+  const dy = (lat2 - lat1) * METERS_PER_DEG_LAT;
+  const len = Math.hypot(dx, dy);
+  if (len < 1e-6) return null;
+  const offsetM = BENZENE_CORRIDOR_SAMPLE_FRAC * hw;
+  const px = (-dy / len) * offsetM;
+  const py = (dx / len) * offsetM;
+  return {
+    dLon: px / mLon,
+    dLat: py / METERS_PER_DEG_LAT,
+    offsetM,
+  };
+}
+
+function pickMaxBenzeneRec(a, b, c) {
+  let best = null;
+  let bestConc = 0;
+  for (const rec of [a, b, c]) {
+    const conc = Number(rec?.conc) || 0;
+    if (conc > bestConc) {
+      best = rec;
+      bestConc = conc;
+    }
+  }
+  return best;
+}
+
+function zeroBenzeneRec(rec) {
+  return {
+    ...rec,
+    conc: 0,
+    q: 0,
+    qVerified: 0,
+    qTotal: 0,
+    verified: 0,
+    total: 0,
+    mclMultiple: 0,
+    normAdv: 0,
+    exceedsMcl: false,
+    exceedsAdv: false,
+  };
+}
 
 function isPhoneViewport() {
   if (typeof window === "undefined" || typeof window.matchMedia !== "function") {
@@ -169,25 +294,18 @@ function injectDefaultStyles() {
   style.id = "transect-modal-styles";
   style.textContent = `
     .tm-modal {
-      position: absolute;
-      left: 50%;
-      bottom: 12px;
-      transform: translateX(-50%);
-      width: min(1000px, calc(100% - 24px));
-      max-height: min(64vh, calc(100% - 20px), 510px);
+      position: relative;
+      width: 100%;
+      height: 100%;
       display: flex;
       flex-direction: column;
       background: var(--surface, #ffffff);
-      border: 1px solid var(--border-strong, #bbb6aa);
-      border-radius: 5px;
-      box-shadow: 0 12px 34px rgba(29, 35, 32, 0.22);
-      z-index: 1200;
+      border: none;
+      border-radius: 0;
+      box-shadow: none;
       color: var(--ink, #1d2320);
       font-family: var(--font-sans, system-ui, sans-serif);
       overflow: hidden;
-    }
-    .tm-modal.is-expanded {
-      max-height: calc(100% - 20px);
     }
     .tm-modal.is-hidden {
       display: none !important;
@@ -389,11 +507,11 @@ function injectDefaultStyles() {
     }
     .tm-body {
       position: relative;
-      flex: 1 1 auto;
+      flex: 1 1 0%;
       min-height: 0;
       display: flex;
       flex-direction: column;
-      overflow-y: auto;
+      overflow: hidden;
       padding: 6px 10px 8px;
       background: var(--surface, #ffffff);
     }
@@ -436,21 +554,28 @@ function injectDefaultStyles() {
     .tm-svg-stage {
       position: relative;
       width: 100%;
-      flex: 1 1 auto;
+      flex: 1 1 0%;
       min-height: 0;
+      overflow: hidden;
+      display: flex;
+      align-items: center;
+      justify-content: center;
     }
     #tm-svg-host {
       width: 100%;
+      height: 100%;
+      min-height: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
     }
     .tm-svg {
       display: block;
       width: 100%;
-      height: auto;
-      max-height: 315px;
+      height: 100%;
+      max-width: 100%;
+      max-height: 100%;
       user-select: none;
-    }
-    .tm-modal.is-expanded .tm-svg {
-      max-height: 470px;
     }
     .tm-axis-tick {
       font-size: 10px;
@@ -495,12 +620,12 @@ function injectDefaultStyles() {
       display: flex;
       align-items: center;
       justify-content: space-between;
-      flex-shrink: 0;
-      gap: 4px 10px;
+      flex: 0 0 auto;
+      gap: 3px 10px;
       flex-wrap: wrap;
-      margin-top: 5px;
+      margin-top: 4px;
       font-size: 10.5px;
-      line-height: 1.3;
+      line-height: 1.28;
       color: var(--ink-muted, #5a625e);
     }
     .tm-key-list {
@@ -569,6 +694,9 @@ export function createTransectModal({
   loadFaults = null,
   basePath = "",
   container = null,
+  containerEl = null,
+  wellYearMap = null,
+  getWellYear = null,
   onDrawModeChange = null,
   onOpenChange = null,
 } = {}) {
@@ -582,6 +710,8 @@ export function createTransectModal({
 
   let presetsPromise = null;
   let presetsList = [];
+  let fallbackWellYearMap = null;
+  let fallbackWellYearPromise = null;
 
   const state = {
     open: false,
@@ -591,6 +721,7 @@ export function createTransectModal({
     corridorM: 500,
     ve: 10,
     showPlumes: true,
+    wellMaxYear: null,
     activePresetId: "custom",
     activeTransect: null,
     activeEndpoints: null, // { start: [lon, lat], end: [lon, lat] }
@@ -601,6 +732,7 @@ export function createTransectModal({
     hoveredDistMi: null,
   };
 
+  let dockEl = null;
   let modalEl = null;
   let els = {};
   let mapLayerGroup = null;
@@ -613,6 +745,75 @@ export function createTransectModal({
   let mediaQuery = null;
   let sliceToken = 0;
   let destroyed = false;
+
+  function syncMapSize() {
+    if (!map || typeof map.invalidateSize !== "function") return;
+    map.invalidateSize({ pan: false });
+    if (typeof requestAnimationFrame === "function") {
+      requestAnimationFrame(() => {
+        if (!destroyed && map && typeof map.invalidateSize === "function") {
+          map.invalidateSize({ pan: false });
+        }
+      });
+    }
+  }
+
+  function ensureFallbackWellYearMap() {
+    if (fallbackWellYearMap || fallbackWellYearPromise || typeof loadWells3d !== "function" || isPhoneViewport()) {
+      return fallbackWellYearPromise;
+    }
+    fallbackWellYearPromise = Promise.resolve(loadWells3d())
+      .then((doc) => {
+        const mapById = new Map();
+        const cols = Array.isArray(doc?.columns) ? doc.columns : [];
+        const rows = Array.isArray(doc?.rows) ? doc.rows : [];
+        const iId = cols.indexOf("id");
+        const iPrio = cols.indexOf("priority_date");
+        const iDrilled = cols.indexOf("drilled_year");
+        if (iId >= 0 && (iPrio >= 0 || iDrilled >= 0)) {
+          for (let r = 0; r < rows.length; r++) {
+            const row = rows[r];
+            const wid = row[iId];
+            if (wid == null) continue;
+            const yr =
+              (iDrilled >= 0 ? parseYear(row[iDrilled]) : null) ??
+              (iPrio >= 0 ? parseYear(row[iPrio]) : null);
+            if (yr !== null) mapById.set(String(wid), yr);
+          }
+        }
+        fallbackWellYearMap = mapById;
+        if (!destroyed && state.open && state.wellMaxYear !== null && state.activeTransect) {
+          renderProfile();
+        }
+        return fallbackWellYearMap;
+      })
+      .catch(() => {
+        fallbackWellYearPromise = null;
+        return null;
+      });
+    return fallbackWellYearPromise;
+  }
+
+  function resolveWellYear(w) {
+    if (!w) return null;
+    const direct = parseYear(w.drilled_year) ?? parseYear(w.priority_date);
+    if (direct !== null) return direct;
+    if (typeof getWellYear === "function") {
+      const fromCb = parseYear(getWellYear(w));
+      if (fromCb !== null) return fromCb;
+    }
+    if (wellYearMap && w.id != null) {
+      const key = String(w.id);
+      const raw = wellYearMap instanceof Map ? wellYearMap.get(key) : wellYearMap[key];
+      const fromMap = parseYear(raw);
+      if (fromMap !== null) return fromMap;
+    }
+    if (fallbackWellYearMap && w.id != null) {
+      const fromFb = fallbackWellYearMap.get(String(w.id));
+      if (fromFb !== undefined) return fromFb;
+    }
+    return null;
+  }
 
   function loadPresetsOnce() {
     if (isPhoneViewport()) return Promise.resolve([]);
@@ -639,19 +840,42 @@ export function createTransectModal({
     if (modalEl || typeof document === "undefined") return;
     injectDefaultStyles();
 
-    const existing = container || document.getElementById("transect-modal");
-    if (existing) {
-      modalEl = existing;
-      modalEl.classList.add("tm-modal", "is-hidden");
+    const hostEl =
+      containerEl ||
+      container ||
+      document.getElementById("transect-dock") ||
+      document.getElementById("transect-modal");
+
+    if (hostEl && hostEl.id !== "transect-modal") {
+      dockEl = hostEl;
+      dockEl.classList.toggle("is-hidden", !state.open);
+      dockEl.classList.toggle("is-expanded", state.expanded);
+
+      const inner = document.createElement("div");
+      inner.id = "transect-modal";
+      inner.className = "tm-modal";
+      inner.setAttribute("role", "region");
+      inner.setAttribute("aria-label", "Cross-Section Transect Profile");
+      inner.classList.toggle("is-hidden", !state.open);
+      inner.classList.toggle("is-expanded", state.expanded);
+      dockEl.innerHTML = "";
+      dockEl.appendChild(inner);
+      modalEl = inner;
+    } else if (hostEl) {
+      dockEl = hostEl;
+      modalEl = hostEl;
+      modalEl.classList.add("tm-modal");
+      modalEl.classList.toggle("is-hidden", !state.open);
+      modalEl.classList.toggle("is-expanded", state.expanded);
     } else {
       modalEl = document.createElement("div");
       modalEl.id = "transect-modal";
       modalEl.className = "tm-modal is-hidden";
-      modalEl.setAttribute("role", "dialog");
-      modalEl.setAttribute("aria-modal", "false");
+      modalEl.setAttribute("role", "region");
       modalEl.setAttribute("aria-label", "Cross-Section Transect Profile");
       const hostParent = document.getElementById("map-stage") || document.body;
       hostParent.appendChild(modalEl);
+      dockEl = modalEl;
     }
 
     modalEl.innerHTML = `
@@ -790,8 +1014,10 @@ export function createTransectModal({
 
     els.btnExpand.addEventListener("click", () => {
       state.expanded = !state.expanded;
-      modalEl.classList.toggle("is-expanded", state.expanded);
+      if (dockEl) dockEl.classList.toggle("is-expanded", state.expanded);
+      if (modalEl && modalEl !== dockEl) modalEl.classList.toggle("is-expanded", state.expanded);
       els.btnExpand.textContent = state.expanded ? "Compact" : "Expand";
+      syncMapSize();
       if (state.activeTransect) renderProfile();
     });
 
@@ -1052,9 +1278,13 @@ export function createTransectModal({
     if (next && isPhoneViewport()) return false;
     ensureModalDom();
     state.open = next;
-    if (modalEl) {
+    if (dockEl) {
+      dockEl.classList.toggle("is-hidden", !next);
+    }
+    if (modalEl && modalEl !== dockEl) {
       modalEl.classList.toggle("is-hidden", !next);
     }
+    syncMapSize();
     if (typeof onOpenChange === "function") onOpenChange(next);
     return next;
   }
@@ -1120,17 +1350,97 @@ export function createTransectModal({
           : "Historical";
     const confLabel = ps.confidence === "holistic" ? "Holistic" : "Verified";
 
-    const swatches = ps.contaminants
-      .map((id) => {
-        const d = defMap.get(id);
-        return d
-          ? `<span class="tm-swatch" style="background:${esc(d.color)};" title="${esc(d.shortLabel)}"></span>`
-          : "";
-      })
-      .join("");
+    const isHazardStyle = ps.renderStyle === "hazard";
+    const swatches = isHazardStyle
+      ? [
+          HAZARD_BAND_COLORS.trace,
+          HAZARD_BAND_COLORS.advisory,
+          HAZARD_BAND_COLORS.mcl,
+          HAZARD_BAND_COLORS.severe,
+        ]
+          .map((hex) => `<span class="tm-swatch" style="background:${hex};"></span>`)
+          .join("")
+      : ps.contaminants
+          .map((id) => {
+            const d = defMap.get(id);
+            return d
+              ? `<span class="tm-swatch" style="background:${esc(d.color)};" title="${esc(d.shortLabel)}"></span>`
+              : "";
+          })
+          .join("");
 
-    els.syncPill.innerHTML = `${swatches}<span>${Math.round(ps.year)} · ${esc(scLabel)} · ${esc(confLabel)}</span>`;
+    const styleSuffix = isHazardStyle ? " · Hazard" : "";
+    els.syncPill.innerHTML = `${swatches}<span>${Math.round(ps.year)} · ${esc(scLabel)} · ${esc(confLabel)}${styleSuffix}</span>`;
     els.syncPill.classList.remove("is-hidden");
+  }
+
+  function sampleColumnWithBenzeneCorridor(lat, lon, perpOffset, includeBenzene) {
+    const center = valleyPlumes.sampleVerticalColumn(lat, lon);
+    if (!includeBenzene || !perpOffset) {
+      if (center?.horizons?.L3?.benzene && Number(center.horizons.L3.benzene.conc) > 0) {
+        return {
+          ...center,
+          horizons: {
+            ...center.horizons,
+            L3: {
+              ...center.horizons.L3,
+              benzene: zeroBenzeneRec(center.horizons.L3.benzene),
+            },
+          },
+        };
+      }
+      return center;
+    }
+
+    const sidePos = valleyPlumes.sampleVerticalColumn(lat + perpOffset.dLat, lon + perpOffset.dLon);
+    const sideNeg = valleyPlumes.sampleVerticalColumn(lat - perpOffset.dLat, lon - perpOffset.dLon);
+
+    const maxL1Bz = pickMaxBenzeneRec(
+      center?.horizons?.L1?.benzene,
+      sidePos?.horizons?.L1?.benzene,
+      sideNeg?.horizons?.L1?.benzene
+    );
+    const maxL2Bz = pickMaxBenzeneRec(
+      center?.horizons?.L2?.benzene,
+      sidePos?.horizons?.L2?.benzene,
+      sideNeg?.horizons?.L2?.benzene
+    );
+
+    const hasBzL1 = Boolean(maxL1Bz && Number(maxL1Bz.conc) >= BENZENE_MIN_CONC);
+    const hasBzL2 = Boolean(maxL2Bz && Number(maxL2Bz.conc) >= BENZENE_MIN_CONC);
+
+    const baseHorizons = center?.horizons || { L1: {}, L2: {}, L3: {} };
+    const nextL1 = { ...(baseHorizons.L1 || {}) };
+    const nextL2 = { ...(baseHorizons.L2 || {}) };
+    const nextL3 = { ...(baseHorizons.L3 || {}) };
+
+    if (maxL1Bz) nextL1.benzene = maxL1Bz;
+    if (hasBzL2) {
+      nextL2.benzene = maxL2Bz;
+    } else if (nextL2.benzene) {
+      nextL2.benzene = zeroBenzeneRec(nextL2.benzene);
+    }
+    if (nextL3.benzene) {
+      nextL3.benzene = zeroBenzeneRec(nextL3.benzene);
+    }
+
+    const active = Boolean(center?.active || hasBzL1 || hasBzL2);
+    const l1BotmFt =
+      center?.l1BotmFt ??
+      (sidePos?.active ? sidePos.l1BotmFt : null) ??
+      (sideNeg?.active ? sideNeg.l1BotmFt : null) ??
+      null;
+
+    return {
+      ...center,
+      active,
+      l1BotmFt,
+      horizons: {
+        L1: nextL1,
+        L2: nextL2,
+        L3: nextL3,
+      },
+    };
   }
 
   function buildPlumeSvgContent(transect, proj) {
@@ -1141,6 +1451,8 @@ export function createTransectModal({
     if (!ps.initialized || !ps.contaminants.length) {
       return "";
     }
+    const isHazardStyle = ps.renderStyle === "hazard";
+    const includeBenzene = ps.contaminants.includes("benzene");
 
     const p = transect.profile;
     const distArr = p.dist_mi || [];
@@ -1153,11 +1465,12 @@ export function createTransectModal({
 
     const { xOf, yOf, padL, plotW, padT, plotH } = proj;
     const clampY = (py) => Math.max(padT, Math.min(padT + plotH, py));
+    const perpOffset = includeBenzene ? computeTransectPerpOffset(transect, state.corridorM) : null;
 
-    // Sample vertical columns across all transect stations
+    // Sample vertical columns across all transect stations (with ±0.30*hw lateral peak sampling for benzene only)
     const cols = new Array(n);
     for (let i = 0; i < n; i++) {
-      cols[i] = valleyPlumes.sampleVerticalColumn(latArr[i], lonArr[i]);
+      cols[i] = sampleColumnWithBenzeneCorridor(latArr[i], lonArr[i], perpOffset, includeBenzene);
     }
 
     const parts = [];
@@ -1167,7 +1480,8 @@ export function createTransectModal({
       { key: "L3", getTop: (_, b0) => b0 - L2_THICKNESS_FT, getBot: (_, b0) => b0 - L3_BOTTOM_OFFSET_FT },
     ];
 
-    // Draw L1, L2, L3 vertical plume bands as clean polygons per active interval
+    // Pass 1: Draw full-depth L1, L2, L3 vertical plume slabs for NON-BENZENE contaminants
+    // so deep L1 Nitrate/PFAS is never hidden behind a shallow benzene smear and benzene never stretches across L1/L2/L3.
     for (const spec of layerSpecs) {
       for (let i = 0; i < n - 1; i++) {
         const c0 = cols[i];
@@ -1178,17 +1492,28 @@ export function createTransectModal({
         const hVals = cRef.horizons[spec.key];
         if (!hVals) continue;
 
-        // Pick dominant active contaminant by normalized advisory exceedance
+        // Pick dominant active non-benzene contaminant (highest MCL multiple in hazard style, else normalized advisory)
         let best = null;
         for (const rec of Object.values(hVals)) {
-          if (rec.conc > 0 && (!best || rec.normAdv > best.normAdv)) {
+          if (!rec || rec.id === "benzene" || rec.conc <= 0) continue;
+          if (!best) {
+            best = rec;
+          } else if (isHazardStyle) {
+            if (
+              rec.mclMultiple > best.mclMultiple ||
+              (rec.mclMultiple === best.mclMultiple && rec.normAdv > best.normAdv)
+            ) {
+              best = rec;
+            }
+          } else if (rec.normAdv > best.normAdv) {
             best = rec;
           }
         }
         if (!best) continue;
 
-        const b0_0 = c0?.active ? c0.l1BotmFt : c1.l1BotmFt;
-        const b0_1 = c1?.active ? c1.l1BotmFt : c0.l1BotmFt;
+        const b0_0 = c0?.active && c0.l1BotmFt != null ? c0.l1BotmFt : c1?.l1BotmFt;
+        const b0_1 = c1?.active && c1.l1BotmFt != null ? c1.l1BotmFt : c0?.l1BotmFt;
+        if (b0_0 == null || b0_1 == null) continue;
         const zTop0 = spec.getTop(i, b0_0);
         const zBot0 = spec.getBot(i, b0_0);
         const zTop1 = spec.getTop(i + 1, b0_1);
@@ -1202,20 +1527,23 @@ export function createTransectModal({
         const yb1 = clampY(yOf(zBot1));
         if (yb0 <= yt0 + 0.3 && yb1 <= yt1 + 0.3) continue;
 
+        const fillColor = isHazardStyle ? getHazardBandColor(best, valleyPlumes) : best.color;
         const tMcl = Math.min(1, best.mclMultiple);
         const tAdv = Math.min(1, best.normAdv);
-        const baseOpacity = Math.max(0.16, Math.min(0.64, 0.16 + 0.24 * Math.pow(tAdv, 0.7) + 0.24 * Math.pow(tMcl, 0.8)));
+        const baseOpacity = isHazardStyle
+          ? Math.max(0.24, Math.min(0.68, 0.24 + 0.20 * Math.pow(tAdv, 0.7) + 0.24 * Math.pow(tMcl, 0.8)))
+          : Math.max(0.16, Math.min(0.64, 0.16 + 0.24 * Math.pow(tAdv, 0.7) + 0.24 * Math.pow(tMcl, 0.8)));
         const opacity = best.isEstimatedOnly ? baseOpacity * 0.58 : baseOpacity;
 
         const pts = `${x0.toFixed(1)},${yt0.toFixed(1)} ${x1.toFixed(1)},${yt1.toFixed(1)} ${x1.toFixed(1)},${yb1.toFixed(1)} ${x0.toFixed(1)},${yb0.toFixed(1)}`;
-        parts.push(`<polygon points="${pts}" fill="${esc(best.color)}" fill-opacity="${opacity.toFixed(2)}" stroke="none" />`);
+        parts.push(`<polygon points="${pts}" fill="${esc(fillColor)}" fill-opacity="${opacity.toFixed(2)}" stroke="none" />`);
 
         if (best.isEstimatedOnly) {
           parts.push(`<polygon points="${pts}" fill="url(#tm-est-hatch)" fill-opacity="0.55" stroke="none" />`);
         }
         if (best.exceedsMcl) {
           parts.push(
-            `<line x1="${x0.toFixed(1)}" y1="${yt0.toFixed(1)}" x2="${x1.toFixed(1)}" y2="${yt1.toFixed(1)}" stroke="${esc(best.color)}" stroke-width="1.3" stroke-opacity="0.9" />`
+            `<line x1="${x0.toFixed(1)}" y1="${yt0.toFixed(1)}" x2="${x1.toFixed(1)}" y2="${yt1.toFixed(1)}" stroke="${esc(fillColor)}" stroke-width="1.3" stroke-opacity="0.9" />`
           );
         }
       }
@@ -1252,6 +1580,134 @@ export function createTransectModal({
         const d = pts.map((pt, idx) => `${idx === 0 ? "M" : "L"}${pt[0].toFixed(1)},${pt[1].toFixed(1)}`).join(" ");
         parts.push(`<path d="${d}" fill="none" stroke="#434a46" stroke-width="0.75" stroke-dasharray="${dash}" stroke-opacity="${op}" />`);
       }
+    }
+
+    // Pass 2: Shallow Water-Table Benzene Smear Band (L1: [wt - smearFt, wt]) + Optional Localized L2 Cone (conc >= 0.5).
+    // L3 benzene stays 0 and is never rendered.
+    if (includeBenzene) {
+      const getStationB0 = (idx) => {
+        if (idx < 0 || idx >= n) return null;
+        if (cols[idx]?.l1BotmFt != null) return cols[idx].l1BotmFt;
+        if (idx > 0 && cols[idx - 1]?.l1BotmFt != null) return cols[idx - 1].l1BotmFt;
+        if (idx + 1 < n && cols[idx + 1]?.l1BotmFt != null) return cols[idx + 1].l1BotmFt;
+        return null;
+      };
+      const getStationWt = (idx, b0) => Math.max(b0 + 2, wtArr[idx] ?? groundArr[idx] ?? b0 + 40);
+
+      const calcSmearY = (wtElev, l1Bot, smearThickFt) => {
+        const yTop = clampY(yOf(wtElev));
+        const yL1Bot = clampY(yOf(l1Bot));
+        const smearBotElev = Math.max(l1Bot, wtElev - smearThickFt);
+        const yBotRaw = clampY(yOf(smearBotElev));
+        const minVisBot = Math.min(padT + plotH, yTop + BENZENE_MIN_SMEAR_PX);
+        const yBot = Math.min(padT + plotH, Math.min(Math.max(yL1Bot, minVisBot), Math.max(yBotRaw, minVisBot)));
+        return [yTop, yBot];
+      };
+
+      const flushOutlineRun = (run) => {
+        if (!run || !run.cells.length) return;
+        const cells = run.cells;
+        const topPts = [[cells[0].xL, cells[0].ytL]];
+        for (let k = 0; k < cells.length; k++) {
+          topPts.push([cells[k].xR, cells[k].ytR]);
+        }
+        const botPts = [];
+        for (let k = cells.length - 1; k >= 0; k--) {
+          botPts.push([cells[k].xR, cells[k].ybR]);
+        }
+        botPts.push([cells[0].xL, cells[0].ybL]);
+        const ring = topPts
+          .concat(botPts)
+          .map((pt) => `${pt[0].toFixed(1)},${pt[1].toFixed(1)}`)
+          .join(" ");
+        parts.push(
+          `<polygon points="${ring}" fill="none" stroke="${esc(run.color)}" stroke-width="1.2" stroke-opacity="0.95" stroke-linejoin="round" />`
+        );
+      };
+
+      const renderBenzeneBand = (horizonKey) => {
+        let outlineRun = null;
+        for (let i = 0; i < n; i++) {
+          const bz = cols[i]?.horizons?.[horizonKey]?.benzene;
+          const conc = Number(bz?.conc) || 0;
+          if (!bz || conc < BENZENE_MIN_CONC) {
+            if (outlineRun) {
+              flushOutlineRun(outlineRun);
+              outlineRun = null;
+            }
+            continue;
+          }
+
+          const b0Cur = getStationB0(i);
+          if (b0Cur == null) {
+            if (outlineRun) {
+              flushOutlineRun(outlineRun);
+              outlineRun = null;
+            }
+            continue;
+          }
+
+          const xL = i === 0 ? xOf(distArr[0]) : 0.5 * (xOf(distArr[i - 1]) + xOf(distArr[i]));
+          const xR = i === n - 1 ? xOf(distArr[n - 1]) : 0.5 * (xOf(distArr[i]) + xOf(distArr[i + 1]));
+          const b0Prev = getStationB0(i - 1);
+          const b0Next = getStationB0(i + 1);
+          const b0L = b0Prev != null ? 0.5 * (b0Prev + b0Cur) : b0Cur;
+          const b0R = b0Next != null ? 0.5 * (b0Cur + b0Next) : b0Cur;
+
+          let ytL;
+          let ybL;
+          let ytR;
+          let ybR;
+          if (horizonKey === "L1") {
+            const wtCur = getStationWt(i, b0Cur);
+            const wtL = b0Prev != null ? 0.5 * (getStationWt(i - 1, b0Prev) + wtCur) : wtCur;
+            const wtR = b0Next != null ? 0.5 * (wtCur + getStationWt(i + 1, b0Next)) : wtCur;
+            const smearFt = Number(bz.smearThicknessFt) > 0 ? Number(bz.smearThicknessFt) : BENZENE_DEFAULT_SMEAR_FT;
+            [ytL, ybL] = calcSmearY(wtL, b0L, smearFt);
+            [ytR, ybR] = calcSmearY(wtR, b0R, smearFt);
+          } else {
+            ytL = clampY(yOf(b0L));
+            ybL = clampY(yOf(b0L - L2_THICKNESS_FT));
+            ytR = clampY(yOf(b0R));
+            ybR = clampY(yOf(b0R - L2_THICKNESS_FT));
+          }
+
+          if (ybL <= ytL + 0.3 && ybR <= ytR + 0.3) continue;
+
+          const fillColor = isHazardStyle ? getHazardBandColor(bz, valleyPlumes) : BENZENE_MULTILAYER_FILL;
+          const tMcl = Math.min(1, Number(bz.mclMultiple) || conc / BENZENE_MCL_CONC);
+          const tAdv = Math.min(1, Number(bz.normAdv) || conc);
+          const baseOpacity = isHazardStyle
+            ? Math.max(0.5, Math.min(0.9, 0.5 + 0.18 * Math.pow(tAdv, 0.7) + 0.22 * Math.pow(tMcl, 0.8)))
+            : Math.max(0.42, Math.min(0.86, 0.42 + 0.22 * Math.pow(tAdv, 0.7) + 0.22 * Math.pow(tMcl, 0.8)));
+          const opacity = bz.isEstimatedOnly ? baseOpacity * 0.65 : baseOpacity;
+
+          const pts = `${xL.toFixed(1)},${ytL.toFixed(1)} ${xR.toFixed(1)},${ytR.toFixed(1)} ${xR.toFixed(1)},${ybR.toFixed(1)} ${xL.toFixed(1)},${ybL.toFixed(1)}`;
+          parts.push(`<polygon points="${pts}" fill="${esc(fillColor)}" fill-opacity="${opacity.toFixed(2)}" stroke="none" />`);
+          if (bz.isEstimatedOnly) {
+            parts.push(`<polygon points="${pts}" fill="url(#tm-est-hatch)" fill-opacity="0.55" stroke="none" />`);
+          }
+
+          if (conc >= BENZENE_MCL_CONC) {
+            const outColor = isHazardStyle ? getHazardBandOutlineColor(bz) : BENZENE_MULTILAYER_OUTLINE;
+            const cell = { i, xL, xR, ytL, ybL, ytR, ybR };
+            if (outlineRun && outlineRun.lastIdx === i - 1 && outlineRun.color === outColor) {
+              outlineRun.cells.push(cell);
+              outlineRun.lastIdx = i;
+            } else {
+              if (outlineRun) flushOutlineRun(outlineRun);
+              outlineRun = { color: outColor, lastIdx: i, cells: [cell] };
+            }
+          } else if (outlineRun) {
+            flushOutlineRun(outlineRun);
+            outlineRun = null;
+          }
+        }
+        if (outlineRun) flushOutlineRun(outlineRun);
+      };
+
+      renderBenzeneBand("L1");
+      renderBenzeneBand("L2");
     }
 
     // Right-edge layer tags (L1 / L2 / L3) at the rightmost active station
@@ -1299,7 +1755,22 @@ export function createTransectModal({
 
     updateSyncPill();
 
-    const visibleWells = (t.wells || []).filter((w) => Math.abs(Number(w.offset_m) || 0) <= state.corridorM);
+    const corridorWells = (t.wells || []).filter((w) => Math.abs(Number(w.offset_m) || 0) <= state.corridorM);
+    if (
+      state.wellMaxYear !== null &&
+      !fallbackWellYearMap &&
+      corridorWells.some((w) => w.drilled_year == null && w.priority_date == null)
+    ) {
+      ensureFallbackWellYearMap();
+    }
+    const visibleWells =
+      state.wellMaxYear !== null
+        ? corridorWells.filter((w) => {
+            const yr = resolveWellYear(w);
+            return yr !== null && yr <= state.wellMaxYear;
+          })
+        : corridorWells;
+
     state.wellsById.clear();
     for (const w of visibleWells) {
       if (w.id != null) state.wellsById.set(String(w.id), w);
@@ -1307,7 +1778,11 @@ export function createTransectModal({
 
     els.title.textContent = t.title || "Valley Cross-Section";
     const wellWord = visibleWells.length === 1 ? "well" : "wells";
-    els.meta.textContent = `${t.direction || ""} · ${fmtNum(t.length_mi, 2)} mi · ±${state.corridorM.toLocaleString("en-US")} m corridor · ${visibleWells.length} ${wellWord}`;
+    const wellCountText =
+      state.wellMaxYear !== null
+        ? `${visibleWells.length} ${wellWord} ≤ ${state.wellMaxYear}`
+        : `${visibleWells.length} ${wellWord}`;
+    els.meta.textContent = `${t.direction || ""} · ${fmtNum(t.length_mi, 2)} mi · ±${state.corridorM.toLocaleString("en-US")} m corridor · ${wellCountText}`;
 
     const distArr = t.profile?.dist_mi || [];
     const groundArr = t.profile?.ground_ft || [];
@@ -1342,8 +1817,8 @@ export function createTransectModal({
     const pxPerFtTarget = (plotW / totalFt) * state.ve;
     const neededH = dataSpanFt * pxPerFtTarget;
 
-    const minPlotH = state.expanded ? 280 : 190;
-    const maxPlotH = state.expanded ? 390 : 240;
+    const minPlotH = state.expanded ? 260 : 160;
+    const maxPlotH = state.expanded ? 345 : 210;
 
     let plotH;
     let yMin = dataZMin;
@@ -1365,6 +1840,24 @@ export function createTransectModal({
       const winSpan = plotH / pxPerFtTarget;
       yMin = dataZMin;
       yMax = yMin + winSpan;
+
+      // Never clip the ground surface, water table, or shallow smear band off the top
+      // on short or high-VE transects where winSpan is smaller than the depth span
+      // between deep well bottoms and the land surface.
+      const wtMax = validWt.length ? Math.max(...validWt) : gMax;
+      const targetTop =
+        gMax - gMin <= 300
+          ? Math.min(dataZMax, Math.ceil((gMax + 35) / 50) * 50)
+          : Math.min(dataZMax, Math.ceil(Math.max(gMin + 120, wtMax + 35) / 50) * 50);
+
+      if (yMax < targetTop) {
+        yMax = targetTop;
+        const minVisibleBot = Math.max(
+          dataZMin,
+          Math.floor((Math.min(wtMin, gMin) - 120) / 50) * 50
+        );
+        yMin = Math.min(minVisibleBot, yMax - winSpan);
+      }
     }
 
     const svgH = padT + plotH + padB;
@@ -1693,7 +2186,7 @@ export function createTransectModal({
     const plumeLayerHtml = buildPlumeSvgContent(t, state.chartProj);
 
     els.svgHost.innerHTML = `
-      <svg id="tm-svg" class="tm-svg" viewBox="0 0 ${svgW} ${svgH}" role="img" aria-label="Cross-section profile with 3D contaminant plumes">
+      <svg id="tm-svg" class="tm-svg" viewBox="0 0 ${svgW} ${svgH}" preserveAspectRatio="xMidYMid meet" role="img" aria-label="Cross-section profile with 3D contaminant plumes">
         <defs>
           <clipPath id="tm-plot-clip">
             <rect x="${padL}" y="${padT}" width="${plotW}" height="${plotH}" />
@@ -1803,24 +2296,57 @@ export function createTransectModal({
       seg?.symbol ? `Rock: <strong>${esc(seg.symbol)}</strong>` : "",
     ].filter(Boolean);
 
-    // Sample live L1 / L2 / L3 contaminant concentrations
+    // Sample live L1 / L2 / L3 contaminant concentrations (with ±0.30*hw corridor peak sampling for benzene)
     const plumeChips = [];
     if (valleyPlumes && state.showPlumes) {
-      const col = valleyPlumes.sampleVerticalColumn(pt.lat, pt.lon);
+      const ps = valleyPlumes.getState?.() || {};
+      const isHazardStyle = ps.renderStyle === "hazard";
+      const includeBenzene = Array.isArray(ps.contaminants) && ps.contaminants.includes("benzene");
+      const perpOffset = includeBenzene ? computeTransectPerpOffset(t, state.corridorM) : null;
+      const col = sampleColumnWithBenzeneCorridor(pt.lat, pt.lon, perpOffset, includeBenzene);
       if (col.active) {
+        const l1Bz = col.horizons.L1?.benzene;
+        if (l1Bz && Number(l1Bz.conc) >= BENZENE_MIN_CONC) {
+          const bzColor = isHazardStyle ? getHazardBandColor(l1Bz, valleyPlumes) : BENZENE_MULTILAYER_FILL;
+          const bzMcl = l1Bz.exceedsMcl || Number(l1Bz.conc) >= BENZENE_MCL_CONC;
+          const mclBadge = bzMcl ? ` (${fmtNum(l1Bz.mclMultiple || l1Bz.conc / BENZENE_MCL_CONC, 1)}× MCL)` : "";
+          const estTag = l1Bz.isEstimatedOnly ? " est." : "";
+          plumeChips.push(
+            `<span class="tm-plume-chip${bzMcl ? " is-mcl" : ""}">
+              <span class="tm-swatch" style="background:${esc(bzColor)};"></span>
+              <span><strong>L1 smear</strong> ${esc(l1Bz.label)}: ${fmtConc(l1Bz.conc)} ${esc(l1Bz.unit)}${mclBadge}${estTag}</span>
+            </span>`
+          );
+        }
         for (const hKey of ["L1", "L2", "L3"]) {
           const hVals = col.horizons[hKey] || {};
           const hits = Object.values(hVals)
-            .filter((r) => r.conc > 0)
-            .sort((a, b) => b.normAdv - a.normAdv);
+            .filter((r) => {
+              if (!r || r.conc <= 0) return false;
+              if (r.id === "benzene") {
+                if (hKey === "L1" || hKey === "L3") return false;
+                return Number(r.conc) >= BENZENE_MIN_CONC;
+              }
+              return true;
+            })
+            .sort((a, b) =>
+              isHazardStyle
+                ? (b.mclMultiple - a.mclMultiple) || (b.normAdv - a.normAdv)
+                : b.normAdv - a.normAdv
+            );
           if (!hits.length) continue;
           const top = hits[0];
+          const chipColor = isHazardStyle
+            ? getHazardBandColor(top, valleyPlumes)
+            : top.id === "benzene"
+              ? BENZENE_MULTILAYER_FILL
+              : top.color;
           const extra = hits.length > 1 ? ` +${hits.length - 1}` : "";
           const mclBadge = top.exceedsMcl ? ` (${fmtNum(top.mclMultiple, 1)}× MCL)` : "";
           const estTag = top.isEstimatedOnly ? " est." : "";
           plumeChips.push(
             `<span class="tm-plume-chip${top.exceedsMcl ? " is-mcl" : ""}">
-              <span class="tm-swatch" style="background:${esc(top.color)};"></span>
+              <span class="tm-swatch" style="background:${esc(chipColor)};"></span>
               <span><strong>${hKey}</strong> ${esc(top.label)}: ${fmtConc(top.conc)} ${esc(top.unit)}${mclBadge}${estTag}${extra}</span>
             </span>`
           );
@@ -1841,9 +2367,15 @@ export function createTransectModal({
     svgEl.addEventListener("mousemove", (e) => {
       const proj = state.chartProj;
       if (!proj) return;
-      const rect = svgEl.getBoundingClientRect();
-      if (rect.width <= 0) return;
-      const vx = ((e.clientX - rect.left) / rect.width) * proj.width;
+      let vx;
+      const ctm = typeof svgEl.getScreenCTM === "function" ? svgEl.getScreenCTM() : null;
+      if (ctm && ctm.a) {
+        vx = (e.clientX - ctm.e) / ctm.a;
+      } else {
+        const rect = svgEl.getBoundingClientRect();
+        if (rect.width <= 0) return;
+        vx = ((e.clientX - rect.left) / rect.width) * proj.width;
+      }
       if (vx >= proj.padL && vx <= proj.padL + proj.plotW) {
         const distMi = ((vx - proj.padL) / proj.plotW) * (proj.xMax - proj.xMin);
         state.hoveredDistMi = distMi;
@@ -1910,11 +2442,14 @@ export function createTransectModal({
     if (Array.isArray(preset.start) && Array.isArray(preset.end)) {
       placeDraggableEndpoints(preset.start, preset.end);
       if (map) {
+        if (typeof map.invalidateSize === "function") {
+          map.invalidateSize({ pan: false });
+        }
         const b = L.latLngBounds([
           [preset.start[1], preset.start[0]],
           [preset.end[1], preset.end[0]],
         ]);
-        map.fitBounds(b.pad(0.28), { paddingBottomRight: [0, Math.round(window.innerHeight * 0.44)] });
+        map.fitBounds(b.pad(0.28), { padding: [36, 36] });
       }
     }
     renderProfile();
@@ -1944,6 +2479,19 @@ export function createTransectModal({
     dismissMapToast();
     setOpen(false);
     if (clearMap) clearMapGraphics();
+  }
+
+  function setWellMaxYear(maxYear) {
+    const next =
+      maxYear === null || maxYear === undefined || maxYear === "" || !Number.isFinite(Number(maxYear))
+        ? null
+        : Math.round(Number(maxYear));
+    if (next === state.wellMaxYear) return state.wellMaxYear;
+    state.wellMaxYear = next;
+    if (state.open && state.activeTransect) {
+      renderProfile();
+    }
+    return state.wellMaxYear;
   }
 
   function refreshPlumes() {
@@ -2015,13 +2563,16 @@ export function createTransectModal({
     close,
     isOpen: () => state.open,
     clearMapGraphics,
+    setWellMaxYear,
     refreshPlumes,
     getState: () => ({
       open: state.open,
+      expanded: state.expanded,
       drawMode: state.drawMode,
       corridorM: state.corridorM,
       ve: state.ve,
       showPlumes: state.showPlumes,
+      wellMaxYear: state.wellMaxYear,
       activePresetId: state.activePresetId,
       endpoints: state.activeEndpoints,
       supported: !isPhoneViewport(),

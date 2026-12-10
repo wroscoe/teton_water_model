@@ -769,8 +769,8 @@ function svgArchitectureEquivalenceDiagram() {
       <text x="404" y="67" font-size="9.8" fill="#3a4248">6 species · 2-half VRAM stream</text>
       <text x="404" y="81" font-size="9.8" fill="#3a4248">Dispersion + R + Decay + IST</text>
       <text x="404" y="95" font-size="9.8" fill="#3a4248">FIFO ring-pools · 0 dry stalls</text>
-      <text x="404" y="111" font-size="9.5" font-weight="600" fill="#2f5238">Fused 25–50 m calibrated grids</text>
-      <text x="404" y="126" font-size="9.2" fill="#636b73">0.00% drift on 7 anchors</text>
+      <text x="404" y="111" font-size="9.5" font-weight="600" fill="#2f5238">5 fused 10–50 m calibrated grids</text>
+      <text x="404" y="126" font-size="9.2" fill="#636b73">0.00% drift on 8 anchors</text>
 
       <!-- Arrow 3->4 -->
       <line x1="560" y1="85" x2="581" y2="85" stroke="#465563" stroke-width="1.6" marker-end="url(#hiw-arr-pipe)" />
@@ -990,10 +990,11 @@ export function renderHowItWorksPage(
               <span class="hiw-swatch" style="background:#8c2d52"></span>
               <span class="hiw-species-name">Benzene / Fuel (LUST)</span>
             </div>
-            <div class="hiw-species-meta">Months–years · EPA limit 5 ppb</div>
+            <div class="hiw-species-meta">Site-scale (70–470 ft) · EPA limit 5 ppb</div>
             <p class="hiw-species-body">
-              Leaks from underground fuel tanks (gas stations, maintenance yards). Naturally consumed by soil microbes in
-              oxygen-rich gravel, unless high concentrations deplete oxygen or construction dewatering pulls the plume.
+              Leaks from underground fuel tanks (gas stations, maintenance yards). Naturally consumed by microbes in
+              oxygen-rich gravel (t½ = 7–12 d oxic; 32–40 d in O₂-depleted smear cores), keeping active plumes localized
+              unless construction dewatering pulls the smear zone.
             </p>
           </div>
           <div class="hiw-species-card">
@@ -1016,6 +1017,28 @@ export function renderHowItWorksPage(
             <p class="hiw-species-body">
               Dies off rapidly in soil and cold water (half-life ~2 weeks), so it only threatens wells where the water table
               is very shallow (&lt;15 ft) or near acute summer spills and wellhead pathways.
+            </p>
+          </div>
+        </div>
+
+        <div class="hiw-two-col" style="margin-top:12px;">
+          <div class="hiw-card is-accent-river">
+            <p class="hiw-card-kicker">Valley-Scale Persistent Plumes</p>
+            <h4>PFAS &amp; Nitrate (Miles across the valley)</h4>
+            <p class="doc-prose" style="margin:0;">
+              <strong>PFAS</strong> (&ldquo;forever chemicals&rdquo;) and <strong>Nitrate</strong> do not rapidly biodegrade in oxic
+              alluvial gravel, so their plumes accumulate over decades and travel miles downgradient on the 50–100 m
+              regional transport grids.
+            </p>
+          </div>
+          <div class="hiw-card is-accent-moss">
+            <p class="hiw-card-kicker">Site-Scale Biodegradable Plumes</p>
+            <h4>Benzene / LUST (70–470 ft) &amp; E. coli Die-Off</h4>
+            <p class="doc-prose" style="margin:0;">
+              <strong>Benzene</strong> degrades rapidly in oxygenated gravel (t½ = 7–12 d; 32–40 d in O₂-depleted smear cores)
+              and <strong>E. coli</strong> dies off in weeks (t½ = 14 d). Active 2026 LUST benzene plumes stay tightly
+              localized within <strong>67–468 ft (20.5–142.8 m)</strong> of confirmed releases (2.68 acres valley-wide &gt;5 ppb)
+              and are resolved at <strong>5–10 m site scale</strong> rather than smeared onto 100 m valley cells.
             </p>
           </div>
         </div>
@@ -1058,7 +1081,7 @@ export function renderHowItWorksPage(
             <h4>Your own well test &amp; site-scale engineering</h4>
             <ul>
               <li><strong>Individual tap safety:</strong> Two wells 200 ft apart can tap different gravel lenses or depths. Always test your own well through a certified lab.</li>
-              <li><strong>Site remediation design:</strong> The valley grid uses 100 m (~328 ft) blocks (25–50 m in focus studies)&mdash;too coarse for designing an excavation trench or septic setback.</li>
+              <li><strong>Site remediation design:</strong> The valley grid uses 100 m (~328 ft) blocks (10–50 m in focus studies)&mdash;too coarse for designing an excavation trench or septic setback.</li>
               <li><strong>Legal attribution:</strong> Screening proxies highlight where monitoring is needed; they are not proof of regulatory violation.</li>
             </ul>
           </div>
@@ -1099,7 +1122,7 @@ export function renderHowItWorksPage(
           <div class="hiw-kpi">
             <div class="hiw-kpi-val">0.00%</div>
             <div class="hiw-kpi-lbl">Sub-Model Fusion Drift</div>
-            <div class="hiw-kpi-sub">All 7 calibrated anchors preserved</div>
+            <div class="hiw-kpi-sub">All 8 calibrated anchors preserved</div>
           </div>
         </div>
 
@@ -1302,10 +1325,12 @@ export function renderHowItWorksPage(
 
         <h4 style="margin:18px 0 8px 0;font-size:13.5px;color:var(--ink);">Multi-Scale Transport Parameters &amp; Zero-Dilution Sub-Model Fusion</h4>
         <p class="doc-prose">
-          Four high-priority corridors are simulated at finer grid resolution (25–50 m) with specialized reaction kinetics,
-          then fused into the 100 m valley grid via <strong>zero-dilution complement masking</strong> (pre-submodel bridge sources
-          ramp smoothly prior to sub-model start and fade to zero inside sub-model footprints from 1996 onward, guaranteeing
-          exact <code>0.00%</code> peak drift on all 7 calibrated anchors).
+          Five high-priority corridors are simulated at finer grid resolution (10–50 m) with specialized reaction kinetics&mdash;distinguishing
+          <strong>valley-scale persistent plumes</strong> (PFAS, Nitrate) from <strong>site-scale biodegradable plumes</strong>
+          (5–10 m dual-regime Domenico Benzene / LUST + 10 m downtown RWPT, and short-lived E. coli)&mdash;then fused into the
+          100 m valley grid via <strong>zero-dilution complement masking</strong> (pre-submodel bridge sources ramp smoothly
+          prior to sub-model start and fade to zero inside sub-model footprints from 1996 onward, guaranteeing exact
+          <code>0.00%</code> peak drift on all 8 calibrated anchors).
         </p>
 
         <div class="hiw-table-wrap">
@@ -1322,9 +1347,9 @@ export function renderHowItWorksPage(
             <tbody>
               <tr>
                 <td><strong>Nitrate (NO<sub>3</sub>-N)</strong></td>
-                <td>Conservative (k=0), weak IST (&beta;=0.08), &Delta;t=10 d, 2.1M mass-weighted particles</td>
-                <td>50 m Fish Creek (2.4M, source-tagged) + 50 m South Park (2.0M, coupled N)</td>
-                <td>FC excess <strong>4.633 mg/L</strong><br>SP peak <strong>52.625 mg/L</strong></td>
+                <td>Conservative (k=0), weak IST (&beta;=0.08 valley / &beta;=0.12 Hoback shale), &Delta;t=10 d (2 d Hoback), 2.1M valley particles</td>
+                <td>50 m Fish Creek (2.4M, source-tagged) + 50 m South Park (2.0M, coupled N) + 25 m Hoback Junction (1.2M, 4-layer Qf/Qls 8–12 m bench over fractured Cretaceous Aspen &amp; Bear River Shales, 1955–2036)</td>
+                <td>FC excess <strong>4.633 mg/L</strong><br>SP peak <strong>52.625 mg/L</strong><br>HB CSM <strong>22.84 L1 / 16.59 WS</strong> (&minus;90% in 2036B)</td>
                 <td><strong>0.00%</strong></td>
               </tr>
               <tr>
@@ -1343,9 +1368,9 @@ export function renderHowItWorksPage(
               </tr>
               <tr>
                 <td><strong>Benzene / LUST</strong></td>
-                <td>R = 1.6–2.0, FIFO ring-pool (1.35M, 15.2 t<sub>1/2</sub>); resolved LUSTs shut off at exact NFA date</td>
-                <td>25 m Downtown Jackson (2.0M, &Delta;t=1 d, O<sub>2</sub>-depleted core t<sub>1/2</sub>=60/120 d, 150/400 GPM dewatering)</td>
-                <td>S0 <strong>1,040.0 ppb</strong><br>S1 923.1 · S2 871.4 ppb</td>
+                <td>Site-scale dual-regime 3D Domenico (5–10 m, b<sub>mix</sub> = 2.5 m, t<sub>1/2</sub> = 7–8 d oxic / 32–35 d core, 0.5 &micro;g/L EPA 524.2 RL); 6 Open LUSTs (20.5–142.8 m), 46 Resolved shut off at NFA, 17 compliant USTs = point inventory only (0 plume)</td>
+                <td>10 m Downtown Jackson 375 N. Cache (1.0M RWPT, &Delta;t=1 d, b<sub>mix</sub>=2.5 m, t<sub>1/2</sub>=12/40 d, 44.0 g/d, 150/400 GPM dewatering)</td>
+                <td>S0 <strong>356.3 ppb</strong> (230 m · WSK ND)<br>S1 40.8 (sump 46.1) · S2 15.9 (sump 18.4)</td>
                 <td><strong>0.00%</strong></td>
               </tr>
               <tr>
@@ -1370,11 +1395,14 @@ export function renderHowItWorksPage(
       <section id="hiw-calibration-data" class="doc-section">
         <h3 class="doc-section-title">9. Calibration Data &amp; Primary Sources by Pollutant</h3>
         <p class="doc-prose">
-          Not every pollutant has the same density of public lab tests in Teton County. Four corridors have direct
-          monitoring-well time series (<strong>Nitrate</strong>, <strong>PFAS</strong>, <strong>Ammonia</strong>, and
-          <strong>Downtown Jackson Benzene</strong>), while valley-wide <strong>Pesticides</strong> and historical pre-1957
-          septic loads rely more heavily on agency site registries and literature screening rates. Below is the exact
-          field data, agency provenance, and known data gap behind each of the six modeled pollutants.
+          Not every pollutant has the same density of public lab tests in Teton County. Five corridors have direct
+          monitoring-well time series (<strong>Fish Creek</strong>, <strong>South Park</strong>, and <strong>Hoback Junction</strong>
+          for Nitrate/Ammonia; <strong>JAC Airport</strong> for PFAS; and <strong>Downtown Jackson</strong> for Benzene),
+          backed by <strong>128 mapped source pins</strong> (111 verified regulatory/monitoring pins &mdash; incl. 36 Class V UICs,
+          2 Hoback SWF/NOV commercial septics, 52 LUSTs, 7 VRPs, 6 WYPDES, 5 golf courses &mdash; plus 17 inventory-only open USTs),
+          while valley-wide <strong>Pesticides</strong> and historical pre-1957 septic loads rely more heavily on agency site
+          registries and literature screening rates. Below is the exact field data, agency provenance, and known data gap behind
+          each of the six modeled pollutants.
         </p>
 
         <div class="hiw-cal-list num">
@@ -1394,32 +1422,45 @@ export function renderHowItWorksPage(
               <div class="hiw-cal-col">
                 <h5>Primary Data Sources</h5>
                 <p>
-                  <strong>USGS SIR 2013-5172</strong> (Fish Creek nitrogen load &amp; well network); <strong>EPA SDWIS</strong>
-                  &amp; <strong>WYDEQ</strong> public water system compliance tests (Pub Place, O Bar B, Valley View);
-                  National Water Quality Portal (<strong>WQP</strong>, 645 county stations); <strong>WYDEQ Class V UIC</strong>
-                  inventory (36 non-geothermal facilities, incl. TVWSD 1969+ &amp; APWSD 1972+); <strong>WSEO</strong>
-                  well permits (5,847 total; 2,668 unsewered domestic); U.S. Census (1915–2026).
+                  <strong>USGS SIR 2013-5172</strong> (Fish Creek nitrogen load &amp; well network) &amp; <strong>USGS GQ-1160 / GQ-705</strong>
+                  (Camp Davis &amp; Munger Mtn 1:24k geology); <strong>WDEQ Dec 2024 Hoback CSM</strong> (161-acre core: 77 county-permitted
+                  + 136 unknown-status septics = 213 systems); <strong>EPA SDWIS</strong> &amp; <strong>WYDEQ</strong> PWS compliance tests
+                  (Pub Place, O Bar B, Valley View); <strong>WQP</strong> (645 county stations); <strong>WYDEQ Class V UIC</strong>
+                  inventory (36 non-geothermal facilities, incl. TVWSD 1969+, APWSD 1972+, and coordinate-corrected <code>uic_13-021</code>
+                  at 9705 S Hwy 89) + <strong>2 Hoback commercial septic pins</strong> (<strong>Hoback RV Park NOV 6016-20</strong> &amp;
+                  <strong>Hoback Market SWF2016-0034</strong>, 1,700 gpd); <strong>WSEO</strong> well permits (5,847 total; 2,668 unsewered domestic); U.S. Census (1915–2026).
                 </p>
               </div>
               <div class="hiw-cal-col">
                 <h5>Observed Data Used to Calibrate</h5>
                 <p>
-                  <strong>Fish Creek (7 USGS wells):</strong> A-R1D-W1 (obs med 0.32 / max 4.3 mg/L vs. mod 0.20),
+                  <strong>Fish Creek (50 m, 7 USGS wells):</strong> A-R1D-W1 (obs med 0.32 / max 4.3 mg/L vs. mod 0.20),
                   A-Wck-W1 (0.33 vs. 0.28), Wilson-NE (0.38 vs. 0.33), TetonPines-N (0.23 vs. 0.22), A-R3D-W1, Resor-GW,
                   ShootingStar-E, plus USGS watershed load budget (44,671 kg/yr total; 10,623 kg/yr added).<br>
-                  <strong>South Park (6 targets):</strong> 30-yr <strong>Pub Place</strong> (WY5601258) rise
+                  <strong>South Park (50 m, 6 targets):</strong> 30-yr <strong>Pub Place</strong> (WY5601258) rise
                   (1995: 2.45 &rarr; 2014: 6.9 &rarr; 2023: 10.6 &rarr; Mar 2024: 14.8 mg/L vs. mod 16.24),
                   <strong>O Bar B</strong> (6.1 vs. 5.97), <strong>Valley View</strong> (6.4 vs. 6.50),
                   <strong>Old West Cabins</strong> (4.24 vs. 4.18), <strong>USGS-432730110474601</strong> (3.5 vs. 2.54),
-                  and sewered <strong>Rafter J control</strong> (0.2 vs. 0.43 mg/L).
+                  and sewered <strong>Rafter J control</strong> (0.2 vs. 0.43 mg/L).<br>
+                  <strong>Hoback Junction (25 m, 4-layer fractured shale):</strong> Thin 8–12 m Q<sub>f</sub>/Q<sub>ls</sub> canyon bench
+                  over fractured Cretaceous <strong>Aspen &amp; Bear River Shales</strong> (K = 2.2–4.6 m/d, n<sub>e</sub> = 0.055–0.070,
+                  med yield 12 gpm, 59 ft DTW, 263&deg; westward flow into Snake–Hoback confluence). Calibrated to 161-acre CSM core
+                  (<strong>22.84 mg/L</strong> L1 / <strong>16.59 mg/L</strong> WS vs. TCD 10.1–19.6 mg/L), <strong>J-W Subdiv.</strong>
+                  (9.43 vs. obs 10.4 mg/L), <strong>Hoback RV Park</strong> (<code>NOV 6016-20</code>, 2020–2021 leachfield &amp; RO brine
+                  upgrade) &amp; <strong>Hoback Market</strong> (<code>SWF2016-0034</code>, 59.4 mg/L 2004 well peak; 30.2 &rarr; 14.1 mg/L
+                  post-NOV), <strong>Horse Creek / Hog Island</strong> (3.3–5.5 vs. TCD 2.3–6.9 mg/L), corrected <code>uic_13-021</code>
+                  (9705 S Hwy 89, 3.73 mg/L; canyon-wall artifact eliminated at 0.15 mg/L), and <strong>2036 Scenario B</strong> HJWSD
+                  0.09 MGD package WWTP (<strong>&minus;90%</strong> drop to 2.39 mg/L).
                 </p>
               </div>
               <div class="hiw-cal-col">
                 <h5>Estimated / Unsampled Gaps</h5>
                 <p>
                   Pre-1957 residential septic loading before Wyoming&rsquo;s Groundwater Act (reconstructed from Census population
-                  strictly on the <em>Estimated</em> track), private household wells outside PWS/USGS monitoring networks, and
-                  parcel-level lawn/golf fertilizer leach fractions (modeled at <code>f_leach = 0.20</code>).
+                  strictly on the <em>Estimated</em> track), the 136 unknown-status residential septics inside the Hoback CSM core
+                  (also on the <em>Estimated</em> track), discrete &lt;25 m fracture-network channeling in Hoback Cretaceous shales
+                  (represented via continuum equivalent K<sub>h</sub>/n<sub>e</sub> + weak IST &beta;=0.12), private household wells
+                  outside PWS/USGS monitoring networks, and parcel-level lawn/golf fertilizer leach fractions (modeled at <code>f_leach = 0.20</code>).
                 </p>
               </div>
             </div>
@@ -1521,7 +1562,7 @@ export function renderHowItWorksPage(
                 <h4 class="hiw-cal-title">Benzene / Fuel (LUST)</h4>
               </div>
               <div class="hiw-cal-head-right">
-                <span class="hiw-pill hiw-pill-pass">Site-Calibrated + 52 LUSTs</span>
+                <span class="hiw-pill hiw-pill-pass">Site-Scale 5–10 m + 6 Open / 46 Resolved LUSTs</span>
                 <button type="button" class="btn-link" data-hiw-explore-pollutant="benzene">Inspect Benzene →</button>
               </div>
             </div>
@@ -1529,29 +1570,37 @@ export function renderHowItWorksPage(
               <div class="hiw-cal-col">
                 <h5>Primary Data Sources</h5>
                 <p>
-                  <strong>WYDEQ Solid &amp; Hazardous Waste Division (SHWD)</strong> Leaking Underground Storage Tank
-                  (<strong>LUST</strong>) database (52 valley releases: 6 Open + 46 Resolved with NFA dates, incl. Teton Texaco
-                  1986+, Fireside Resort Wilson 2012+, Wilson Gas <code>0-001098</code> resolved Jul 23, 2024);
-                  <strong>WYDEQ VRP</strong> (7 sites, 6 petroleum/benzene); <strong>WYDEQ UST</strong> tank registry (124 tanks);
-                  Downtown Jackson Mogul / N. Cache St. remediation &amp; dewatering filings.
+                  <strong>WYDEQ Solid &amp; Hazardous Waste Division (SHWD)</strong> LUST database (<strong>52 valley releases</strong>:
+                  <strong>6 Open</strong> + <strong>46 Resolved</strong> with NFA dates, incl. <strong>375 N. Cache St.</strong>
+                  <code>0-003436</code> Teton Texaco / Mogul Capital 1986+, <code>235 N. Cache</code> <code>0-004305</code> resolved 2010,
+                  <strong>Fireside Resort</strong> <code>0-004164</code> 2012+ <code>in_project</code>, Wilson Gas <code>0-001098</code>
+                  resolved Jul 23, 2024); <strong>WYDEQ VRP</strong> (<strong>4 Closed</strong> groundwater petroleum VRPs, 0 post-2014,
+                  0 open GW petroleum VRPs; Walton Ranch <code>58.156</code> is non-benzene); <strong>17 compliant Open USTs</strong>
+                  shown as point inventory pins only (0 modeled plume); and <strong>4 Early Fuel Era</strong> clusters (1919–1997,
+                  0 post-1998, <em>Estimated</em> track).
                 </p>
               </div>
               <div class="hiw-cal-col">
                 <h5>Observed Data Used to Calibrate</h5>
                 <p>
-                  <strong>Downtown Jackson corridor (25 m sub-model):</strong> LNAPL smear zone from 417 N. Glenwood
-                  (Teton Texaco) to 235 N. Cache (Mogul sump, 273 ppb), 50 S. Millward, and 175 N. Jackson toward the
-                  West Snow King municipal well (&minus;538 gpm), calibrated to observed <strong>1,040 ppb</strong> L1 peak
-                  (208&times; the 5 ppb EPA MCL; dissolution 3,878.5 g/d) with O<sub>2</sub>-depleted core half-life switching
-                  (60 d aerobic / 120 d core &gt; 200 ppb).
+                  <strong>Downtown Jackson (10 m GPU sub-model, 375 N. Cache St. <code>0-003436</code>):</strong> Calibrated to the
+                  <strong>360 ppb</strong> 2026 smear core (<strong>356.3 ppb</strong> S0 L1 peak; <strong>44.0 g/d</strong> &asymp; 16 kg/yr;
+                  b<sub>mix</sub> = 2.5 m; t<sub>1/2</sub> = 12 d oxic / 40 d O<sub>2</sub>-depleted core &gt; 250 ppb; historical 1989–1992
+                  peak 1,040 ppb prior to 1990 tank removals and 2003–2004 ORC). Ambient &gt;5 ppb reach extends <strong>229.6 m (753 ft)</strong>
+                  and stops at gaining Flat Creek (1.14 ha), leaving West Snow King Well (<code>P69746.0W</code>) <strong>ND (&lt;0.5 ppb)</strong>
+                  matching Town PWS <code>WY5600213</code>. Dewatering (150 / 400 GPM) produces <strong>46.1 / 18.4 ppb</strong> raw sump water
+                  (9.2&times; / 3.7&times; MCL, GAC required). Valley-wide dual-regime 5–10 m Domenico plumes across all 6 Open LUSTs span
+                  <strong>20.5–142.8 m (67–468 ft)</strong> (0.0108 km&sup2; = 2.68 acres &gt;5 ppb; 0 WSEO wells &gt;5 ppb).
                 </p>
               </div>
               <div class="hiw-cal-col">
                 <h5>Estimated / Unsampled Gaps</h5>
                 <p>
-                  Individual monitoring-well logs for the remaining 51 LUSTs and 124 registered USTs are not publicly digitized in
-                  machine-readable form, so non-downtown LUSTs use agency open/NFA dates with standardized BTEX source tiers;
-                  pre-1982 historic filling stations appear only on the <em>Estimated</em> track.
+                  <strong>Fireside Resort (<code>0-004164</code>)</strong> is listed by WDEQ as an open <code>in_project</code> LUST without
+                  digitized public concentration tables (<code>public_conc_confirmed: false</code>), so its extent is a modeled screening
+                  estimate pending public-records monitoring logs. The <strong>17 compliant Open USTs</strong> with no LUST release are shown
+                  as point inventory markers only (0 modeled plume); pre-1998 Early Fuel Era clusters appear only on the <em>Estimated</em>
+                  track (0 post-1998).
                 </p>
               </div>
             </div>
@@ -1574,7 +1623,7 @@ export function renderHowItWorksPage(
                 <h5>Primary Data Sources</h5>
                 <p>
                   <strong>WYDEQ Voluntary Remediation Program (VRP)</strong> registry (<strong>Walton Ranch VRP 58.156</strong>,
-                  2007+, documented pesticide &amp; petroleum site); Teton County parcel &amp; opening records for all
+                  2007+, documented livestock-dipping-pit pesticide, arsenic, PCE, oil/grease &amp; dioxin site&mdash;non-gasoline / non-benzene); Teton County parcel &amp; opening records for all
                   <strong>5 irrigated golf courses</strong> (JH Golf &amp; Tennis 1964, Teton Pines 1987, 3 Creek 2004,
                   Snake River Sporting Club 2007, Shooting Star 2009&mdash;661 total irrigated acres); <strong>USGS NAWQA / WQP</strong>
                   screening records; U.S. EPA 1972 federal DDT ban &amp; post-1946 2,4-D history.
@@ -1653,7 +1702,7 @@ export function renderHowItWorksPage(
           <ul>
             <li>
               <strong>Spatial Resolution &amp; Nesting Guidance:</strong> The regional <code>100 m</code> cell size (and
-              <code>25–50 m</code> focus sub-models) resolves multi-kilometer alluvial plumes and capture zones but averages
+              <code>10–50 m</code> focus sub-models) resolves multi-kilometer alluvial plumes and capture zones but averages
               sub-100 m heterogeneities (cobble channels, thin clay lenses, individual septic trenches). For Phase II remedial
               design, dewatering permits, or site-specific setback variances, consultants should build a local <code>3–15 m</code>
               MODFLOW 6 LGR/USG child grid and use our quarterly regional heads (<code>h_l1..h_l6</code>) as outer

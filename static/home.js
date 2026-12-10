@@ -374,9 +374,9 @@ const HIGHLIGHT_CARDS = [
     tag: "Benzene · Downtown Jackson",
     title: "Downtown Jackson Benzene & Dewatering",
     image: "./media/jackson_benzene_dewater_2026.png",
-    alt: "Downtown Jackson benzene plume and active construction dewatering model for 2026",
+    alt: "Downtown Jackson 10 m benzene plume and active construction dewatering model for 2026",
     summary:
-      "Former Teton Texaco smear zone (1,040 ppb shallow groundwater), Wilson Gas (Resolved 2024), and 150–400 GPM construction dewatering hydraulic capture response.",
+      "10 m 3D GPU model of the 375 N. Cache St. (WDEQ 0-003436) residual smear zone (356 ppb 2026 peak; 230 m ambient reach stopping at Flat Creek; West Snow King Well ND <0.5 ppb), Wilson Gas (Resolved 2024), and 150–400 GPM dewatering capture (46.1 / 18.4 ppb raw sump requiring GAC).",
     exploreOpts: {
       contaminants: ["benzene"],
       focusArea: "jackson",

@@ -31,6 +31,7 @@ export function attachFlowPlaybackClock(flowStore, { baseFullCycleSec = 36 } = {
 
   let rafId = null;
   let lastMs = 0;
+  let inStep = false;
   let destroyed = false;
 
   function stop() {
@@ -39,6 +40,15 @@ export function attachFlowPlaybackClock(flowStore, { baseFullCycleSec = 36 } = {
       rafId = null;
     }
     lastMs = 0;
+  }
+
+  function scheduleNextFrame() {
+    if (destroyed) return;
+    if (rafId !== null) {
+      cancelAnimationFrame(rafId);
+      rafId = null;
+    }
+    rafId = requestAnimationFrame(step);
   }
 
   function step(nowMs) {
@@ -60,23 +70,30 @@ export function attachFlowPlaybackClock(flowStore, { baseFullCycleSec = 36 } = {
       baseFullCycleSec
     );
 
-    if (nextDays >= MAX_DAYS) {
-      flowStore.setState({ timeDays: MAX_DAYS, playing: false });
-      return;
+    inStep = true;
+    try {
+      if (nextDays >= MAX_DAYS) {
+        flowStore.setState({ timeDays: MAX_DAYS, playing: false });
+        return;
+      }
+      flowStore.setState({ timeDays: nextDays });
+    } finally {
+      inStep = false;
     }
 
-    flowStore.setState({ timeDays: nextDays });
     if (!destroyed && flowStore.getState().playing && !document.hidden) {
-      rafId = requestAnimationFrame(step);
+      scheduleNextFrame();
+    } else {
+      stop();
     }
   }
 
   function sync(st) {
     if (destroyed) return;
     if (st && st.playing && !document.hidden) {
-      if (rafId === null) {
+      if (!inStep && rafId === null) {
         lastMs = 0;
-        rafId = requestAnimationFrame(step);
+        scheduleNextFrame();
       }
     } else {
       stop();
@@ -132,12 +149,16 @@ export function mountFlowTimeline(
     (opt) => `<option value="${opt.value}">${opt.label}</option>`
   ).join("");
 
-  const ticksHtml = FLOW_TIMELINE_TICKS.map((t, idx) => {
+  const ticks = compact
+    ? FLOW_TIMELINE_TICKS.filter((t) => t.day !== 1)
+    : FLOW_TIMELINE_TICKS;
+
+  const ticksHtml = ticks.map((t, idx) => {
     const pct = (daysToSlider(t.day) * 100).toFixed(3);
     const posCls =
       idx === 0
         ? " is-first"
-        : idx === FLOW_TIMELINE_TICKS.length - 1
+        : idx === ticks.length - 1
           ? " is-last"
           : "";
     return `<button type="button" class="ft-tick num${posCls}" data-day="${t.day}" style="left:${pct}%" title="Jump to ${t.label} (Day ${t.day})">${t.label}</button>`;

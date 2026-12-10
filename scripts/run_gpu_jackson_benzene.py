@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
 Model 3 (Neon M3): Downtown Jackson Benzene + Active Construction Dewatering
-3D GPU Finite-Volume Flow + 2M-Particle 25 m Reactive Benzene Transport Model.
+3D GPU Finite-Volume Flow + 1.0M-Particle 10 m Reactive Benzene Transport Model.
 
 1. Exact 3D GPU Pumping Solves (reusing GPUFlowModel3D.solve_newton on the
    inverted Spatial-K kh/kv field from gpu_flow_233sp.npz, preserving Town of
@@ -9,28 +9,31 @@ Model 3 (Neon M3): Downtown Jackson Benzene + Active Construction Dewatering
    wellfield -2,344 gpm):
      - S0 (0 GPM):   Ambient baseline (municipal wells only)
      - S1 (150 GPM): Moderate excavation dewatering (-817.65 m^3/d) in L1 at
-                     Mogul (N. Cache St., rc=(225, 146))
+                     375 N. Cache St. (Teton Texaco / Mogul, rc=(223, 147))
      - S2 (400 GPM): Heavy / uncontained-bathtub excavation dewatering
                      (-2,180.40 m^3/d) split 65% L1 (260 GPM) + 35% L2 (140 GPM)
-                     at Mogul (rc=(225, 146))
+                     at 375 N. Cache St. (rc=(223, 147))
      - Plus sensitivity 3D solves:
        * S1_millward: 150 GPM L1 at 50 S. Millward (rc=(229, 145))
-       * S2_combined: Mogul 400 GPM + 50 S. Millward 150 GPM + 175 N Jackson St 200 GPM
+       * S2_combined: 375 N Cache 400 GPM + 50 S. Millward 150 GPM + 175 N Jackson St 200 GPM
        * S2_q1 / S2_q3: Seasonal winter (Q1) vs summer (Q3) head/drawdown check
-   Every solve enforces dh < 1e-5 m and |mass_balance_pct| < 0.01%.
+   Every solve enforces dh < 1e-5 m and |mass_balance_pct| < 1e-4%.
 
-2. High-Res 25 m x 25 m 3D Reactive Benzene Transport (2.0M particles, dt=1.0 d):
-   - Domain: UTM 12N x=[517000, 521500] (NX=180, 4.5 km), y=[4812000, 4816000] (NY=160, 4.0 km)
+2. High-Res 10 m x 10 m 3D Reactive Benzene Transport (1.0M particles, dt=1.0 d):
+   - Domain: UTM 12N x=[517500, 520500] (NX=300, 3.0 km), y=[4812600, 4815600] (NY=300, 3.0 km)
    - Exact divergence-preserving Pollock face-linear 3D velocity interpolation + RK2
-   - Retardation R=1.6 (Zones 1-3/8), R=2.0 (Zones 4-6/9)
-   - Zero-variance continuous mass decay: t_1/2 = 60 d (lambda = 0.01155 d^-1),
-     attenuated 50% to t_1/2 = 120 d inside O2-depleted smear core (C > 200 ppb)
-   - Primary source: Mogul / Teton Texaco smear zone (417 N Glenwood to 235 N Cache),
-     calibrated to 1,040 ppb (208x EPA 5 ppb MCL) steady-state L1 peak
-   - Timeline: 3-yr (1,095 d) S0 spin-up -> branch into 365 d active dewatering
-     (S0, S1, S2) + 365 d post-dewatering recovery (62 biweekly snapshots each)
+   - Retardation R=1.6 (Zones 1-3/7/8), R=2.0 (Zones 4-6/9)
+   - Smear-zone mixing thickness b_mix = 2.5 m (8.2 ft) for L1 concentration & shallow capture
+   - Zero-variance continuous mass decay: t_1/2_oxic = 12 d (lambda = 0.05776 d^-1),
+     attenuated to t_1/2_core = 40 d (0.30x) inside O2-depleted smear core (C > 250 ppb)
+   - Primary source: 375 N. Cache St. (WDEQ 0-003436 Teton Texaco / Mogul Capital)
+     tank-pit smear footprint (sigma = 7.0 m, clipped <= 15.0 m, ~30 m x 30 m),
+     calibrated to 360 ppb modern 2026 L1 core peak (72x EPA 5 ppb MCL, post-1990 tank
+     removal & 2003-2004 ORC depletion down from 1,040 ppb 1989-1992 historical peak)
+   - Timeline: 500 d S0 spin-up -> branch into 365 d active dewatering
+     (S0, S1, S2) + 180 d post-dewatering recovery
    - Plus secondary 50 S. Millward (~100 ppb) smear source/receptor screening
-     and t_1/2 = 30 d / 90 d sensitivity runs.
+     and t_1/2 = 7 d (core 25 d) / 20 d (core 60 d) sensitivity runs.
 
 Owned outputs:
   - /hd2/cache/powjh-water-map/mf6/gpu/gpu_jackson_dewater_flows.npz
@@ -91,26 +94,31 @@ M3D_TO_CFS = gpu_flow_mod.M3D_TO_CFS
 GPM_TO_M3D = 5.450992969  # exact US gal/min -> m^3/day
 M3D_TO_GPM = 1.0 / GPM_TO_M3D
 
-# 25 m x 25 m High-Resolution Concentration Grid (UTM 12N)
-X_MIN_25 = 517000.0
-X_MAX_25 = 521500.0
-Y_MIN_25 = 4812000.0
-Y_MAX_25 = 4816000.0
-DX_25 = 25.0
-NX_25 = 180  # 4.5 km
-NY_25 = 160  # 4.0 km
+# 10 m x 10 m High-Resolution Concentration Grid (UTM 12N, 3.0 km x 3.0 km, 90,000 cells)
+X_MIN_10 = 517500.0
+X_MAX_10 = 520500.0
+Y_MIN_10 = 4812600.0
+Y_MAX_10 = 4815600.0
+DX_10 = 10.0
+NX_10 = 300  # 3.0 km
+NY_10 = 300  # 3.0 km
+
+# Smear-Zone Mixing & Localized Dewatering Pit Geometry
+B_MIX_M = 2.5                 # 2.5 m (8.2 ft) shallow LNAPL smear mixing thickness
+PIT_CAPTURE_RADIUS_M = 20.0   # localized pit capture zone around active dewatering sump
+PIT_AREA_M2 = 30.0 * 30.0     # 30 m x 30 m localized excavation pit volume
 
 # Transport Parameters
-N_POOL = 2_000_000
-RING_DAYS = 1000            # 2,000 particles/day x 1,000 days = 2,000,000 live pool
+N_POOL = 1_000_000
+RING_DAYS = 500                   # 2,000 particles/day x 500 days = 1,000,000 live pool
 N_EMIT_DAY = N_POOL // RING_DAYS  # 2,000 particles/day
 DT_DAYS = 1.0
-SPINUP_DAYS = 1095          # 3 years ambient equilibrium
-DEWATER_DAYS = 365          # 1 year active excavation dewatering
-RECOVERY_DAYS = 365         # 1 year post-dewatering recovery
+SPINUP_DAYS = 500                 # 500-day ambient equilibrium (>> 40 d core t1/2)
+DEWATER_DAYS = 365                # 1 year active excavation dewatering
+RECOVERY_DAYS = 180               # 6-month post-dewatering recovery
 SEED = 20261103
 
-# Snapshot schedule: day 0 + 31 during dewatering (every 12 d + day 365) + 30 during recovery -> 62 snaps
+# Snapshot schedule: day 0 + 31 during dewatering (every 12 d + day 365 at idx 31) + 15 during recovery -> 47 snaps
 SNAP_DAYS_LIST = sorted(
     set(
         [0]
@@ -120,7 +128,8 @@ SNAP_DAYS_LIST = sorted(
         + [DEWATER_DAYS + RECOVERY_DAYS]
     )
 )
-assert len(SNAP_DAYS_LIST) >= 60
+assert len(SNAP_DAYS_LIST) >= 40
+assert SNAP_DAYS_LIST[31] == DEWATER_DAYS
 
 # Hydrogeologic transport tables by zone (index 0..9)
 # Porosity matches build_mf6_gwf / run_gpu_pfas_3d
@@ -128,25 +137,28 @@ ZONE_NE = [0.24, 0.24, 0.24, 0.24, 0.15, 0.10, 0.05, 0.30, 0.24, 0.05]
 # Benzene retardation R: 1.6 in Zones 1-3/7/8, 2.0 in Zones 4-6/9
 ZONE_R_BENZENE = [1.6, 1.6, 1.6, 1.6, 2.0, 2.0, 2.0, 1.6, 1.6, 2.0]
 
-HALF_LIFE_NOMINAL_D = 60.0
-CORE_CONC_THRESH_PPB = 200.0  # O2-depleted smear core threshold (>200 ppb -> 50% attenuation -> t1/2=120 d)
-TARGET_CORE_PEAK_PPB = 1040.0  # 1.04 mg/L = 208x EPA 5 ppb MCL
+HALF_LIFE_NOMINAL_D = 12.0            # oxygenated Snake River gravel fringe t_1/2 = 12 d
+CORE_HALF_LIFE_NOMINAL_D = 40.0       # O2-depleted smear core t_1/2 = 40 d (0.30x lambda)
+CORE_CONC_THRESH_PPB = 250.0          # O2-depleted smear core threshold (>250 ppb)
+HISTORICAL_CORE_PEAK_PPB = 1040.0     # 1989-1992 Teton Texaco historical peak (208x MCL)
+TARGET_CORE_PEAK_2026_PPB = 360.0     # modern 2026 post-remediation smear peak (72x MCL)
 EPA_MCL_PPB = 5.0
 D_MOL_M2D = 8.0e-5  # benzene aqueous molecular diffusion
+
+# Primary 375 N. Cache (0-003436 Teton Texaco / Mogul Capital) tank-pit smear footprint
+CACHE_375_LON = -110.762408
+CACHE_375_LAT = 43.484706
+SMEAR_SIGMA_M = 7.0
+SMEAR_CLIP_R_M = 15.0  # ~30 m x 30 m historical tank-pit footprint
 
 # Key Downtown Jackson Landmarks & Monitoring/Receptor Coordinates (WGS84)
 LANDMARKS = {
     "mogul_sump": {
-        "label": "Mogul Site (N. Cache St.)",
-        "lon": -110.76298,
-        "lat": 43.48271,
-        "rc": (225, 146),
-    },
-    "glenwood_417": {
-        "label": "417 N. Glenwood (Teton Texaco)",
-        "lon": -110.76490,
-        "lat": 43.48520,
-        "rc": (222, 145),
+        "label": "375 N. Cache St. (Teton Texaco / Mogul)",
+        "wdeq_id": "0-003436",
+        "lon": CACHE_375_LON,
+        "lat": CACHE_375_LAT,
+        "rc": (223, 147),
     },
     "cache_235": {
         "label": "235 N. Cache St.",
@@ -164,7 +176,7 @@ LANDMARKS = {
         "label": "175 N. Jackson St.",
         "lon": -110.76810,
         "lat": 43.48180,
-        "rc": (226, 142),
+        "rc": (226, 143),
     },
     "hidden_hollow": {
         "label": "Hidden Hollow",
@@ -191,12 +203,6 @@ LANDMARKS = {
         "rc": (224, 159),
     },
 }
-
-# Primary smear zone bounding box (417 N Glenwood to 235 N Cache)
-SMEAR_LON_MIN = -110.7649
-SMEAR_LON_MAX = -110.7628
-SMEAR_LAT_MIN = 43.4825
-SMEAR_LAT_MAX = 43.4852
 
 # Peaceman sub-cell excavation radius
 R_PIT_M = 18.0
@@ -361,7 +367,7 @@ def solve_scenario_flow(
     )
     assert info["converged"], f"{name} did not converge!"
     assert max_dh < 1e-5, f"{name} max|dh|={max_dh:.2e} m >= 1e-5 m!"
-    assert abs(mb_pct) < 0.01, f"{name} |MB|={abs(mb_pct):.5f}% >= 0.01%!"
+    assert abs(mb_pct) < 1e-4, f"{name} |MB|={abs(mb_pct):.6f}% >= 1e-4%!"
 
     qx, qy, qz = model.compute_spdis(h_t, info["aux"])
     qxf, qyf, qzf = compute_face_darcy(model, h_t, info["aux"])
@@ -545,12 +551,12 @@ def compute_hydraulic_diagnostics(
 
 
 # =============================================================================
-# 2. High-Res 25 m 3D Reactive Benzene Transport Engine (PyTorch GPU)
+# 2. High-Res 10 m 3D Reactive Benzene Transport Engine (PyTorch GPU)
 # =============================================================================
 
 class FlowFieldGPU:
     """Packs a solved 3D FV flow field onto GPU for exact Pollock face-linear velocity
-    interpolation and continuous sink extraction (sump, municipal wells, gaining rivers)."""
+    interpolation and continuous sink extraction (localized sump pit, municipal wells, gaining rivers)."""
 
     def __init__(
         self,
@@ -562,6 +568,7 @@ class FlowFieldGPU:
         wsk_cells: set[tuple[int, int, int]],
         elk_cells: set[tuple[int, int, int]],
         device: torch.device,
+        sump_l1_sites: list[tuple[float, float, float]] | None = None,
     ) -> None:
         nlay, nrow, ncol = sol["h_m"].shape
         act = (ctx["idomain"] == 1)
@@ -605,7 +612,14 @@ class FlowFieldGPU:
             dz_sat[k] = np.maximum(botm_m[k - 1] - botm_m[k], 1.0)
         vpore_3d = CELL_AREA * dz_sat * ne_safe
         self.vpore_flat = torch.from_numpy(vpore_3d.astype(np.float32)).to(device).reshape(-1)
+        # Shallow smear-zone capture pore volume (b_mix = 2.5 m) for L1 gaining Flat Creek
+        dz_mix_l1 = np.clip(dz_sat[0], 0.5, B_MIX_M).astype(np.float32)
+        vpore_mix_l1 = CELL_AREA * dz_mix_l1 * ne_safe[0]
+        self.vpore_mix_l1 = torch.from_numpy(vpore_mix_l1.astype(np.float32)).to(device).reshape(-1)
         self.z_wt_clamped = torch.from_numpy(h_wt).to(device).reshape(-1)
+
+        # Localized L1 excavation pit capture zones: list of (sx_utm, sy_utm, q_l1_m3d)
+        self.sump_l1_sites = list(sump_l1_sites) if sump_l1_sites else []
 
         # Build 3D pumping rate maps (m^3/d, positive = extraction out of aquifer)
         q_sump = np.zeros((nlay, nrow, ncol), dtype=np.float32)
@@ -653,14 +667,10 @@ def sample_primary_smear_births(
     tr_wgs_utm: Transformer,
     rng: np.random.Generator,
 ) -> tuple[np.ndarray, np.ndarray]:
-    """Sample residual LNAPL/smear birth coordinates along the Mogul (235 N Cache) <->
-    Teton Texaco (417 N Glenwood) corridor clipped to [-110.7649..-110.7628, 43.4825..43.4852]."""
-    x_min, y_min = tr_wgs_utm.transform(SMEAR_LON_MIN, SMEAR_LAT_MIN)
-    x_max, y_max = tr_wgs_utm.transform(SMEAR_LON_MAX, SMEAR_LAT_MAX)
-    # Endpoints of the historical petroleum smear corridor
-    xm, ym = tr_wgs_utm.transform(-110.76298, 43.48271)   # Mogul / 235 N Cache
-    xg, yg = tr_wgs_utm.transform(-110.76490, 43.48520)   # 417 N Glenwood (Teton Texaco)
-
+    """Sample residual LNAPL/smear birth coordinates in the tight 375 N. Cache St.
+    (0-003436 Teton Texaco / Mogul Capital) historical tank-pit footprint:
+    Gaussian sigma = 7.0 m, radially clipped <= 15.0 m (~30 m x 30 m)."""
+    x0, y0 = tr_wgs_utm.transform(CACHE_375_LON, CACHE_375_LAT)
     x0_g, y0_g = float(xc[0]), float(yc[0])
     nrow, ncol = ctx["top"].shape
     idom0 = ctx["idomain"][0]
@@ -671,26 +681,14 @@ def sample_primary_smear_births(
     filled = 0
     while filled < n_samples:
         need = int((n_samples - filled) * 1.25) + 2048
-        # 65% concentrated in Mogul / N Cache smear core (sigma=45 m) +
-        # 35% distributed along the 417 N Glenwood <-> 235 N Cache historical smear corridor
-        u_mix = rng.random(need)
-        is_mogul = u_mix < 0.65
-        cx = np.empty(need, dtype=np.float64)
-        cy = np.empty(need, dtype=np.float64)
-
-        n_m = int(is_mogul.sum())
-        cx[is_mogul] = xm + rng.normal(0.0, 42.0, size=n_m)
-        cy[is_mogul] = ym + rng.normal(0.0, 42.0, size=n_m)
-
-        n_g = need - n_m
-        t_line = rng.uniform(0.0, 1.0, size=n_g)
-        cx[~is_mogul] = xm + t_line * (xg - xm) + rng.normal(0.0, 35.0, size=n_g)
-        cy[~is_mogul] = ym + t_line * (yg - ym) + rng.normal(0.0, 35.0, size=n_g)
-
-        in_box = (cx >= x_min) & (cx <= x_max) & (cy >= y_min) & (cy <= y_max)
+        dx = rng.normal(0.0, SMEAR_SIGMA_M, size=need)
+        dy = rng.normal(0.0, SMEAR_SIGMA_M, size=need)
+        in_pit = (dx * dx + dy * dy) <= (SMEAR_CLIP_R_M * SMEAR_CLIP_R_M)
+        cx = x0 + dx
+        cy = y0 + dy
         cc = np.clip(np.floor((cx - (x0_g - 50.0)) / 100.0).astype(np.int64), 0, ncol - 1)
         rr = np.clip(np.floor(((y0_g + 50.0) - cy) / 100.0).astype(np.int64), 0, nrow - 1)
-        ok = in_box & (idom0[rr, cc] == 1) & (zone0[rr, cc] != 9)
+        ok = in_pit & (idom0[rr, cc] == 1) & (zone0[rr, cc] != 9)
         cx, cy = cx[ok], cy[ok]
         take = min(len(cx), n_samples - filled)
         bx[filled : filled + take] = cx[:take].astype(np.float32)
@@ -706,16 +704,33 @@ def sample_point_smear_births(
     sigma_m: float,
     tr_wgs_utm: Transformer,
     rng: np.random.Generator,
+    clip_r_m: float | None = None,
 ) -> tuple[np.ndarray, np.ndarray]:
     """Sample residual smear births around a localized petroleum site (e.g. 50 S. Millward)."""
     x0, y0 = tr_wgs_utm.transform(lon, lat)
-    bx = (x0 + rng.normal(0.0, sigma_m, size=n_samples)).astype(np.float32)
-    by = (y0 + rng.normal(0.0, sigma_m, size=n_samples)).astype(np.float32)
+    if clip_r_m is None:
+        bx = (x0 + rng.normal(0.0, sigma_m, size=n_samples)).astype(np.float32)
+        by = (y0 + rng.normal(0.0, sigma_m, size=n_samples)).astype(np.float32)
+        return bx, by
+    bx = np.empty(n_samples, dtype=np.float32)
+    by = np.empty(n_samples, dtype=np.float32)
+    filled = 0
+    while filled < n_samples:
+        need = int((n_samples - filled) * 1.25) + 1024
+        dx = rng.normal(0.0, sigma_m, size=need)
+        dy = rng.normal(0.0, sigma_m, size=need)
+        ok = (dx * dx + dy * dy) <= (clip_r_m * clip_r_m)
+        cx = x0 + dx[ok]
+        cy = y0 + dy[ok]
+        take = min(len(cx), n_samples - filled)
+        bx[filled : filled + take] = cx[:take].astype(np.float32)
+        by[filled : filled + take] = cy[:take].astype(np.float32)
+        filled += take
     return bx, by
 
 
 class BenzeneTransportEngine:
-    """Zero-variance continuous-mass-decay 3D GPU RWPT engine on 25 m grid."""
+    """Zero-variance continuous-mass-decay 3D GPU RWPT engine on 10 m grid (b_mix = 2.5 m)."""
 
     def __init__(
         self,
@@ -757,28 +772,27 @@ class BenzeneTransportEngine:
         upper_m[1:] = botm_m[:-1]
         self.upper_t = torch.from_numpy(upper_m).to(device).reshape(self.nlay, -1)
 
-        # 25 m concentration grid geometry (NY_25=160 x NX_25=180)
-        self.xc_25 = X_MIN_25 + (np.arange(NX_25, dtype=np.float64) + 0.5) * DX_25
-        self.yc_25 = Y_MAX_25 - (np.arange(NY_25, dtype=np.float64) + 0.5) * DX_25
-        cc_25_to_100 = np.clip(np.floor((self.xc_25 - self.x_west_edge) / 100.0).astype(np.int64), 0, self.ncol - 1)
-        rr_25_to_100 = np.clip(np.floor((self.y_north_edge - self.yc_25) / 100.0).astype(np.int64), 0, self.nrow - 1)
-        RR100, CC100 = np.meshgrid(rr_25_to_100, cc_25_to_100, indexing="ij")
+        # 10 m concentration grid geometry (NY_10=300 x NX_10=300 = 90,000 cells)
+        self.xc_10 = X_MIN_10 + (np.arange(NX_10, dtype=np.float64) + 0.5) * DX_10
+        self.yc_10 = Y_MAX_10 - (np.arange(NY_10, dtype=np.float64) + 0.5) * DX_10
+        cc_10_to_100 = np.clip(np.floor((self.xc_10 - self.x_west_edge) / 100.0).astype(np.int64), 0, self.ncol - 1)
+        rr_10_to_100 = np.clip(np.floor((self.y_north_edge - self.yc_10) / 100.0).astype(np.int64), 0, self.nrow - 1)
+        RR100, CC100 = np.meshgrid(rr_10_to_100, cc_10_to_100, indexing="ij")
         self.RR100 = RR100
         self.CC100 = CC100
 
         # Floor reporting porosity at 0.15 so bedrock edge doesn't spike ppb artificially
-        self.ne_l1_25 = np.maximum(ne_3d[0, RR100, CC100], 0.15).astype(np.float32)
-        self.ne_l2_25 = np.maximum(ne_3d[1, RR100, CC100], 0.15).astype(np.float32)
-        self.r_l1_25 = r_3d[0, RR100, CC100].astype(np.float32)
-        self.r_l2_25 = r_3d[1, RR100, CC100].astype(np.float32)
-        self.dz_l2_25 = np.maximum(botm_m[0, RR100, CC100] - botm_m[1, RR100, CC100], 1.0).astype(np.float32)
-        self.top_25 = top_m[RR100, CC100].astype(np.float32)
-        self.botm0_25 = botm_m[0, RR100, CC100].astype(np.float32)
-        self.aq_ok_l1_25 = (idom[0, RR100, CC100] == 1) & (zone[0, RR100, CC100] != 9)
-        self.aq_ok_l2_25 = (idom[1, RR100, CC100] == 1) & (zone[1, RR100, CC100] != 9)
+        self.ne_l1_10 = np.maximum(ne_3d[0, RR100, CC100], 0.15).astype(np.float32)
+        self.ne_l2_10 = np.maximum(ne_3d[1, RR100, CC100], 0.15).astype(np.float32)
+        self.r_l1_10 = r_3d[0, RR100, CC100].astype(np.float32)
+        self.r_l2_10 = r_3d[1, RR100, CC100].astype(np.float32)
+        self.dz_l2_10 = np.maximum(botm_m[0, RR100, CC100] - botm_m[1, RR100, CC100], 1.0).astype(np.float32)
+        self.top_10 = top_m[RR100, CC100].astype(np.float32)
+        self.botm0_10 = botm_m[0, RR100, CC100].astype(np.float32)
+        self.aq_ok_l1_10 = (idom[0, RR100, CC100] == 1) & (zone[0, RR100, CC100] != 9)
+        self.aq_ok_l2_10 = (idom[1, RR100, CC100] == 1) & (zone[1, RR100, CC100] != 9)
 
         # Losing Flat Creek crossing transect (y-line/cells SW of r=224..242)
-        # Identify 100m cells west/south of the losing Flat Creek line for migration tracking
         self.fc_losing_line_x = np.full(self.nrow, -1e9, dtype=np.float32)
         riv = ctx["riv_valid"]
         for i in range(len(riv)):
@@ -787,21 +801,25 @@ class BenzeneTransportEngine:
                 self.fc_losing_line_x[rr] = max(self.fc_losing_line_x[rr], float(xc[cc]))
         self.fc_losing_x_t = torch.from_numpy(self.fc_losing_line_x).to(device)
 
-        # GPU 25 m denominator buffers (computed per FlowFieldGPU)
-        self.ncell_25 = NY_25 * NX_25
+        # GPU 10 m denominator buffers (computed per FlowFieldGPU)
+        self.ncell_10 = NY_10 * NX_10
 
-    def make_25m_denoms(self, ff: FlowFieldGPU, h_l1_np: np.ndarray) -> tuple[torch.Tensor, torch.Tensor, np.ndarray, np.ndarray]:
-        """Compute R * V_pore (m^3) per 25 m cell in L1 and L2 so C_aq (g/m^3) = M_total / denom."""
-        h_25 = np.nan_to_num(h_l1_np[self.RR100, self.CC100], nan=0.0)
-        dz1_25 = np.clip(np.minimum(self.top_25, h_25) - self.botm0_25, 2.0, 30.0).astype(np.float32)
-        wet1 = (np.minimum(self.top_25, h_25) - self.botm0_25 >= 1.5) & self.aq_ok_l1_25
-        denom1 = (DX_25 * DX_25 * dz1_25 * self.ne_l1_25 * self.r_l1_25).astype(np.float32)
-        denom2 = (DX_25 * DX_25 * self.dz_l2_25 * self.ne_l2_25 * self.r_l2_25).astype(np.float32)
+    def make_10m_smear_denoms(
+        self, ff: FlowFieldGPU, h_l1_np: np.ndarray
+    ) -> tuple[torch.Tensor, torch.Tensor, np.ndarray, np.ndarray]:
+        """Compute R * V_pore (m^3) per 10 m cell using shallow smear mixing thickness
+        dz_smear = clamp(min(top, h_l1) - botm0, 1.0, 2.5) for L1 and full L2 thickness for L2."""
+        h_10 = np.nan_to_num(h_l1_np[self.RR100, self.CC100], nan=0.0)
+        sat_10 = np.minimum(self.top_10, h_10) - self.botm0_10
+        dz_smear = np.clip(sat_10, 1.0, B_MIX_M).astype(np.float32)
+        wet1 = (sat_10 >= 1.0) & self.aq_ok_l1_10
+        denom1 = (DX_10 * DX_10 * dz_smear * self.ne_l1_10 * self.r_l1_10).astype(np.float32)
+        denom2 = (DX_10 * DX_10 * self.dz_l2_10 * self.ne_l2_10 * self.r_l2_10).astype(np.float32)
         return (
             torch.from_numpy(denom1).to(self.device).reshape(-1),
             torch.from_numpy(denom2).to(self.device).reshape(-1),
             wet1,
-            self.aq_ok_l2_25,
+            self.aq_ok_l2_10,
         )
 
     def _pollock_vel(
@@ -845,8 +863,9 @@ class BenzeneTransportEngine:
         vz = (1.0 - fz_top) * vz_b + fz_top * vz_t
         return vx, vy, vz, ki, ri, ci, rc
 
-    def bin_conc_25m(
+    def bin_conc_10m(
         self,
+        ff: FlowFieldGPU,
         px: torch.Tensor,
         py: torch.Tensor,
         pz: torch.Tensor,
@@ -856,24 +875,25 @@ class BenzeneTransportEngine:
         denom2: torch.Tensor,
         scale_g_per_unit: float,
     ) -> tuple[torch.Tensor, torch.Tensor]:
-        """Bin active mobile particle mass onto 25 m L1 and L2 grids (ppb = ug/L = 1000 * g/m^3)."""
+        """Bin active mobile particle mass onto 10 m L1 shallow monitoring horizon (top b_mix=2.5 m
+        below water table, matching dz_smear) and L2 grids (ppb = ug/L = 1000 * g/m^3)."""
         in_box = (
             pactive
             & (pmass > 1e-6)
-            & (px >= X_MIN_25) & (px < X_MAX_25)
-            & (py > Y_MIN_25) & (py <= Y_MAX_25)
+            & (px >= X_MIN_10) & (px < X_MAX_10)
+            & (py > Y_MIN_10) & (py <= Y_MAX_10)
         )
-        m1 = torch.zeros(self.ncell_25, dtype=torch.float32, device=self.device)
-        m2 = torch.zeros(self.ncell_25, dtype=torch.float32, device=self.device)
+        m1 = torch.zeros(self.ncell_10, dtype=torch.float32, device=self.device)
+        m2 = torch.zeros(self.ncell_10, dtype=torch.float32, device=self.device)
         if in_box.any():
             xb = px[in_box]
             yb = py[in_box]
             zb = pz[in_box]
             mb = pmass[in_box]
 
-            c25 = torch.floor((xb - X_MIN_25) / DX_25).clamp(0, NX_25 - 1).to(torch.int64)
-            r25 = torch.floor((Y_MAX_25 - yb) / DX_25).clamp(0, NY_25 - 1).to(torch.int64)
-            idx25 = r25 * NX_25 + c25
+            c10 = torch.floor((xb - X_MIN_10) / DX_10).clamp(0, NX_10 - 1).to(torch.int64)
+            r10 = torch.floor((Y_MAX_10 - yb) / DX_10).clamp(0, NY_10 - 1).to(torch.int64)
+            idx10 = r10 * NX_10 + c10
 
             c100 = torch.floor((xb - self.x_west_edge) * 0.01).clamp(0, self.ncol - 1).to(torch.int64)
             r100 = torch.floor((self.y_north_edge - yb) * 0.01).clamp(0, self.nrow - 1).to(torch.int64)
@@ -881,13 +901,15 @@ class BenzeneTransportEngine:
 
             b0 = self.botm_t[0, rc100]
             b1 = self.botm_t[1, rc100]
-            is_l1 = zb >= b0
+            z_wt = ff.z_wt_clamped[rc100]
+            # Physically exact shallow smear horizon (within b_mix = 2.5 m of water table, in L1)
+            is_l1_smear = (zb >= b0) & ((z_wt - zb) <= B_MIX_M)
             is_l2 = (zb < b0) & (zb >= b1)
 
-            if is_l1.any():
-                m1.scatter_add_(0, idx25[is_l1], mb[is_l1])
+            if is_l1_smear.any():
+                m1.scatter_add_(0, idx10[is_l1_smear], mb[is_l1_smear])
             if is_l2.any():
-                m2.scatter_add_(0, idx25[is_l2], mb[is_l2])
+                m2.scatter_add_(0, idx10[is_l2], mb[is_l2])
 
         fac = float(scale_g_per_unit) * 1000.0  # g/m^3 -> ppb (ug/L)
         c1 = (m1 / denom1) * fac
@@ -904,13 +926,15 @@ class BenzeneTransportEngine:
         pmass: torch.Tensor,
         pactive: torch.Tensor,
         dist_m: torch.Tensor,
-        c_l1_25_flat: torch.Tensor,
+        c_l1_10_flat: torch.Tensor,
         lam_nom: float,
+        lam_core: float,
         dt_days: float,
     ) -> dict[str, float]:
         """Advance all active particles by dt_days with RK2 Pollock advection, Xu & Eckstein
-        dispersion, sharp-K reflection, continuous O2-aware biodegradation, and continuous
-        flux-proportional sink extraction (dewatering sump, Flat Creek, WSK, Elk Refuge)."""
+        dispersion, sharp-K reflection, continuous O2-aware biodegradation (t1/2_oxic vs t1/2_core),
+        and continuous flux-proportional sink extraction (localized 30x30x2.5 m sump pit, shallow
+        2.5 m Flat Creek capture, WSK, Elk Refuge)."""
         idx = torch.nonzero(pactive, as_tuple=False).squeeze(1)
         n = int(idx.numel())
         if n == 0:
@@ -922,7 +946,7 @@ class BenzeneTransportEngine:
                 "wsk_u": 0.0,
                 "elk_u": 0.0,
                 "exit_u": 0.0,
-                "past_losing_fc_u": 0.0,
+                "cutoff_u": 0.0,
             }
 
         x = px[idx]
@@ -960,9 +984,8 @@ class BenzeneTransportEngine:
         L_new = L + step_d
 
         # 2. Xu & Eckstein (1995) scale-dependent 3D velocity-aligned dispersion
-        # Slightly bounded for downtown urban plume scale (1.5..12 m)
         logL = torch.log10(L_new.clamp(min=10.0))
-        alpha_L = (0.83 * torch.pow(logL, 2.414)).clamp(1.5, 14.0)
+        alpha_L = (0.83 * torch.pow(logL, 2.414)).clamp(1.2, 12.0)
         alpha_TH = 0.12 * alpha_L
         alpha_TV = 0.015 * alpha_L
 
@@ -1008,7 +1031,6 @@ class BenzeneTransportEngine:
             p_acc = torch.sqrt(flux_ratio.clamp(0.0, 1.0)).clamp(max=1.0)
             reject = sharp_drop & (torch.rand(n, device=self.device) > p_acc)
             if reject.any():
-                # Tangential slide along alluvial wall
                 flat_xk = k1 * self.stride_k + r1 * self.ncol + cn
                 flat_yk = k1 * self.stride_k + rn * self.ncol + c1
                 fx_ok = (~self.is_bedrock_flat[flat_xk]) & ((ff.vmag_flat[flat_xk] * self.ne_flat[flat_xk]) >= 0.20 * flux_old)
@@ -1051,30 +1073,44 @@ class BenzeneTransportEngine:
         kn2 = (zn.unsqueeze(0) < self.botm_t[:5, rcn2]).sum(dim=0).clamp(0, 5).to(torch.int64)
         flat2 = kn2 * self.stride_k + rcn2
         R2 = self.r_flat[flat2]
+        ne2 = self.ne_flat[flat2]
         vp2 = ff.vpore_flat[flat2]
 
-        # 4. Zero-Variance Continuous Mass Decay (O2-depleted core C > 200 ppb -> 50% lambda)
-        in_25 = (xn >= X_MIN_25) & (xn < X_MAX_25) & (yn > Y_MIN_25) & (yn <= Y_MAX_25)
-        c25_idx = (
-            torch.floor((Y_MAX_25 - yn) / DX_25).clamp(0, NY_25 - 1).to(torch.int64) * NX_25
-            + torch.floor((xn - X_MIN_25) / DX_25).clamp(0, NX_25 - 1).to(torch.int64)
+        # 4. Zero-Variance Continuous Mass Decay (O2-depleted core C > 250 ppb -> lam_core)
+        in_10 = (xn >= X_MIN_10) & (xn < X_MAX_10) & (yn > Y_MIN_10) & (yn <= Y_MAX_10)
+        c10_idx = (
+            torch.floor((Y_MAX_10 - yn) / DX_10).clamp(0, NY_10 - 1).to(torch.int64) * NX_10
+            + torch.floor((xn - X_MIN_10) / DX_10).clamp(0, NX_10 - 1).to(torch.int64)
         )
-        c_local = torch.where(in_25 & (kn2 == 0), c_l1_25_flat[c25_idx], torch.zeros_like(m))
-        lam_eff = torch.where(c_local > CORE_CONC_THRESH_PPB, 0.5 * lam_nom, lam_nom)
+        c_local = torch.where(in_10 & (kn2 == 0), c_l1_10_flat[c10_idx], torch.zeros_like(m))
+        lam_eff = torch.where(c_local > CORE_CONC_THRESH_PPB, lam_core, lam_nom)
         f_decay = 1.0 - torch.exp(-lam_eff * dt_days)
         dm_bio = m * f_decay
         m = m - dm_bio
         biodeg_u = float(dm_bio.sum(dtype=torch.float64).item())
 
-        # 5. Zero-Variance Continuous Sink Extraction (Dewatering Sump, WSK, Elk Refuge, Gaining Flat Creek)
-        # Rate = Q_ext / (R * V_pore) -> exact match to Q_ext * C_aq!
+        # 5. Zero-Variance Continuous Sink Extraction
+        # Full 100 m cell pore volume for deep wells & L2 pumping:
         denom_rv = (R2 * vp2).clamp(min=10.0)
+        # Shallow b_mix = 2.5 m capture thickness for L1 gaining Flat Creek:
+        denom_rv_fc = (R2 * ff.vpore_mix_l1[rcn2]).clamp(min=10.0)
 
-        # (a) Excavation Dewatering Sump
-        qs = ff.q_sump_flat[flat2]
+        # (a) Excavation Dewatering Sump:
+        # Localized 30 m x 30 m x b_mix pit volume when in L1 within 20 m of an active sump;
+        # full 100 m cell volume otherwise (e.g. L2 deep breach capture).
+        rate_s = ff.q_sump_flat[flat2] / denom_rv
+        if ff.sump_l1_sites:
+            denom_rv_pit = (R2 * (PIT_AREA_M2 * B_MIX_M * ne2)).clamp(min=10.0)
+            pit_r2 = PIT_CAPTURE_RADIUS_M * PIT_CAPTURE_RADIUS_M
+            for sx_u, sy_u, q_pit_l1 in ff.sump_l1_sites:
+                if q_pit_l1 <= 0.0:
+                    continue
+                in_pit = (kn2 == 0) & (((xn - sx_u) ** 2 + (yn - sy_u) ** 2) <= pit_r2)
+                if in_pit.any():
+                    rate_s = torch.where(in_pit, q_pit_l1 / denom_rv_pit, rate_s)
         sump_u = 0.0
-        if (qs > 0.0).any():
-            f_s = 1.0 - torch.exp(-qs * dt_days / denom_rv)
+        if (rate_s > 0.0).any():
+            f_s = 1.0 - torch.exp(-rate_s * dt_days)
             dm_s = m * f_s
             m = m - dm_s
             sump_u = float(dm_s.sum(dtype=torch.float64).item())
@@ -1097,11 +1133,11 @@ class BenzeneTransportEngine:
             m = m - dm_e
             elk_u = float(dm_e.sum(dtype=torch.float64).item())
 
-        # (d) Gaining Flat Creek (L1, Q_riv < 0 -> r=215..223) + any other gaining river
+        # (d) Gaining Flat Creek (L1, shallow b_mix = 2.5 m capture) + any other gaining river
         qfc = torch.where(kn2 == 0, ff.q_riv_gain_fc_l1[rcn2], torch.zeros_like(m))
         fc_u = 0.0
         if (qfc > 0.0).any():
-            f_fc = 1.0 - torch.exp(-qfc * dt_days / denom_rv)
+            f_fc = 1.0 - torch.exp(-qfc * dt_days / denom_rv_fc)
             dm_fc = m * f_fc
             m = m - dm_fc
             fc_u = float(dm_fc.sum(dtype=torch.float64).item())
@@ -1109,17 +1145,17 @@ class BenzeneTransportEngine:
         qro = torch.where(kn2 == 0, (ff.q_riv_gain_l1[rcn2] - ff.q_riv_gain_fc_l1[rcn2]).clamp(min=0.0), torch.zeros_like(m))
         riv_other_u = 0.0
         if (qro > 0.0).any():
-            f_ro = 1.0 - torch.exp(-qro * dt_days / denom_rv)
+            f_ro = 1.0 - torch.exp(-qro * dt_days / denom_rv_fc)
             dm_ro = m * f_ro
             m = m - dm_ro
             riv_other_u = float(dm_ro.sum(dtype=torch.float64).item())
 
-        # Track mass exiting the 25 m local domain or dropping below mass cutoff
-        out_25 = ~in_25
-        exit_u = float(m[out_25].sum(dtype=torch.float64).item()) if out_25.any() else 0.0
-        below_cut = (~out_25) & (m <= 1e-6)
+        # Track mass exiting the 10 m local domain or dropping below mass cutoff
+        out_10 = ~in_10
+        exit_u = float(m[out_10].sum(dtype=torch.float64).item()) if out_10.any() else 0.0
+        below_cut = (~out_10) & (m <= 1e-6)
         cutoff_u = float(m[below_cut].sum(dtype=torch.float64).item()) if below_cut.any() else 0.0
-        still_alive = (~out_25) & (m > 1e-6)
+        still_alive = (~out_10) & (m > 1e-6)
 
         # Write back updated particle tensors
         px[idx] = xn
@@ -1147,36 +1183,36 @@ def sample_receptor_ppb(
     tr_wgs_utm: Transformer,
     lon: float,
     lat: float,
-    radius_cells: int = 1,
+    radius_cells: int = 2,
 ) -> tuple[float, float]:
-    """Sample receptor concentration (ppb) in L1 and L2 (max in small neighborhood)."""
+    """Sample receptor concentration (ppb) in L1 and L2 (max in small neighborhood on 10 m grid)."""
     x, y = tr_wgs_utm.transform(lon, lat)
-    c = int(np.clip(math.floor((x - X_MIN_25) / DX_25), 0, NX_25 - 1))
-    r = int(np.clip(math.floor((Y_MAX_25 - y) / DX_25), 0, NY_25 - 1))
-    r0, r1 = max(0, r - radius_cells), min(NY_25, r + radius_cells + 1)
-    c0, c1 = max(0, c - radius_cells), min(NX_25, c + radius_cells + 1)
+    c = int(np.clip(math.floor((x - X_MIN_10) / DX_10), 0, NX_10 - 1))
+    r = int(np.clip(math.floor((Y_MAX_10 - y) / DX_10), 0, NY_10 - 1))
+    r0, r1 = max(0, r - radius_cells), min(NY_10, r + radius_cells + 1)
+    c0, c1 = max(0, c - radius_cells), min(NX_10, c + radius_cells + 1)
     return float(c_l1_2d[r0:r1, c0:c1].max()), float(c_l2_2d[r0:r1, c0:c1].max())
 
 
 def compute_plume_metrics_2d(
     c_l1_2d: np.ndarray,
     c_l2_2d: np.ndarray,
-    xc_25: np.ndarray,
-    yc_25: np.ndarray,
+    xc_10: np.ndarray,
+    yc_10: np.ndarray,
     mogul_xy: tuple[float, float],
 ) -> dict[str, float]:
-    """Compute plume area (ha) and max SW reach (m) from Mogul."""
-    cell_ha = (DX_25 * DX_25) / 10000.0  # 0.0625 ha
+    """Compute plume area (ha) and max SW reach (m & ft) from 375 N. Cache."""
+    cell_ha = (DX_10 * DX_10) / 10000.0  # 0.01 ha per 10 m cell
     c_max = np.maximum(c_l1_2d, c_l2_2d)
     a1 = float((c_max >= 1.0).sum()) * cell_ha
     a5 = float((c_max >= 5.0).sum()) * cell_ha
     a50 = float((c_max >= 50.0).sum()) * cell_ha
 
     mx, my = mogul_xy
-    YY, XX = np.meshgrid(yc_25, xc_25, indexing="ij")
+    YY, XX = np.meshgrid(yc_10, xc_10, indexing="ij")
     dist_sw = np.hypot(XX - mx, YY - my)
-    # Only measure downgradient (west or south of Mogul)
-    is_dg = (XX <= mx + 100.0) & (YY <= my + 100.0)
+    # Only measure downgradient (west or south of 375 N. Cache)
+    is_dg = (XX <= mx + 60.0) & (YY <= my + 60.0)
     m5 = (c_max >= 5.0) & is_dg
     m1 = (c_max >= 1.0) & is_dg
     reach_5_m = float(dist_sw[m5].max()) if np.any(m5) else 0.0
@@ -1184,12 +1220,14 @@ def compute_plume_metrics_2d(
 
     return {
         "max_l1_ppb": round(float(c_l1_2d.max()), 1),
-        "max_l2_ppb": round(float(c_l2_2d.max()), 1),
-        "area_gt1_ha": round(a1, 2),
-        "area_gt5_ha": round(a5, 2),
-        "area_gt50_ha": round(a50, 2),
-        "reach_5ppb_m": round(reach_5_m, 0),
-        "reach_1ppb_m": round(reach_1_m, 0),
+        "max_l2_ppb": round(float(c_l2_2d.max()), 2),
+        "area_gt1_ha": round(a1, 3),
+        "area_gt5_ha": round(a5, 3),
+        "area_gt50_ha": round(a50, 3),
+        "reach_5ppb_m": round(reach_5_m, 1),
+        "reach_5ppb_ft": round(reach_5_m * M_TO_FT, 0),
+        "reach_1ppb_m": round(reach_1_m, 1),
+        "reach_1ppb_ft": round(reach_1_m * M_TO_FT, 0),
     }
 
 
@@ -1212,6 +1250,7 @@ def run_transport_branch(
     birth_z_off_t: torch.Tensor,
     scale_g_per_unit: float,
     lam_nom: float,
+    lam_core: float,
     snap_days: list[int],
     tr_wgs_utm: Transformer,
     mogul_xy: tuple[float, float],
@@ -1221,7 +1260,7 @@ def run_transport_branch(
     start_ring_step: int = SPINUP_DAYS,
     record_grids: bool = True,
 ) -> dict[str, Any]:
-    """Run 365 d active dewatering + 365 d recovery from cloned spin-up equilibrium."""
+    """Run 365 d active dewatering + 180 d recovery from cloned spin-up equilibrium."""
     t0 = time.perf_counter()
     px = init_state["px"].clone()
     py = init_state["py"].clone()
@@ -1235,11 +1274,10 @@ def run_transport_branch(
     snap_set = {d: i for i, d in enumerate(snap_days)}
     n_snaps = len(snap_days)
 
-    conc_l1_snaps = np.zeros((n_snaps, NY_25, NX_25), dtype=np.float32) if record_grids else None
-    conc_l2_snaps = np.zeros((n_snaps, NY_25, NX_25), dtype=np.float32) if record_grids else None
+    conc_l1_snaps = np.zeros((n_snaps, NY_10, NX_10), dtype=np.float32) if record_grids else None
+    conc_l2_snaps = np.zeros((n_snaps, NY_10, NX_10), dtype=np.float32) if record_grids else None
 
     ts_records: list[dict[str, Any]] = []
-    # Rolling 10-day accumulators for smooth flux rates at snapshots + exact steady dewatering window (day 181..365)
     roll_sump = np.zeros(total_days + 1, dtype=np.float64)
     roll_fc = np.zeros(total_days + 1, dtype=np.float64)
     roll_riv_other = np.zeros(total_days + 1, dtype=np.float64)
@@ -1250,17 +1288,14 @@ def run_transport_branch(
     roll_evict = np.zeros(total_days + 1, dtype=np.float64)
     roll_cutoff = np.zeros(total_days + 1, dtype=np.float64)
 
-    # Mass moving past losing Flat Creek (SW of Flat Creek r=224..242) measured directly on the 25 m grid
-    # and by tracking particles entering the corridor toward 175 N Jackson & West Snow King
     x_fc_cut, y_fc_cut = tr_wgs_utm.transform(-110.7675, 43.4810)  # losing Flat Creek mid-downtown line
 
     def capture_snap(day_idx: int, ff_cur: FlowFieldGPU, d1: torch.Tensor, d2: torch.Tensor, w1: np.ndarray, w2: np.ndarray) -> None:
-        c1_flat, c2_flat = engine.bin_conc_25m(px, py, pz, pmass, pactive, d1, d2, scale_g_per_unit)
-        c1_2d = np.where(w1, c1_flat.detach().cpu().numpy().reshape(NY_25, NX_25), 0.0).astype(np.float32)
-        c2_2d = np.where(w2, c2_flat.detach().cpu().numpy().reshape(NY_25, NX_25), 0.0).astype(np.float32)
-        # Very light sub-cell kernel smoothing (sigma=0.45 px = 11 m) for clean contour aesthetics
-        c1_sm = np.where(w1, gaussian_filter(c1_2d, sigma=0.45), 0.0).astype(np.float32)
-        c2_sm = np.where(w2, gaussian_filter(c2_2d, sigma=0.45), 0.0).astype(np.float32)
+        c1_flat, c2_flat = engine.bin_conc_10m(ff_cur, px, py, pz, pmass, pactive, d1, d2, scale_g_per_unit)
+        c1_2d = np.where(w1, c1_flat.detach().cpu().numpy().reshape(NY_10, NX_10), 0.0).astype(np.float32)
+        c2_2d = np.where(w2, c2_flat.detach().cpu().numpy().reshape(NY_10, NX_10), 0.0).astype(np.float32)
+        c1_sm = np.where(w1, gaussian_filter(c1_2d, sigma=0.60), 0.0).astype(np.float32)
+        c2_sm = np.where(w2, gaussian_filter(c2_2d, sigma=0.60), 0.0).astype(np.float32)
 
         si = snap_set[day_idx]
         if record_grids:
@@ -1268,7 +1303,6 @@ def run_transport_branch(
             conc_l1_snaps[si] = c1_sm
             conc_l2_snaps[si] = c2_sm
 
-        # 10-day trailing mean fluxes (g/day)
         d0 = max(1, day_idx - 9)
         if day_idx == 0:
             sump_gd = fc_gd = bio_gd = wsk_gd = 0.0
@@ -1282,15 +1316,15 @@ def run_transport_branch(
         sump_ppb = (sump_gd / q_sump_m3d * 1000.0) if q_sump_m3d > 1.0 else 0.0
         wsk_ppb_well = (wsk_gd / ff_cur.q_wsk_total_m3d * 1000.0) if ff_cur.q_wsk_total_m3d > 1.0 else 0.0
 
-        pm = compute_plume_metrics_2d(c1_sm, c2_sm, engine.xc_25, engine.yc_25, mogul_xy)
-        mog_l1, mog_l2 = sample_receptor_ppb(c1_sm, c2_sm, tr_wgs_utm, LANDMARKS["mogul_sump"]["lon"], LANDMARKS["mogul_sump"]["lat"], 1)
-        mil_l1, mil_l2 = sample_receptor_ppb(c1_sm, c2_sm, tr_wgs_utm, LANDMARKS["millward_50"]["lon"], LANDMARKS["millward_50"]["lat"], 1)
-        j175_l1, j175_l2 = sample_receptor_ppb(c1_sm, c2_sm, tr_wgs_utm, LANDMARKS["jackson_175"]["lon"], LANDMARKS["jackson_175"]["lat"], 2)
-        hh_l1, hh_l2 = sample_receptor_ppb(c1_sm, c2_sm, tr_wgs_utm, LANDMARKS["hidden_hollow"]["lon"], LANDMARKS["hidden_hollow"]["lat"], 1)
-        wsk_l1, wsk_l2 = sample_receptor_ppb(c1_sm, c2_sm, tr_wgs_utm, LANDMARKS["west_snow_king"]["lon"], LANDMARKS["west_snow_king"]["lat"], 2)
-        tsq_l1, tsq_l2 = sample_receptor_ppb(c1_sm, c2_sm, tr_wgs_utm, LANDMARKS["town_square"]["lon"], LANDMARKS["town_square"]["lat"], 1)
+        pm = compute_plume_metrics_2d(c1_sm, c2_sm, engine.xc_10, engine.yc_10, mogul_xy)
+        mog_l1, mog_l2 = sample_receptor_ppb(c1_sm, c2_sm, tr_wgs_utm, LANDMARKS["mogul_sump"]["lon"], LANDMARKS["mogul_sump"]["lat"], 2)
+        c235_l1, c235_l2 = sample_receptor_ppb(c1_sm, c2_sm, tr_wgs_utm, LANDMARKS["cache_235"]["lon"], LANDMARKS["cache_235"]["lat"], 2)
+        mil_l1, mil_l2 = sample_receptor_ppb(c1_sm, c2_sm, tr_wgs_utm, LANDMARKS["millward_50"]["lon"], LANDMARKS["millward_50"]["lat"], 2)
+        j175_l1, j175_l2 = sample_receptor_ppb(c1_sm, c2_sm, tr_wgs_utm, LANDMARKS["jackson_175"]["lon"], LANDMARKS["jackson_175"]["lat"], 3)
+        hh_l1, hh_l2 = sample_receptor_ppb(c1_sm, c2_sm, tr_wgs_utm, LANDMARKS["hidden_hollow"]["lon"], LANDMARKS["hidden_hollow"]["lat"], 2)
+        wsk_l1, wsk_l2 = sample_receptor_ppb(c1_sm, c2_sm, tr_wgs_utm, LANDMARKS["west_snow_king"]["lon"], LANDMARKS["west_snow_king"]["lat"], 3)
+        tsq_l1, tsq_l2 = sample_receptor_ppb(c1_sm, c2_sm, tr_wgs_utm, LANDMARKS["town_square"]["lon"], LANDMARKS["town_square"]["lat"], 2)
 
-        # Mass currently stored in aquifer (g) & fraction past losing Flat Creek toward 175 N Jackson / WSK
         m_act = pmass[pactive]
         x_act = px[pactive]
         y_act = py[pactive]
@@ -1305,30 +1339,28 @@ def run_transport_branch(
             "sump_g_day": round(sump_gd, 2),
             "flat_creek_g_day": round(fc_gd, 2),
             "biodeg_g_day": round(bio_gd, 2),
-            "wsk_extracted_g_day": round(wsk_gd, 4),
-            "wsk_well_ppb": round(wsk_ppb_well, 4),
-            "aquifer_mass_g": round(mass_aq_g, 1),
-            "past_losing_fc_mass_g": round(mass_past_fc_g, 1),
+            "wsk_extracted_g_day": round(wsk_gd, 5),
+            "wsk_well_ppb": round(wsk_ppb_well, 5),
+            "aquifer_mass_g": round(mass_aq_g, 2),
+            "past_losing_fc_mass_g": round(mass_past_fc_g, 2),
             "receptors_ppb": {
                 "mogul_l1": round(mog_l1, 1),
-                "mogul_l2": round(mog_l2, 1),
+                "mogul_l2": round(mog_l2, 2),
+                "cache_235_l1": round(c235_l1, 2),
                 "millward_50_l1": round(mil_l1, 2),
                 "millward_50_l2": round(mil_l2, 2),
                 "jackson_175_l1": round(j175_l1, 2),
                 "jackson_175_l2": round(j175_l2, 2),
                 "hidden_hollow_l1": round(hh_l1, 2),
-                "west_snow_king_l1": round(wsk_l1, 3),
-                "west_snow_king_l2": round(wsk_l2, 3),
+                "west_snow_king_l1": round(wsk_l1, 4),
+                "west_snow_king_l2": round(wsk_l2, 4),
                 "town_square_l1": round(tsq_l1, 2),
             },
             **pm,
         })
 
-    # Day 0 snapshot (end of spinup, still on ambient flow)
     capture_snap(0, ff_ambient, denom1_amb, denom2_amb, wet1_amb, wet2_amb)
 
-    # Track exact mass crossing losing Flat Creek into downgradient corridor during steady dewatering (day 181..365)
-    # Using a particle boolean flag `crossed_fc` reset on each new emission!
     crossed_fc = ((px < x_fc_cut) | (py < y_fc_cut - 200.0)) & pactive
     cross_fc_u_daily = np.zeros(total_days + 1, dtype=np.float64)
     m_aq_180_u = 0.0
@@ -1342,7 +1374,6 @@ def run_transport_branch(
         w1_cur = wet1_dw if in_dw else wet1_amb
         w2_cur = wet2_dw if in_dw else wet2_amb
 
-        # Emit fresh batch of particles into ring slot (record any active mass evicted from overwritten slot)
         slot = (start_ring_step + d) % ring_days
         i0 = slot * n_emit_day
         i1 = i0 + n_emit_day
@@ -1356,22 +1387,20 @@ def run_transport_branch(
         rc_b = r_b * engine.ncol + c_b
         z_wt_b = ff_cur.z_wt_clamped[rc_b]
         b0_b = engine.botm_t[0, rc_b]
-        # Shallow LNAPL smear zone (0.3..4.0 m below water table, bounded above botm[0] + 0.5)
-        dz_sm = (z_wt_b - b0_b - 0.5).clamp(min=0.5, max=4.0)
+        sat_l1_b = (z_wt_b - b0_b).clamp(min=0.5, max=B_MIX_M)
         px[i0:i1] = bx
         py[i0:i1] = by
-        pz[i0:i1] = z_wt_b - birth_z_off_t[i0:i1] * dz_sm
+        pz[i0:i1] = (z_wt_b - birth_z_off_t[i0:i1] * sat_l1_b).clamp(min=b0_b + 0.1)
         pmass[i0:i1] = 1.0
         pactive[i0:i1] = True
         dist_m[i0:i1] = 10.0
         crossed_fc[i0:i1] = False
 
-        # Refresh L1 25m concentration every 5 days for O2-depleted core check (C > 200 ppb)
         if d % 5 == 1:
-            c_l1_cur, _ = engine.bin_conc_25m(px, py, pz, pmass, pactive, d1_cur, d2_cur, scale_g_per_unit)
+            c_l1_cur, _ = engine.bin_conc_10m(ff_cur, px, py, pz, pmass, pactive, d1_cur, d2_cur, scale_g_per_unit)
 
         stats = engine.step_particles(
-            ff_cur, px, py, pz, pmass, pactive, dist_m, c_l1_cur, lam_nom, DT_DAYS
+            ff_cur, px, py, pz, pmass, pactive, dist_m, c_l1_cur, lam_nom, lam_core, DT_DAYS
         )
         roll_sump[d] = stats["sump_u"]
         roll_fc[d] = stats["fc_u"]
@@ -1382,13 +1411,11 @@ def run_transport_branch(
         roll_exit[d] = stats["exit_u"]
         roll_cutoff[d] = stats["cutoff_u"]
 
-        # Track exact stored aquifer mass at start (end of day 180) and end (end of day 365) of steady budget window
         if d == 180:
             m_aq_180_u = float(pmass[pactive].sum(dtype=torch.float64).item())
         elif d == DEWATER_DAYS:
             m_aq_365_u = float(pmass[pactive].sum(dtype=torch.float64).item())
 
-        # Track newly-crossing downgradient flux past losing Flat Creek toward 175 N Jackson / WSK
         now_past = pactive & (~crossed_fc) & ((px < x_fc_cut) | (py < y_fc_cut - 200.0))
         if now_past.any():
             cross_fc_u_daily[d] = float(pmass[now_past].sum(dtype=torch.float64).item())
@@ -1397,7 +1424,6 @@ def run_transport_branch(
         if d in snap_set:
             capture_snap(d, ff_cur, d1_cur, d2_cur, w1_cur, w2_cur)
 
-    # Steady-state dewatering mass budget averaged over second half of active dewatering (days 181..365)
     win_days = float(DEWATER_DAYS - 180)
     m_in_g_day = float(n_emit_day) * scale_g_per_unit
     sump_ss = float(roll_sump[181 : DEWATER_DAYS + 1].mean()) * scale_g_per_unit
@@ -1411,8 +1437,6 @@ def run_transport_branch(
     cutoff_ss = float(roll_cutoff[181 : DEWATER_DAYS + 1].mean()) * scale_g_per_unit
     past_losing_fc_ss = float(cross_fc_u_daily[181 : DEWATER_DAYS + 1].mean()) * scale_g_per_unit
 
-    # Exact transient storage-inclusive mass conservation over days 181..365:
-    #   M_in + (M_aq_init - M_aq_final) / dt  ==  all sinks + ring-buffer eviction + mass cutoff
     storage_release_g_day = ((m_aq_180_u - m_aq_365_u) / win_days) * scale_g_per_unit
     sink_sum = sump_ss + fc_ss + riv_other_ss + bio_ss + wsk_ss + elk_ss + exit_ss + evict_ss + cutoff_ss
     total_supply_g_day = m_in_g_day + storage_release_g_day
@@ -1421,20 +1445,18 @@ def run_transport_branch(
     sump_ppb_ss = (sump_ss / q_sump_m3d * 1000.0) if q_sump_m3d > 1.0 else 0.0
     wsk_ppb_ss = (wsk_ss / ff_dewater.q_wsk_total_m3d * 1000.0) if ff_dewater.q_wsk_total_m3d > 1.0 else 0.0
 
-    # End-of-dewatering (day 365) and end-of-recovery (day 730) records
     rec_365 = [r for r in ts_records if r["day"] == DEWATER_DAYS][0]
-    rec_730 = [r for r in ts_records if r["day"] == total_days][0]
+    rec_end = [r for r in ts_records if r["day"] == total_days][0]
 
     elapsed = time.perf_counter() - t0
     print(
-        f"  [BENZENE {name:12s}] {elapsed:.1f}s | M_in={m_in_g_day:.1f} g/d | "
-        f"Sump={sump_ss:.1f} g/d ({100*sump_ss/m_in_g_day:.1f}%, {sump_ppb_ss:.1f} ppb) | "
-        f"FlatCrk={fc_ss:.1f} g/d ({100*fc_ss/m_in_g_day:.1f}%) | "
-        f"PastLosingFC={past_losing_fc_ss:.1f} g/d ({100*past_losing_fc_ss/m_in_g_day:.1f}%) | "
-        f"Biodeg={bio_ss:.1f} g/d ({100*bio_ss/m_in_g_day:.1f}%) | "
-        f"dS/dt={-storage_release_g_day:+.1f} g/d | Closure={mass_closure_pct:.2f}% | "
-        f"WSK={wsk_ppb_ss:.3f} ppb | 175N={rec_365['receptors_ppb']['jackson_175_l1']:.2f} ppb | "
-        f"Area>5={rec_365['area_gt5_ha']:.1f} ha"
+        f"  [BENZENE {name:12s}] {elapsed:.1f}s | M_in={m_in_g_day:.2f} g/d | "
+        f"Sump={sump_ss:.2f} g/d ({100*sump_ss/m_in_g_day:.1f}%, {sump_ppb_ss:.1f} ppb) | "
+        f"FlatCrk={fc_ss:.2f} g/d ({100*fc_ss/m_in_g_day:.1f}%) | "
+        f"Biodeg={bio_ss:.2f} g/d ({100*bio_ss/m_in_g_day:.1f}%) | "
+        f"Closure={mass_closure_pct:.2f}% | "
+        f"WSK={wsk_ppb_ss:.4f} ppb | L1/L2={rec_365['max_l1_ppb']:.1f}/{rec_365['max_l2_ppb']:.2f} ppb | "
+        f"Reach>5={rec_365['reach_5ppb_m']:.0f} m ({rec_365['reach_5ppb_ft']:.0f} ft) | Area>5={rec_365['area_gt5_ha']:.2f} ha"
     )
 
     return {
@@ -1444,7 +1466,7 @@ def run_transport_branch(
         "elapsed_s": round(elapsed, 2),
         "steady_dewater_budget": {
             "source_loading_g_day": round(m_in_g_day, 2),
-            "storage_release_g_day": round(storage_release_g_day, 2),
+            "storage_release_g_day": round(storage_release_g_day, 3),
             "sump_g_day": round(sump_ss, 2),
             "sump_pct": round(100.0 * sump_ss / m_in_g_day, 2),
             "sump_raw_ppb": round(sump_ppb_ss, 1),
@@ -1453,20 +1475,20 @@ def run_transport_branch(
             "flat_creek_gaining_g_day": round(fc_ss, 2),
             "flat_creek_gaining_pct": round(100.0 * fc_ss / m_in_g_day, 2),
             "other_gaining_river_g_day": round(riv_other_ss, 4),
-            "past_losing_flat_creek_g_day": round(past_losing_fc_ss, 2),
+            "past_losing_flat_creek_g_day": round(past_losing_fc_ss, 3),
             "past_losing_flat_creek_pct": round(100.0 * past_losing_fc_ss / m_in_g_day, 2),
-            "wsk_well_g_day": round(wsk_ss, 4),
-            "wsk_well_pct": round(100.0 * wsk_ss / m_in_g_day, 4),
-            "wsk_well_ppb": round(wsk_ppb_ss, 4),
-            "elk_refuge_g_day": round(elk_ss, 4),
+            "wsk_well_g_day": round(wsk_ss, 5),
+            "wsk_well_pct": round(100.0 * wsk_ss / m_in_g_day, 5),
+            "wsk_well_ppb": round(wsk_ppb_ss, 5),
+            "elk_refuge_g_day": round(elk_ss, 5),
             "biodegradation_g_day": round(bio_ss, 2),
             "biodegradation_pct": round(100.0 * bio_ss / m_in_g_day, 2),
-            "domain_exit_g_day": round(exit_ss, 3),
-            "ring_eviction_g_day": round(evict_ss, 4),
+            "domain_exit_g_day": round(exit_ss, 4),
+            "ring_eviction_g_day": round(evict_ss, 5),
             "mass_closure_pct": round(mass_closure_pct, 2),
         },
         "day365_snapshot": rec_365,
-        "day730_recovery": rec_730,
+        "day545_recovery": rec_end,
     }
 
 
@@ -1480,13 +1502,14 @@ def run_spinup(
     birth_y_t: torch.Tensor,
     birth_z_off_t: torch.Tensor,
     lam_nom: float,
+    lam_core: float,
     target_peak_ppb: float,
     spinup_days: int = SPINUP_DAYS,
     n_pool: int = N_POOL,
     n_emit_day: int = N_EMIT_DAY,
     ring_days: int = RING_DAYS,
 ) -> tuple[dict[str, torch.Tensor], float]:
-    """Run 3-year S0 ambient spin-up with dynamic O2-core calibration -> freeze exact scale_g_per_unit."""
+    """Run S0 ambient spin-up with dynamic O2-core calibration -> freeze exact scale_g_per_unit."""
     t0 = time.perf_counter()
     device = engine.device
     px = torch.zeros(n_pool, dtype=torch.float32, device=device)
@@ -1496,7 +1519,7 @@ def run_spinup(
     pactive = torch.zeros(n_pool, dtype=torch.bool, device=device)
     dist_m = torch.full((n_pool,), 10.0, dtype=torch.float32, device=device)
 
-    c_l1_cur = torch.zeros(engine.ncell_25, dtype=torch.float32, device=device)
+    c_l1_cur = torch.zeros(engine.ncell_10, dtype=torch.float32, device=device)
     wet1_t = torch.from_numpy(wet1_s0).to(device).reshape(-1)
     scale_est = 1.0
 
@@ -1511,32 +1534,30 @@ def run_spinup(
         rc_b = r_b * engine.ncol + c_b
         z_wt_b = ff_s0.z_wt_clamped[rc_b]
         b0_b = engine.botm_t[0, rc_b]
-        dz_sm = (z_wt_b - b0_b - 0.5).clamp(min=0.5, max=4.0)
+        sat_l1_b = (z_wt_b - b0_b).clamp(min=0.5, max=B_MIX_M)
         px[i0:i1] = bx
         py[i0:i1] = by
-        pz[i0:i1] = z_wt_b - birth_z_off_t[i0:i1] * dz_sm
+        pz[i0:i1] = (z_wt_b - birth_z_off_t[i0:i1] * sat_l1_b).clamp(min=b0_b + 0.1)
         pmass[i0:i1] = 1.0
         pactive[i0:i1] = True
         dist_m[i0:i1] = 10.0
 
         if d % 10 == 0 or d == spinup_days:
-            c1_raw, _ = engine.bin_conc_25m(px, py, pz, pmass, pactive, denom1_s0, denom2_s0, 1.0)
+            c1_raw, _ = engine.bin_conc_10m(ff_s0, px, py, pz, pmass, pactive, denom1_s0, denom2_s0, 1.0)
             c1_wet = torch.where(wet1_t, c1_raw, torch.zeros_like(c1_raw))
-            # Smooth peak on 25 m grid matches reported smoothed peak
-            c1_np = gaussian_filter(c1_wet.detach().cpu().numpy().reshape(NY_25, NX_25), sigma=0.45)
+            c1_np = gaussian_filter(c1_wet.detach().cpu().numpy().reshape(NY_10, NX_10), sigma=0.60)
             c1_np = np.where(wet1_s0, c1_np, 0.0)
             peak_raw = float(c1_np.max())
             if peak_raw > 1e-6:
                 scale_est = target_peak_ppb / peak_raw
             c_l1_cur = c1_raw * scale_est
 
-        engine.step_particles(ff_s0, px, py, pz, pmass, pactive, dist_m, c_l1_cur, lam_nom, DT_DAYS)
+        engine.step_particles(ff_s0, px, py, pz, pmass, pactive, dist_m, c_l1_cur, lam_nom, lam_core, DT_DAYS)
 
-    # Final exact calibration scale at equilibrium
-    c1_raw, _ = engine.bin_conc_25m(px, py, pz, pmass, pactive, denom1_s0, denom2_s0, 1.0)
+    c1_raw, _ = engine.bin_conc_10m(ff_s0, px, py, pz, pmass, pactive, denom1_s0, denom2_s0, 1.0)
     c1_np = gaussian_filter(
-        np.where(wet1_s0, c1_raw.detach().cpu().numpy().reshape(NY_25, NX_25), 0.0),
-        sigma=0.45,
+        np.where(wet1_s0, c1_raw.detach().cpu().numpy().reshape(NY_10, NX_10), 0.0),
+        sigma=0.60,
     )
     c1_np = np.where(wet1_s0, c1_np, 0.0)
     scale_final = target_peak_ppb / max(float(c1_np.max()), 1e-6)
@@ -1564,19 +1585,18 @@ def run_spinup(
 
 def render_qa_figure(
     out_path: Path,
-    xc_25: np.ndarray,
-    yc_25: np.ndarray,
-    dd_150_25: np.ndarray,
-    dd_400_25: np.ndarray,
+    xc_10: np.ndarray,
+    yc_10: np.ndarray,
+    dd_150_10: np.ndarray,
+    dd_400_10: np.ndarray,
     b_s0: dict[str, Any],
     b_s1: dict[str, Any],
     b_s2: dict[str, Any],
     tr_wgs_utm: Transformer,
 ) -> None:
     fig, axes = plt.subplots(2, 3, figsize=(18, 11), dpi=140, facecolor="#f7f6f2")
-    extent = [X_MIN_25 / 1000.0, X_MAX_25 / 1000.0, Y_MIN_25 / 1000.0, Y_MAX_25 / 1000.0]
+    extent = [X_MIN_10 / 1000.0, X_MAX_10 / 1000.0, Y_MIN_10 / 1000.0, Y_MAX_10 / 1000.0]
 
-    # Pick day 365 snapshot index
     idx_365 = SNAP_DAYS_LIST.index(DEWATER_DAYS)
     c0 = b_s0["conc_l1"][idx_365]
     c1 = b_s1["conc_l1"][idx_365]
@@ -1590,12 +1610,12 @@ def render_qa_figure(
 
     panels = [
         (axes[0, 0], c0, None, "S0 · 0 GPM Ambient (Day 365, L1)"),
-        (axes[0, 1], c1, dd_150_25, "S1 · 150 GPM Mogul L1 + Drawdown (ft)"),
-        (axes[0, 2], c2, dd_400_25, "S2 · 400 GPM Mogul L1+L2 + Drawdown (ft)"),
-        (axes[1, 0], c2_l2, dd_400_25, "S2 · 400 GPM Deep L2 Cobble Breach (Day 365)"),
+        (axes[0, 1], c1, dd_150_10, "S1 · 150 GPM 375 N Cache L1 + Drawdown (ft)"),
+        (axes[0, 2], c2, dd_400_10, "S2 · 400 GPM 375 N Cache L1+L2 + Drawdown (ft)"),
+        (axes[1, 0], c2_l2, dd_400_10, "S2 · 400 GPM Deep L2 Cobble Breach (Day 365)"),
     ]
 
-    XX, YY = np.meshgrid(xc_25 / 1000.0, yc_25 / 1000.0)
+    XX, YY = np.meshgrid(xc_10 / 1000.0, yc_10 / 1000.0)
     for ax, arr, dd, title in panels:
         ax.set_facecolor("#ecebe4")
         masked = np.ma.masked_less(arr, 0.5)
@@ -1604,10 +1624,9 @@ def render_qa_figure(
             extent=extent,
             origin="upper",
             cmap="YlOrRd",
-            norm=LogNorm(vmin=0.5, vmax=1200.0),
+            norm=LogNorm(vmin=0.5, vmax=500.0),
             interpolation="bilinear",
         )
-        # 1 / 5 / 50 ppb contours
         if arr.max() >= 1.0:
             ax.contour(XX, YY, arr, levels=[1.0, 5.0, 50.0], colors=["#b07d62", "#9e1c1c", "#4a0404"], linewidths=[0.8, 1.8, 1.4], linestyles=["--", "-", "-"])
         if dd is not None and dd.max() >= 0.25:
@@ -1615,22 +1634,21 @@ def render_qa_figure(
             ax.clabel(cs, fmt="%.2f ft", fontsize=7, inline=True)
         for key, marker, col in [
             ("mogul_sump", "s", "#111111"),
-            ("glenwood_417", "^", "#6e260e"),
+            ("cache_235", "^", "#6e260e"),
             ("millward_50", "o", "#222222"),
             ("jackson_175", "D", "#1a5276"),
             ("west_snow_king", "*", "#0b5345"),
         ]:
             lx, ly, _ = lm_pts[key]
             ax.plot(lx, ly, marker=marker, color=col, markersize=7 if marker != "*" else 10, markeredgecolor="white", markeredgewidth=0.7)
-            ax.text(lx + 0.06, ly + 0.04, key.replace("_", " "), fontsize=7.5, color="#1d2320", fontweight="bold")
+            ax.text(lx + 0.04, ly + 0.03, key.replace("_", " "), fontsize=7.5, color="#1d2320", fontweight="bold")
         ax.set_title(title, fontsize=10.5, fontweight="bold")
-        ax.set_xlim(517.8, 520.2)
-        ax.set_ylim(4813.0, 4815.2)
+        ax.set_xlim(518.0, 519.8)
+        ax.set_ylim(4813.3, 4815.1)
         ax.set_xlabel("UTM E (km)", fontsize=8)
         ax.set_ylabel("UTM N (km)", fontsize=8)
         plt.colorbar(im, ax=ax, fraction=0.042, pad=0.02, label="Benzene (ppb)")
 
-    # Panel 5: Mass budget comparison bar chart
     ax5 = axes[1, 1]
     sc_names = ["S0 (0 GPM)", "S1 (150 GPM)", "S2 (400 GPM)"]
     buds = [b_s0["steady_dewater_budget"], b_s1["steady_dewater_budget"], b_s2["steady_dewater_budget"]]
@@ -1647,24 +1665,23 @@ def render_qa_figure(
     ax5.legend(fontsize=8, loc="upper right")
     ax5.grid(axis="y", alpha=0.3)
 
-    # Panel 6: Sump ppb & Receptor ppb timeseries
     ax6 = axes[1, 2]
     days = [r["day"] for r in b_s2["timeseries"]]
     ax6.plot(days, [r["sump_ppb"] for r in b_s1["timeseries"]], label="S1 150 GPM Sump (ppb)", color="#c85a17", lw=2.0)
     ax6.plot(days, [r["sump_ppb"] for r in b_s2["timeseries"]], label="S2 400 GPM Sump (ppb)", color="#8b0000", lw=2.2)
-    ax6.plot(days, [r["receptors_ppb"]["millward_50_l1"] for r in b_s0["timeseries"]], "--", label="S0 50 S. Millward (ppb)", color="#444444", lw=1.4)
-    ax6.plot(days, [r["receptors_ppb"]["millward_50_l1"] for r in b_s2["timeseries"]], "-", label="S2 50 S. Millward (ppb)", color="#2c5d7c", lw=1.5)
+    ax6.plot(days, [r["receptors_ppb"]["cache_235_l1"] for r in b_s0["timeseries"]], "--", label="S0 235 N. Cache (ppb)", color="#444444", lw=1.4)
+    ax6.plot(days, [r["receptors_ppb"]["mogul_l2"] for r in b_s2["timeseries"]], "-", label="S2 375 N. Cache L2 (ppb)", color="#2c5d7c", lw=1.5)
     ax6.axvline(DEWATER_DAYS, color="#3a6648", ls=":", lw=1.6, label="Pumps Off (Day 365)")
     ax6.axhline(EPA_MCL_PPB, color="#9e1c1c", ls="--", lw=1.0, alpha=0.7, label="EPA MCL (5 ppb)")
-    ax6.set_xlabel("Simulation Day (0–365 Dewatering, 365–730 Recovery)", fontsize=8.5)
+    ax6.set_xlabel("Simulation Day (0–365 Dewatering, 365–545 Recovery)", fontsize=8.5)
     ax6.set_ylabel("Benzene Concentration (ppb)", fontsize=9)
-    ax6.set_title("Sump Effluent & Receptor Breakthrough", fontsize=10.5, fontweight="bold")
+    ax6.set_title("Sump Effluent & L2 Drawdown Breakthrough", fontsize=10.5, fontweight="bold")
     ax6.legend(fontsize=7.5, loc="upper right")
     ax6.grid(alpha=0.3)
 
     fig.suptitle(
-        "Model 3 QA · Downtown Jackson Benzene + Active Construction Dewatering (3D GPU Spatial-K + 2M 25 m RWPT)",
-        fontsize=13,
+        "Model 3 QA · Downtown Jackson Benzene + Active Construction Dewatering (3D GPU Spatial-K + 1.0M 10 m RWPT, b_mix=2.5 m, t1/2=12/40 d)",
+        fontsize=12.5,
         fontweight="bold",
         y=0.98,
     )
@@ -1723,17 +1740,17 @@ def main() -> int:
     print(f"[INIT] Loaded grid + inverted Spatial-K in {time.perf_counter()-t_load0:.2f}s | WSK cells={sorted(wsk_cells)} | Elk cells={len(elk_cells)}")
 
     # Candidate dewatering cells:
-    # - Mogul (N. Cache St.): (0, 225, 146) L1 and (1, 225, 146) L2
+    # - 375 N. Cache St. (0-003436 Teton Texaco / Mogul): (0, 223, 147) L1 and (1, 223, 147) L2
     # - 50 S. Millward: (0, 229, 145) L1
     # - 175 N. Jackson St. (Flat Creek alluvial edge): (0, 226, 143) L1
-    mogul_l1 = (0, 225, 146)
-    mogul_l2 = (1, 225, 146)
+    mogul_l1 = (0, 223, 147)
+    mogul_l2 = (1, 223, 147)
     millward_l1 = (0, 229, 145)
     j175_l1 = (0, 226, 143)
     register_extra_wel_cells(model, [mogul_l1, mogul_l2, millward_l1, j175_l1])
 
     # 2. Exact 3D GPU Pumping Solves (S0, S1, S2 + Sensitivities)
-    print("\n[STEP 1] Solving exact 3D GPU FV flow fields (dh < 1e-5 m, |MB| < 0.01%)...")
+    print("\n[STEP 1] Solving exact 3D GPU FV flow fields (dh < 1e-5 m, |MB| < 1e-4%)...")
     t_flow0 = time.perf_counter()
 
     bc_s0 = build_pumping_bc(model, params, {})
@@ -1753,7 +1770,7 @@ def main() -> int:
     bc_s1_mil = build_pumping_bc(model, params, {millward_l1: -q_150_m3d})
     sol_s1_mil = solve_scenario_flow("S1_millward", model, kh_t, kv_t, bc_s1_mil, sol_s0["h_t"])
 
-    # (b) Combined 50 S. Millward (150 GPM) + 175 N. Jackson St (200 GPM) = 350 GPM + Mogul 400 GPM cumulative test
+    # (b) Combined 50 S. Millward (150 GPM) + 175 N. Jackson St (200 GPM) = 350 GPM + 375 N Cache 400 GPM cumulative test
     q_200_m3d = 200.0 * GPM_TO_M3D
     bc_s_mil_j175 = build_pumping_bc(model, params, {millward_l1: -q_150_m3d, j175_l1: -q_200_m3d})
     sol_mil_j175 = solve_scenario_flow("S_mil_j175", model, kh_t, kv_t, bc_s_mil_j175, sol_s0["h_t"])
@@ -1779,35 +1796,35 @@ def main() -> int:
 
     flow_elapsed_s = time.perf_counter() - t_flow0
 
-    # Hydraulic diagnostics (pass true total multi-site pumping rates for 350 GPM and 750 GPM scenarios)
+    # Hydraulic diagnostics (375 N. Cache at rc=(223, 147))
     q_mil_j175_tot_m3d = q_150_m3d + q_200_m3d  # 350 GPM
     q_cum_tot_m3d = q_400_l1_m3d + q_400_l2_m3d + q_150_m3d + q_200_m3d  # 750 GPM
-    diag_s1 = compute_hydraulic_diagnostics(sol_s0, sol_s1, ctx, kh_np, xc, yc, (225, 146), q_150_m3d, 0.0)
-    diag_s2 = compute_hydraulic_diagnostics(sol_s0, sol_s2, ctx, kh_np, xc, yc, (225, 146), q_400_l1_m3d, q_400_l2_m3d)
+    diag_s1 = compute_hydraulic_diagnostics(sol_s0, sol_s1, ctx, kh_np, xc, yc, (223, 147), q_150_m3d, 0.0)
+    diag_s2 = compute_hydraulic_diagnostics(sol_s0, sol_s2, ctx, kh_np, xc, yc, (223, 147), q_400_l1_m3d, q_400_l2_m3d)
     diag_s1_mil = compute_hydraulic_diagnostics(sol_s0, sol_s1_mil, ctx, kh_np, xc, yc, (229, 145), q_150_m3d, 0.0)
     diag_mil_j175 = compute_hydraulic_diagnostics(
         sol_s0, sol_mil_j175, ctx, kh_np, xc, yc, (229, 145), q_150_m3d, 0.0, q_total_all_sites_m3d=q_mil_j175_tot_m3d
     )
     diag_cum = compute_hydraulic_diagnostics(
-        sol_s0, sol_cum, ctx, kh_np, xc, yc, (225, 146), q_400_l1_m3d, q_400_l2_m3d, q_total_all_sites_m3d=q_cum_tot_m3d
+        sol_s0, sol_cum, ctx, kh_np, xc, yc, (223, 147), q_400_l1_m3d, q_400_l2_m3d, q_total_all_sites_m3d=q_cum_tot_m3d
     )
-    diag_q1_s2 = compute_hydraulic_diagnostics(sol_q1_s0, sol_q1_s2, ctx, kh_np, xc, yc, (225, 146), q_400_l1_m3d, q_400_l2_m3d)
-    diag_q3_s2 = compute_hydraulic_diagnostics(sol_q3_s0, sol_q3_s2, ctx, kh_np, xc, yc, (225, 146), q_400_l1_m3d, q_400_l2_m3d)
+    diag_q1_s2 = compute_hydraulic_diagnostics(sol_q1_s0, sol_q1_s2, ctx, kh_np, xc, yc, (223, 147), q_400_l1_m3d, q_400_l2_m3d)
+    diag_q3_s2 = compute_hydraulic_diagnostics(sol_q3_s0, sol_q3_s2, ctx, kh_np, xc, yc, (223, 147), q_400_l1_m3d, q_400_l2_m3d)
 
     print(
         f"\n[HYDRAULICS SUMMARY] ({flow_elapsed_s:.2f}s for 10 exact 3D GPU FV solves)\n"
-        f"  S1 (150 GPM Mogul): FV cell dd={diag_s1['fv_cell_drawdown_l1_ft']:.2f} ft | Peaceman pit(18m)={diag_s1['peaceman_pit_drawdown_l1_ft']:.2f} ft | Sump(1m)={diag_s1['peaceman_sump_1m_drawdown_l1_ft']:.2f} ft | "
+        f"  S1 (150 GPM 375 N Cache): FV cell dd={diag_s1['fv_cell_drawdown_l1_ft']:.2f} ft | Peaceman pit(18m)={diag_s1['peaceman_pit_drawdown_l1_ft']:.2f} ft | Sump(1m)={diag_s1['peaceman_sump_1m_drawdown_l1_ft']:.2f} ft | "
         f"Capture half-w L1={diag_s1['capture_half_width_l1_m']:.1f} m ({diag_s1['cell_throughflow_captured_l1_pct']:.1f}% cell) | Reversal={diag_s1['hydraulic_reversal_dist_l1_m']:.1f} m | "
         f"R(0.25ft)={diag_s1['drawdown_radius_025ft_m']:.0f} m | FlatCrk downtown={diag_s1['flat_creek_depletion_gpm']:.1f} gpm ({diag_s1['flat_creek_depletion_pct_of_pump']:.1f}%, basin={diag_s1['flat_creek_basin_depletion_pct_of_pump']:.1f}%)\n"
-        f"  S2 (400 GPM Mogul): FV cell dd L1/L2={diag_s2['fv_cell_drawdown_l1_ft']:.2f}/{diag_s2['fv_cell_drawdown_l2_ft']:.2f} ft | "
+        f"  S2 (400 GPM 375 N Cache): FV cell dd L1/L2={diag_s2['fv_cell_drawdown_l1_ft']:.2f}/{diag_s2['fv_cell_drawdown_l2_ft']:.2f} ft | "
         f"Peaceman pit(18m)={diag_s2['peaceman_pit_drawdown_l1_ft']:.2f} ft | Sump(1m)={diag_s2['peaceman_sump_1m_drawdown_l1_ft']:.2f} ft | "
         f"Capture half-w L1/comb={diag_s2['capture_half_width_l1_m']:.1f}/{diag_s2['capture_half_width_combined_m']:.1f} m ({diag_s2['cell_throughflow_captured_l1_pct']:.1f}% cell) | "
         f"Reversal={diag_s2['hydraulic_reversal_dist_l1_m']:.1f} m | R(0.25/0.5/1.0ft)={diag_s2['drawdown_radius_025ft_m']:.0f}/{diag_s2['drawdown_radius_050ft_m']:.0f}/{diag_s2['drawdown_radius_100ft_m']:.0f} m | "
         f"FlatCrk downtown={diag_s2['flat_creek_depletion_gpm']:.1f} gpm ({diag_s2['flat_creek_depletion_pct_of_pump']:.1f}%, basin={diag_s2['flat_creek_basin_depletion_pct_of_pump']:.1f}%)\n"
         f"  S1_Millward (150 GPM): FV cell dd={diag_s1_mil['fv_cell_drawdown_l1_ft']:.2f} ft | Peaceman pit={diag_s1_mil['peaceman_pit_drawdown_l1_ft']:.2f} ft | "
-        f"Capture half-w={diag_s1_mil['capture_half_width_l1_m']:.1f} m | dd at Mogul={diag_s1_mil['landmark_drawdown_ft']['mogul_sump']['l1_ft']:.2f} ft\n"
+        f"Capture half-w={diag_s1_mil['capture_half_width_l1_m']:.1f} m | dd at 375 N Cache={diag_s1_mil['landmark_drawdown_ft']['mogul_sump']['l1_ft']:.2f} ft\n"
         f"  S_Mil+175N (350 GPM): q_total={diag_mil_j175['q_total_gpm']:.0f} gpm | FlatCrk downtown={diag_mil_j175['flat_creek_depletion_gpm']:.1f} gpm ({diag_mil_j175['flat_creek_depletion_pct_of_pump']:.2f}%, basin={diag_mil_j175['flat_creek_basin_depletion_pct_of_pump']:.1f}%)\n"
-        f"  S_Cumulative (750 GPM): q_total={diag_cum['q_total_gpm']:.0f} gpm | FV dd at Mogul={diag_cum['fv_cell_drawdown_l1_ft']:.2f} ft, Millward={diag_cum['landmark_drawdown_ft']['millward_50']['l1_ft']:.2f} ft, "
+        f"  S_Cumulative (750 GPM): q_total={diag_cum['q_total_gpm']:.0f} gpm | FV dd at 375 N Cache={diag_cum['fv_cell_drawdown_l1_ft']:.2f} ft, Millward={diag_cum['landmark_drawdown_ft']['millward_50']['l1_ft']:.2f} ft, "
         f"175 N Jackson={diag_cum['landmark_drawdown_ft']['jackson_175']['l1_ft']:.2f} ft, WSK={diag_cum['landmark_drawdown_ft']['west_snow_king']['l1_ft']:.3f} ft | "
         f"FlatCrk downtown={diag_cum['flat_creek_depletion_gpm']:.1f} gpm ({diag_cum['flat_creek_depletion_pct_of_pump']:.2f}%, basin={diag_cum['flat_creek_basin_depletion_pct_of_pump']:.1f}%)\n"
         f"  Seasonal S2 (400 GPM): Winter Q1 dd={diag_q1_s2['fv_cell_drawdown_l1_ft']:.2f} ft vs Summer Q3 dd={diag_q3_s2['fv_cell_drawdown_l1_ft']:.2f} ft"
@@ -1848,8 +1865,11 @@ def main() -> int:
     )
     print(f"[EXPORT] Saved {OUT_FLOWS_NPZ} ({OUT_FLOWS_NPZ.stat().st_size / (1024*1024):.2f} MB)")
 
-    # 3. Prepare 25 m 3D Reactive Benzene Transport Engine
-    print("\n[STEP 2] Running 2.0M-particle 25 m 3D Reactive Benzene Transport (t1/2=60 d, dt=1.0 d)...")
+    # 3. Prepare 10 m 3D Reactive Benzene Transport Engine
+    print(
+        f"\n[STEP 2] Running 1.0M-particle 10 m 3D Reactive Benzene Transport "
+        f"(b_mix={B_MIX_M:.1f} m, t1/2={HALF_LIFE_NOMINAL_D:.0f}/{CORE_HALF_LIFE_NOMINAL_D:.0f} d, dt={DT_DAYS:.1f} d)..."
+    )
     t_tr0 = time.perf_counter()
 
     ne_lut = np.array(ZONE_NE, dtype=np.float32)
@@ -1859,83 +1879,105 @@ def main() -> int:
 
     engine = BenzeneTransportEngine(ctx, xc, yc, ne_3d, r_3d, device)
     tr_wgs_utm = Transformer.from_crs("EPSG:4326", "EPSG:26912", always_xy=True)
-    mogul_xy = tr_wgs_utm.transform(LANDMARKS["mogul_sump"]["lon"], LANDMARKS["mogul_sump"]["lat"])
+    mogul_xy = tr_wgs_utm.transform(CACHE_375_LON, CACHE_375_LAT)
+    mil_xy = tr_wgs_utm.transform(LANDMARKS["millward_50"]["lon"], LANDMARKS["millward_50"]["lat"])
+    j175_xy = tr_wgs_utm.transform(LANDMARKS["jackson_175"]["lon"], LANDMARKS["jackson_175"]["lat"])
 
-    ff_s0 = FlowFieldGPU(sol_s0, ctx, ne_3d, model.wel_cells, set(), wsk_cells, elk_cells, device)
-    ff_s1 = FlowFieldGPU(sol_s1, ctx, ne_3d, model.wel_cells, {mogul_l1}, wsk_cells, elk_cells, device)
-    ff_s2 = FlowFieldGPU(sol_s2, ctx, ne_3d, model.wel_cells, {mogul_l1, mogul_l2}, wsk_cells, elk_cells, device)
-    ff_mil = FlowFieldGPU(sol_s1_mil, ctx, ne_3d, model.wel_cells, {millward_l1}, wsk_cells, elk_cells, device)
-    ff_cum = FlowFieldGPU(sol_cum, ctx, ne_3d, model.wel_cells, {mogul_l1, mogul_l2, millward_l1, j175_l1}, wsk_cells, elk_cells, device)
+    ff_s0 = FlowFieldGPU(sol_s0, ctx, ne_3d, model.wel_cells, set(), wsk_cells, elk_cells, device, sump_l1_sites=[])
+    ff_s1 = FlowFieldGPU(
+        sol_s1, ctx, ne_3d, model.wel_cells, {mogul_l1}, wsk_cells, elk_cells, device,
+        sump_l1_sites=[(mogul_xy[0], mogul_xy[1], q_150_m3d)],
+    )
+    ff_s2 = FlowFieldGPU(
+        sol_s2, ctx, ne_3d, model.wel_cells, {mogul_l1, mogul_l2}, wsk_cells, elk_cells, device,
+        sump_l1_sites=[(mogul_xy[0], mogul_xy[1], q_400_l1_m3d)],
+    )
+    ff_mil = FlowFieldGPU(
+        sol_s1_mil, ctx, ne_3d, model.wel_cells, {millward_l1}, wsk_cells, elk_cells, device,
+        sump_l1_sites=[(mil_xy[0], mil_xy[1], q_150_m3d)],
+    )
+    ff_cum = FlowFieldGPU(
+        sol_cum, ctx, ne_3d, model.wel_cells, {mogul_l1, mogul_l2, millward_l1, j175_l1}, wsk_cells, elk_cells, device,
+        sump_l1_sites=[
+            (mogul_xy[0], mogul_xy[1], q_400_l1_m3d),
+            (mil_xy[0], mil_xy[1], q_150_m3d),
+            (j175_xy[0], j175_xy[1], q_200_m3d),
+        ],
+    )
 
-    d1_s0, d2_s0, w1_s0, w2_s0 = engine.make_25m_denoms(ff_s0, sol_s0["h_m"][0])
-    d1_s1, d2_s1, w1_s1, w2_s1 = engine.make_25m_denoms(ff_s1, sol_s1["h_m"][0])
-    d1_s2, d2_s2, w1_s2, w2_s2 = engine.make_25m_denoms(ff_s2, sol_s2["h_m"][0])
-    d1_mil, d2_mil, w1_mil, w2_mil = engine.make_25m_denoms(ff_mil, sol_s1_mil["h_m"][0])
-    d1_cum, d2_cum, w1_cum, w2_cum = engine.make_25m_denoms(ff_cum, sol_cum["h_m"][0])
+    d1_s0, d2_s0, w1_s0, w2_s0 = engine.make_10m_smear_denoms(ff_s0, sol_s0["h_m"][0])
+    d1_s1, d2_s1, w1_s1, w2_s1 = engine.make_10m_smear_denoms(ff_s1, sol_s1["h_m"][0])
+    d1_s2, d2_s2, w1_s2, w2_s2 = engine.make_10m_smear_denoms(ff_s2, sol_s2["h_m"][0])
+    d1_mil, d2_mil, w1_mil, w2_mil = engine.make_10m_smear_denoms(ff_mil, sol_s1_mil["h_m"][0])
+    d1_cum, d2_cum, w1_cum, w2_cum = engine.make_10m_smear_denoms(ff_cum, sol_cum["h_m"][0])
 
-    # Pre-sample 2,000,000 primary smear birth coordinates
+    # Pre-sample 1,000,000 primary smear birth coordinates around 375 N. Cache (sigma=7.0 m, clip <= 15.0 m)
     bx_np, by_np = sample_primary_smear_births(N_POOL, xc, yc, ctx, tr_wgs_utm, rng)
     bz_off_np = rng.uniform(0.08, 1.0, size=N_POOL).astype(np.float32)
     birth_x_t = torch.from_numpy(bx_np).to(device)
     birth_y_t = torch.from_numpy(by_np).to(device)
     birth_z_off_t = torch.from_numpy(bz_off_np).to(device)
 
-    lam_60 = math.log(2.0) / HALF_LIFE_NOMINAL_D  # 0.01155245 d^-1
+    lam_nom = math.log(2.0) / HALF_LIFE_NOMINAL_D
+    lam_core = math.log(2.0) / CORE_HALF_LIFE_NOMINAL_D  # (12/40)*lam_nom = 0.30*lam_nom
 
-    # 3-year ambient spin-up (calibrated to 1,040 ppb L1 peak)
+    # 500-day ambient spin-up (calibrated to 360 ppb modern 2026 smear core L1 peak)
     spin_state, scale_g = run_spinup(
-        engine, ff_s0, d1_s0, d2_s0, w1_s0, birth_x_t, birth_y_t, birth_z_off_t, lam_60, TARGET_CORE_PEAK_PPB
+        engine, ff_s0, d1_s0, d2_s0, w1_s0, birth_x_t, birth_y_t, birth_z_off_t,
+        lam_nom, lam_core, TARGET_CORE_PEAK_2026_PPB,
     )
+    m_dot_g_day = float(N_EMIT_DAY * scale_g)
 
     # Branch into S0 (0 GPM), S1 (150 GPM), S2 (400 GPM)
     b_s0 = run_transport_branch(
         "S0_0gpm", engine, ff_s0, ff_s0, d1_s0, d2_s0, w1_s0, w2_s0, d1_s0, d2_s0, w1_s0, w2_s0,
-        spin_state, birth_x_t, birth_y_t, birth_z_off_t, scale_g, lam_60, SNAP_DAYS_LIST, tr_wgs_utm, mogul_xy,
+        spin_state, birth_x_t, birth_y_t, birth_z_off_t, scale_g, lam_nom, lam_core, SNAP_DAYS_LIST, tr_wgs_utm, mogul_xy,
     )
     b_s1 = run_transport_branch(
         "S1_150gpm", engine, ff_s1, ff_s0, d1_s1, d2_s1, w1_s1, w2_s1, d1_s0, d2_s0, w1_s0, w2_s0,
-        spin_state, birth_x_t, birth_y_t, birth_z_off_t, scale_g, lam_60, SNAP_DAYS_LIST, tr_wgs_utm, mogul_xy,
+        spin_state, birth_x_t, birth_y_t, birth_z_off_t, scale_g, lam_nom, lam_core, SNAP_DAYS_LIST, tr_wgs_utm, mogul_xy,
     )
     b_s2 = run_transport_branch(
         "S2_400gpm", engine, ff_s2, ff_s0, d1_s2, d2_s2, w1_s2, w2_s2, d1_s0, d2_s0, w1_s0, w2_s0,
-        spin_state, birth_x_t, birth_y_t, birth_z_off_t, scale_g, lam_60, SNAP_DAYS_LIST, tr_wgs_utm, mogul_xy,
+        spin_state, birth_x_t, birth_y_t, birth_z_off_t, scale_g, lam_nom, lam_core, SNAP_DAYS_LIST, tr_wgs_utm, mogul_xy,
     )
 
-    # 4. Fast Biodegradation Half-Life Sensitivity (t_1/2 = 30 d & 90 d, 500k pool)
-    print("\n[STEP 3] Running t_1/2 sensitivity (30 d & 90 d) + 50 S. Millward 100 ppb screening...")
+    # 4. Biodegradation Half-Life Sensitivity (t_1/2 = 7/25 d & 20/60 d, 500k pool)
+    print("\n[STEP 3] Running t_1/2 sensitivity (7/25 d & 20/60 d) + 50 S. Millward 100 ppb screening...")
     sens_results: dict[str, Any] = {}
     n_pool_sens = 500_000
-    ring_sens = 1000
+    ring_sens = 500
     emit_sens = n_pool_sens // ring_sens
     bx_s = birth_x_t[:n_pool_sens]
     by_s = birth_y_t[:n_pool_sens]
     bz_s = birth_z_off_t[:n_pool_sens]
     snap_sens = [0, DEWATER_DAYS, DEWATER_DAYS + RECOVERY_DAYS]
 
-    for hl_d in (30.0, 90.0):
+    for hl_d, core_hl_d in ((7.0, 25.0), (20.0, 60.0)):
         lam_hl = math.log(2.0) / hl_d
+        lam_core_hl = math.log(2.0) / core_hl_d
         st_hl, sc_hl = run_spinup(
-            engine, ff_s0, d1_s0, d2_s0, w1_s0, bx_s, by_s, bz_s, lam_hl, TARGET_CORE_PEAK_PPB,
-            spinup_days=730, n_pool=n_pool_sens, n_emit_day=emit_sens, ring_days=ring_sens,
+            engine, ff_s0, d1_s0, d2_s0, w1_s0, bx_s, by_s, bz_s, lam_hl, lam_core_hl, TARGET_CORE_PEAK_2026_PPB,
+            spinup_days=500, n_pool=n_pool_sens, n_emit_day=emit_sens, ring_days=ring_sens,
         )
         r_s0 = run_transport_branch(
             f"hl{int(hl_d)}_S0", engine, ff_s0, ff_s0, d1_s0, d2_s0, w1_s0, w2_s0, d1_s0, d2_s0, w1_s0, w2_s0,
-            st_hl, bx_s, by_s, bz_s, sc_hl, lam_hl, snap_sens, tr_wgs_utm, mogul_xy,
-            n_pool=n_pool_sens, n_emit_day=emit_sens, ring_days=ring_sens, start_ring_step=730, record_grids=False,
+            st_hl, bx_s, by_s, bz_s, sc_hl, lam_hl, lam_core_hl, snap_sens, tr_wgs_utm, mogul_xy,
+            n_pool=n_pool_sens, n_emit_day=emit_sens, ring_days=ring_sens, start_ring_step=500, record_grids=False,
         )
         r_s1 = run_transport_branch(
             f"hl{int(hl_d)}_S1", engine, ff_s1, ff_s0, d1_s1, d2_s1, w1_s1, w2_s1, d1_s0, d2_s0, w1_s0, w2_s0,
-            st_hl, bx_s, by_s, bz_s, sc_hl, lam_hl, snap_sens, tr_wgs_utm, mogul_xy,
-            n_pool=n_pool_sens, n_emit_day=emit_sens, ring_days=ring_sens, start_ring_step=730, record_grids=False,
+            st_hl, bx_s, by_s, bz_s, sc_hl, lam_hl, lam_core_hl, snap_sens, tr_wgs_utm, mogul_xy,
+            n_pool=n_pool_sens, n_emit_day=emit_sens, ring_days=ring_sens, start_ring_step=500, record_grids=False,
         )
         r_s2 = run_transport_branch(
             f"hl{int(hl_d)}_S2", engine, ff_s2, ff_s0, d1_s2, d2_s2, w1_s2, w2_s2, d1_s0, d2_s0, w1_s0, w2_s0,
-            st_hl, bx_s, by_s, bz_s, sc_hl, lam_hl, snap_sens, tr_wgs_utm, mogul_xy,
-            n_pool=n_pool_sens, n_emit_day=emit_sens, ring_days=ring_sens, start_ring_step=730, record_grids=False,
+            st_hl, bx_s, by_s, bz_s, sc_hl, lam_hl, lam_core_hl, snap_sens, tr_wgs_utm, mogul_xy,
+            n_pool=n_pool_sens, n_emit_day=emit_sens, ring_days=ring_sens, start_ring_step=500, record_grids=False,
         )
         sens_results[f"t_half_{int(hl_d)}d"] = {
             "half_life_days": hl_d,
-            "core_half_life_days": 2.0 * hl_d,
+            "core_half_life_days": core_hl_d,
             "S0": {"budget": r_s0["steady_dewater_budget"], "day365": r_s0["day365_snapshot"]},
             "S1": {"budget": r_s1["steady_dewater_budget"], "day365": r_s1["day365_snapshot"]},
             "S2": {"budget": r_s2["steady_dewater_budget"], "day365": r_s2["day365_snapshot"]},
@@ -1943,37 +1985,47 @@ def main() -> int:
 
     # 5. Secondary 50 S. Millward (~100 ppb smear) source + cumulative dewatering screening
     mil_bx_np, mil_by_np = sample_point_smear_births(
-        n_pool_sens, LANDMARKS["millward_50"]["lon"], LANDMARKS["millward_50"]["lat"], 30.0, tr_wgs_utm, rng
+        n_pool_sens, LANDMARKS["millward_50"]["lon"], LANDMARKS["millward_50"]["lat"], 8.0, tr_wgs_utm, rng, clip_r_m=18.0
     )
     mil_bx_t = torch.from_numpy(mil_bx_np).to(device)
     mil_by_t = torch.from_numpy(mil_by_np).to(device)
-    mil_xy = tr_wgs_utm.transform(LANDMARKS["millward_50"]["lon"], LANDMARKS["millward_50"]["lat"])
 
     st_mil, sc_mil = run_spinup(
-        engine, ff_s0, d1_s0, d2_s0, w1_s0, mil_bx_t, mil_by_t, bz_s, lam_60, 100.0,
-        spinup_days=730, n_pool=n_pool_sens, n_emit_day=emit_sens, ring_days=ring_sens,
+        engine, ff_s0, d1_s0, d2_s0, w1_s0, mil_bx_t, mil_by_t, bz_s, lam_nom, lam_core, 100.0,
+        spinup_days=500, n_pool=n_pool_sens, n_emit_day=emit_sens, ring_days=ring_sens,
     )
     mil_s0 = run_transport_branch(
         "Mil100_S0", engine, ff_s0, ff_s0, d1_s0, d2_s0, w1_s0, w2_s0, d1_s0, d2_s0, w1_s0, w2_s0,
-        st_mil, mil_bx_t, mil_by_t, bz_s, sc_mil, lam_60, snap_sens, tr_wgs_utm, mil_xy,
-        n_pool=n_pool_sens, n_emit_day=emit_sens, ring_days=ring_sens, start_ring_step=730, record_grids=False,
+        st_mil, mil_bx_t, mil_by_t, bz_s, sc_mil, lam_nom, lam_core, snap_sens, tr_wgs_utm, mil_xy,
+        n_pool=n_pool_sens, n_emit_day=emit_sens, ring_days=ring_sens, start_ring_step=500, record_grids=False,
     )
     mil_s1 = run_transport_branch(
         "Mil100_150g", engine, ff_mil, ff_s0, d1_mil, d2_mil, w1_mil, w2_mil, d1_s0, d2_s0, w1_s0, w2_s0,
-        st_mil, mil_bx_t, mil_by_t, bz_s, sc_mil, lam_60, snap_sens, tr_wgs_utm, mil_xy,
-        n_pool=n_pool_sens, n_emit_day=emit_sens, ring_days=ring_sens, start_ring_step=730, record_grids=False,
+        st_mil, mil_bx_t, mil_by_t, bz_s, sc_mil, lam_nom, lam_core, snap_sens, tr_wgs_utm, mil_xy,
+        n_pool=n_pool_sens, n_emit_day=emit_sens, ring_days=ring_sens, start_ring_step=500, record_grids=False,
     )
-    # Also test cumulative 750 GPM dewatering (Mogul 400 + Millward 150 + 175 N Jackson 200) on primary Mogul smear
-    # Run on the FULL 2.0M spin_state (all 1,000 ring-buffer age slots) for exact age coverage & monotonic WSK <= S2!
+    # Cumulative 750 GPM dewatering (375 N Cache 400 + Millward 150 + 175 N Jackson 200) on primary 375 N Cache smear
     cum_mog = run_transport_branch(
         "Mog_Cum750", engine, ff_cum, ff_s0, d1_cum, d2_cum, w1_cum, w2_cum, d1_s0, d2_s0, w1_s0, w2_s0,
-        spin_state, birth_x_t, birth_y_t, birth_z_off_t, scale_g, lam_60, snap_sens, tr_wgs_utm, mogul_xy,
+        spin_state, birth_x_t, birth_y_t, birth_z_off_t, scale_g, lam_nom, lam_core, snap_sens, tr_wgs_utm, mogul_xy,
         n_pool=N_POOL, n_emit_day=N_EMIT_DAY, ring_days=RING_DAYS, start_ring_step=SPINUP_DAYS, record_grids=False,
     )
 
     transport_elapsed_s = time.perf_counter() - t_tr0
 
-    # 6. Interpolate drawdown onto 25 m grid for NPZ & rendering (smooth bilinear on active cells, zeroed smoothly outside saturated zone)
+    # Hard Verification Assertions
+    assert 15.0 <= m_dot_g_day <= 75.0, f"Calibrated m_dot_g_day={m_dot_g_day:.2f} outside [15.0, 75.0]!"
+    assert b_s0["steady_dewater_budget"]["wsk_well_ppb"] < 0.5, (
+        f"S0 WSK well={b_s0['steady_dewater_budget']['wsk_well_ppb']} >= 0.5 ppb!"
+    )
+    s1_sump_ppb = b_s1["steady_dewater_budget"]["sump_raw_ppb"]
+    s2_sump_ppb = b_s2["steady_dewater_budget"]["sump_raw_ppb"]
+    assert 5.0 < s1_sump_ppb < 500.0, f"S1 sump_raw_ppb={s1_sump_ppb} outside (5, 500)!"
+    assert 5.0 < s2_sump_ppb < 500.0, f"S2 sump_raw_ppb={s2_sump_ppb} outside (5, 500)!"
+    s0_reach_m = b_s0["day365_snapshot"]["reach_5ppb_m"]
+    assert s0_reach_m < 250.0, f"S0 ambient >5 ppb reach={s0_reach_m:.1f} m >= 250 m!"
+
+    # 6. Interpolate drawdown onto 10 m grid for NPZ & rendering
     from scipy.interpolate import RegularGridInterpolator
 
     wet1_100 = (idomain[0] == 1) & (sol_s0["h_m"][0] > ctx["botm"][0] + 0.5) & (zone_id[0] != 9)
@@ -1985,34 +2037,38 @@ def main() -> int:
     dd150_interp = RegularGridInterpolator((yc[::-1], xc), dd150_raw[::-1, :], bounds_error=False, fill_value=0.0)
     dd400_interp = RegularGridInterpolator((yc[::-1], xc), dd400_raw[::-1, :], bounds_error=False, fill_value=0.0)
     dd400_l2_interp = RegularGridInterpolator((yc[::-1], xc), dd400_l2_raw[::-1, :], bounds_error=False, fill_value=0.0)
-    YY25, XX25 = np.meshgrid(engine.yc_25, engine.xc_25, indexing="ij")
-    pts25 = np.stack([YY25.ravel(), XX25.ravel()], axis=-1)
-    # Add Peaceman sub-cell logarithmic cone around Mogul inside r < 20.8 m (clamped to r_pit=18 m at pit face, r_sump=2 m at center for crisp 1.0/2.0 ft contours)
+    YY10, XX10 = np.meshgrid(engine.yc_10, engine.xc_10, indexing="ij")
+    pts10 = np.stack([YY10.ravel(), XX10.ravel()], axis=-1)
     mx_mog, my_mog = mogul_xy
-    dist_mog_25 = np.hypot(XX25 - mx_mog, YY25 - my_mog)
-    sub_150 = np.where(dist_mog_25 < PEACEMAN_R0_M, (q_150_m3d / (2.0 * math.pi * diag_s1["local_T_l1_m2d"])) * np.log(PEACEMAN_R0_M / np.maximum(dist_mog_25, 2.0)) * M_TO_FT, 0.0)
-    sub_400 = np.where(dist_mog_25 < PEACEMAN_R0_M, (q_400_l1_m3d / (2.0 * math.pi * diag_s2["local_T_l1_m2d"])) * np.log(PEACEMAN_R0_M / np.maximum(dist_mog_25, 2.0)) * M_TO_FT, 0.0)
-    dd_150_25 = gaussian_filter(dd150_interp(pts25).reshape(NY_25, NX_25) + sub_150, sigma=0.6).astype(np.float32)
-    dd_400_25 = gaussian_filter(dd400_interp(pts25).reshape(NY_25, NX_25) + sub_400, sigma=0.6).astype(np.float32)
-    dd_400_l2_25 = gaussian_filter(dd400_l2_interp(pts25).reshape(NY_25, NX_25), sigma=0.6).astype(np.float32)
+    dist_mog_10 = np.hypot(XX10 - mx_mog, YY10 - my_mog)
+    sub_150 = np.where(dist_mog_10 < PEACEMAN_R0_M, (q_150_m3d / (2.0 * math.pi * diag_s1["local_T_l1_m2d"])) * np.log(PEACEMAN_R0_M / np.maximum(dist_mog_10, 2.0)) * M_TO_FT, 0.0)
+    sub_400 = np.where(dist_mog_10 < PEACEMAN_R0_M, (q_400_l1_m3d / (2.0 * math.pi * diag_s2["local_T_l1_m2d"])) * np.log(PEACEMAN_R0_M / np.maximum(dist_mog_10, 2.0)) * M_TO_FT, 0.0)
+    dd_150_10 = gaussian_filter(dd150_interp(pts10).reshape(NY_10, NX_10) + sub_150, sigma=1.0).astype(np.float32)
+    dd_400_10 = gaussian_filter(dd400_interp(pts10).reshape(NY_10, NX_10) + sub_400, sigma=1.0).astype(np.float32)
+    dd_400_l2_10 = gaussian_filter(dd400_l2_interp(pts10).reshape(NY_10, NX_10), sigma=1.0).astype(np.float32)
 
-    # Also interpolate L1 Darcy velocities (m/d) onto 25 m grid for animated streamlines in renderer
-    def interp_25(arr_100: np.ndarray) -> np.ndarray:
+    def interp_10(arr_100: np.ndarray) -> np.ndarray:
         itp = RegularGridInterpolator((yc[::-1], xc), arr_100[::-1, :], bounds_error=False, fill_value=0.0)
-        return itp(pts25).reshape(NY_25, NX_25).astype(np.float32)
+        return itp(pts10).reshape(NY_10, NX_10).astype(np.float32)
 
-    vx_s0_25 = interp_25(sol_s0["qx"][0] / np.maximum(ne_3d[0], 0.05))
-    vy_s0_25 = interp_25(sol_s0["qy"][0] / np.maximum(ne_3d[0], 0.05))
-    vx_s1_25 = interp_25(sol_s1["qx"][0] / np.maximum(ne_3d[0], 0.05))
-    vy_s1_25 = interp_25(sol_s1["qy"][0] / np.maximum(ne_3d[0], 0.05))
-    vx_s2_25 = interp_25(sol_s2["qx"][0] / np.maximum(ne_3d[0], 0.05))
-    vy_s2_25 = interp_25(sol_s2["qy"][0] / np.maximum(ne_3d[0], 0.05))
+    vx_s0_10 = interp_10(sol_s0["qx"][0] / np.maximum(ne_3d[0], 0.05))
+    vy_s0_10 = interp_10(sol_s0["qy"][0] / np.maximum(ne_3d[0], 0.05))
+    vx_s1_10 = interp_10(sol_s1["qx"][0] / np.maximum(ne_3d[0], 0.05))
+    vy_s1_10 = interp_10(sol_s1["qy"][0] / np.maximum(ne_3d[0], 0.05))
+    vx_s2_10 = interp_10(sol_s2["qx"][0] / np.maximum(ne_3d[0], 0.05))
+    vy_s2_10 = interp_10(sol_s2["qy"][0] / np.maximum(ne_3d[0], 0.05))
 
-    # Save gpu_jackson_benzene.npz
+    # Save gpu_jackson_benzene.npz (with explicit 10 m grid metadata keys!)
     np.savez_compressed(
         OUT_BENZENE_NPZ,
-        xc_25=engine.xc_25.astype(np.float64),
-        yc_25=engine.yc_25.astype(np.float64),
+        xc_10=engine.xc_10.astype(np.float64),
+        yc_10=engine.yc_10.astype(np.float64),
+        x_min=np.float64(X_MIN_10),
+        y_max=np.float64(Y_MAX_10),
+        dx=np.float64(DX_10),
+        nx=np.int32(NX_10),
+        ny=np.int32(NY_10),
+        b_mix_m=np.float32(B_MIX_M),
         snap_days=np.array(SNAP_DAYS_LIST, dtype=np.int32),
         conc_l1_s0=b_s0["conc_l1"],
         conc_l1_s1=b_s1["conc_l1"],
@@ -2020,16 +2076,16 @@ def main() -> int:
         conc_l2_s0=b_s0["conc_l2"],
         conc_l2_s1=b_s1["conc_l2"],
         conc_l2_s2=b_s2["conc_l2"],
-        drawdown_150_l1_ft_25=dd_150_25,
-        drawdown_400_l1_ft_25=dd_400_25,
-        drawdown_400_l2_ft_25=dd_400_l2_25,
-        vx_s0_25=vx_s0_25,
-        vy_s0_25=vy_s0_25,
-        vx_s1_25=vx_s1_25,
-        vy_s1_25=vy_s1_25,
-        vx_s2_25=vx_s2_25,
-        vy_s2_25=vy_s2_25,
-        wet_l1_25=w1_s0.astype(np.uint8),
+        drawdown_150_l1_ft_10=dd_150_10,
+        drawdown_400_l1_ft_10=dd_400_10,
+        drawdown_400_l2_ft_10=dd_400_l2_10,
+        vx_s0_10=vx_s0_10,
+        vy_s0_10=vy_s0_10,
+        vx_s1_10=vx_s1_10,
+        vy_s1_10=vy_s1_10,
+        vx_s2_10=vx_s2_10,
+        vy_s2_10=vy_s2_10,
+        wet_l1_10=w1_s0.astype(np.uint8),
         sump_ppb_s0=np.array([r["sump_ppb"] for r in b_s0["timeseries"]], dtype=np.float32),
         sump_ppb_s1=np.array([r["sump_ppb"] for r in b_s1["timeseries"]], dtype=np.float32),
         sump_ppb_s2=np.array([r["sump_ppb"] for r in b_s2["timeseries"]], dtype=np.float32),
@@ -2039,12 +2095,11 @@ def main() -> int:
     print(f"\n[EXPORT] Saved {OUT_BENZENE_NPZ} ({OUT_BENZENE_NPZ.stat().st_size / (1024*1024):.2f} MB)")
 
     # Render QA plot
-    render_qa_figure(OUT_QA_PNG, engine.xc_25, engine.yc_25, dd_150_25, dd_400_25, b_s0, b_s1, b_s2, tr_wgs_utm)
+    render_qa_figure(OUT_QA_PNG, engine.xc_10, engine.yc_10, dd_150_10, dd_400_10, b_s0, b_s1, b_s2, tr_wgs_utm)
 
     # Build compact JSON (< 150 KB)
     def compact_ts(ts_list: list[dict[str, Any]]) -> list[dict[str, Any]]:
-        # Keep every 2nd snapshot + key days (0, 36, 96, 180, 365, 425, 545, 730) -> ~34 points
-        keep_days = {0, 12, 24, 36, 60, 96, 144, 180, 240, 300, 365, 377, 401, 449, 509, 605, 730}
+        keep_days = {0, 12, 24, 36, 60, 96, 144, 180, 240, 300, 365, 377, 401, 449, 509, 545}
         return [
             {
                 "day": r["day"],
@@ -2055,6 +2110,7 @@ def main() -> int:
                 "biodeg_g_day": r["biodeg_g_day"],
                 "area_gt5_ha": r["area_gt5_ha"],
                 "reach_5ppb_m": r["reach_5ppb_m"],
+                "cache_235_ppb": r["receptors_ppb"]["cache_235_l1"],
                 "millward_50_ppb": r["receptors_ppb"]["millward_50_l1"],
                 "jackson_175_ppb": r["receptors_ppb"]["jackson_175_l1"],
                 "wsk_ppb": r["wsk_well_ppb"],
@@ -2064,10 +2120,15 @@ def main() -> int:
         ]
 
     total_wall = time.perf_counter() - t_wall0
+    fc_depl_s1_pct = diag_s1["flat_creek_depletion_pct_of_pump"]
+    fc_depl_s2_pct = diag_s2["flat_creek_depletion_pct_of_pump"]
+    fc_basin_s1_pct = diag_s1["flat_creek_basin_depletion_pct_of_pump"]
+    fc_basin_s2_pct = diag_s2["flat_creek_basin_depletion_pct_of_pump"]
+
     report = {
         "generated_at": utc_now_iso(),
         "model_id": "model3_jackson_benzene_dewatering",
-        "title": "Downtown Jackson Benzene Plume & Active Construction Dewatering (3D GPU FV + 2M 25 m RWPT)",
+        "title": "Downtown Jackson Benzene Plume & Active Construction Dewatering (3D GPU FV + 1.0M 10 m RWPT)",
         "gpu_device": gpu_name,
         "pytorch_version": torch.__version__,
         "runtime_seconds": {
@@ -2079,9 +2140,13 @@ def main() -> int:
             "flow_grid_shape": [6, 490, 355],
             "flow_cell_m": 100.0,
             "flow_k_source": "gpu_flow_233sp.npz (inverted Spatial-K)",
-            "conc_grid_shape": [NY_25, NX_25],
-            "conc_cell_m": DX_25,
-            "conc_bbox_utm12n": [X_MIN_25, Y_MIN_25, X_MAX_25, Y_MAX_25],
+            "conc_grid_shape": [NY_10, NX_10],
+            "dx_m": DX_10,
+            "conc_cell_m": DX_10,
+            "b_mix_m": B_MIX_M,
+            "pit_capture_radius_m": PIT_CAPTURE_RADIUS_M,
+            "pit_area_m2": PIT_AREA_M2,
+            "conc_bbox_utm12n": [X_MIN_10, Y_MIN_10, X_MAX_10, Y_MAX_10],
             "n_particles": N_POOL,
             "dt_days": DT_DAYS,
             "spinup_days": SPINUP_DAYS,
@@ -2091,35 +2156,72 @@ def main() -> int:
             "retardation_R": {"zones_1_2_3_7_8": 1.6, "zones_4_5_6_9": 2.0},
             "biodegradation_nominal": {
                 "half_life_days": HALF_LIFE_NOMINAL_D,
-                "lambda_d_inv": round(lam_60, 6),
+                "lambda_d_inv": round(lam_nom, 6),
                 "o2_depleted_core_threshold_ppb": CORE_CONC_THRESH_PPB,
-                "o2_depleted_core_half_life_days": 2.0 * HALF_LIFE_NOMINAL_D,
+                "o2_depleted_core_half_life_days": CORE_HALF_LIFE_NOMINAL_D,
+                "o2_depleted_core_lambda_d_inv": round(lam_core, 6),
                 "method": "zero_variance_continuous_mass_decay",
             },
             "smear_source": {
-                "label": "Mogul / Teton Texaco LNAPL smear (417 N Glenwood to 235 N Cache)",
-                "bbox_wgs84": [SMEAR_LON_MIN, SMEAR_LAT_MIN, SMEAR_LON_MAX, SMEAR_LAT_MAX],
-                "calibrated_l1_peak_ppb": TARGET_CORE_PEAK_PPB,
+                "label": "375 N. Cache St. (WDEQ 0-003436 Teton Texaco / Mogul Capital) tank-pit LNAPL smear",
+                "wdeq_id": "0-003436",
+                "center_wgs84": [CACHE_375_LON, CACHE_375_LAT],
+                "center_utm12n": [round(mogul_xy[0], 1), round(mogul_xy[1], 1)],
+                "mf6_rc": [223, 147],
+                "sigma_m": SMEAR_SIGMA_M,
+                "clip_radius_m": SMEAR_CLIP_R_M,
+                "historical_peak_1989_1992_ppb": HISTORICAL_CORE_PEAK_PPB,
+                "calibrated_l1_peak_ppb": TARGET_CORE_PEAK_2026_PPB,
                 "epa_mcl_ppb": EPA_MCL_PPB,
-                "peak_multiple_mcl": round(TARGET_CORE_PEAK_PPB / EPA_MCL_PPB, 1),
-                "calibrated_dissolution_g_day": round(N_EMIT_DAY * scale_g, 2),
+                "peak_multiple_mcl": round(TARGET_CORE_PEAK_2026_PPB / EPA_MCL_PPB, 1),
+                "calibrated_dissolution_g_day": round(m_dot_g_day, 2),
             },
             "municipal_wells_preserved": {
                 "west_snow_king_P69746_0W": {"rc": [234, 137], "layers": [2, 3], "rate_gpm": -538.2},
                 "elk_refuge_wellfield": {"rc_range": "r=222..225, c=158..161", "layers": [3, 4], "rate_gpm": -2343.8},
             },
         },
+        "calibration": {
+            "target_core_peak_2026_ppb": TARGET_CORE_PEAK_2026_PPB,
+            "historical_peak_1989_1992_ppb": HISTORICAL_CORE_PEAK_PPB,
+            "calibrated_m_dot_g_day": round(m_dot_g_day, 2),
+            "b_mix_m": B_MIX_M,
+            "dx_m": DX_10,
+            "t_half_oxic_days": HALF_LIFE_NOMINAL_D,
+            "t_half_core_days": CORE_HALF_LIFE_NOMINAL_D,
+            "s0_ambient_reach_5ppb_m": b_s0["day365_snapshot"]["reach_5ppb_m"],
+            "s0_ambient_reach_5ppb_ft": b_s0["day365_snapshot"]["reach_5ppb_ft"],
+            "s0_wsk_well_ppb": b_s0["steady_dewater_budget"]["wsk_well_ppb"],
+            "wsk_municipal_compliance": "ND (<0.5 ppb)",
+        },
+        "receptors": {
+            "S0_0gpm": {
+                **b_s0["day365_snapshot"]["receptors_ppb"],
+                "wsk_well_ppb": b_s0["steady_dewater_budget"]["wsk_well_ppb"],
+            },
+            "S1_150gpm": {
+                **b_s1["day365_snapshot"]["receptors_ppb"],
+                "wsk_well_ppb": b_s1["steady_dewater_budget"]["wsk_well_ppb"],
+                "sump_raw_ppb": b_s1["steady_dewater_budget"]["sump_raw_ppb"],
+            },
+            "S2_400gpm": {
+                **b_s2["day365_snapshot"]["receptors_ppb"],
+                "wsk_well_ppb": b_s2["steady_dewater_budget"]["wsk_well_ppb"],
+                "sump_raw_ppb": b_s2["steady_dewater_budget"]["sump_raw_ppb"],
+            },
+        },
         "screening_caveats": {
             "west_snow_king_well": (
-                "Unmitigated continuous-smear screening bound (3,878 g/d LNAPL flux); "
-                "real Town of Jackson municipal tap water at West Snow King Well tests "
-                "Non-Detect (ND) for benzene due to historical UST source remediation, "
-                "deep casing/screen protection, and in-situ attenuation."
+                f"Calibrated 10 m 375 N. Cache smear model ({m_dot_g_day:.1f} g/d residual LNAPL flux, "
+                f"b_mix = {B_MIX_M:.1f} m, t1/2 = {HALF_LIFE_NOMINAL_D:.0f}/{CORE_HALF_LIFE_NOMINAL_D:.0f} d) "
+                f"yields Non-Detect (<0.5 ppb; modeled {b_s0['steady_dewater_budget']['wsk_well_ppb']:.4f} ppb) "
+                f"at West Snow King Well (P69746.0W), matching Town of Jackson PWSID WY5600213 compliance monitoring."
             ),
             "flat_creek_depletion_scope": (
-                "Headline 40.2% induced Flat Creek depletion applies to the downtown gaining "
-                "Flat Creek reach (r=215..223, gid in {5,6}); full Flat Creek basin depletion "
-                "(all Flat Creek cells gid in {5,6}) is ~79.8–79.9% of pumped flow."
+                f"Induced Flat Creek depletion on the downtown gaining reach (r=215..223, gid in {{5,6}}) "
+                f"is {fc_depl_s1_pct:.1f}% (150 GPM) to {fc_depl_s2_pct:.1f}% (400 GPM) of pumped flow; "
+                f"full Flat Creek basin depletion (all Flat Creek cells gid in {{5,6}}) is "
+                f"{fc_basin_s1_pct:.1f}%–{fc_basin_s2_pct:.1f}% of pumped flow."
             ),
         },
         "landmarks": LANDMARKS,
@@ -2153,23 +2255,23 @@ def main() -> int:
                 "pump_gpm": 0.0,
                 "steady_dewater_budget": b_s0["steady_dewater_budget"],
                 "day365_snapshot": b_s0["day365_snapshot"],
-                "day730_recovery": b_s0["day730_recovery"],
+                "day545_recovery": b_s0["day545_recovery"],
                 "timeseries": compact_ts(b_s0["timeseries"]),
             },
             "S1_150gpm": {
-                "label": "150 GPM Moderate Dewatering (L1 Mogul)",
+                "label": "150 GPM Moderate Dewatering (L1 375 N. Cache)",
                 "pump_gpm": 150.0,
                 "steady_dewater_budget": b_s1["steady_dewater_budget"],
                 "day365_snapshot": b_s1["day365_snapshot"],
-                "day730_recovery": b_s1["day730_recovery"],
+                "day545_recovery": b_s1["day545_recovery"],
                 "timeseries": compact_ts(b_s1["timeseries"]),
             },
             "S2_400gpm": {
-                "label": "400 GPM Heavy Dewatering (65% L1 + 35% L2 Mogul)",
+                "label": "400 GPM Heavy Dewatering (65% L1 + 35% L2 375 N. Cache)",
                 "pump_gpm": 400.0,
                 "steady_dewater_budget": b_s2["steady_dewater_budget"],
                 "day365_snapshot": b_s2["day365_snapshot"],
-                "day730_recovery": b_s2["day730_recovery"],
+                "day545_recovery": b_s2["day545_recovery"],
                 "timeseries": compact_ts(b_s2["timeseries"]),
             },
         },
@@ -2186,14 +2288,18 @@ def main() -> int:
                 },
             },
             "cumulative_3site_750gpm_on_mogul_plume": {
-                "sites": "Mogul 400 GPM + 50 S. Millward 150 GPM + 175 N. Jackson St 200 GPM",
+                "sites": "375 N. Cache 400 GPM + 50 S. Millward 150 GPM + 175 N. Jackson St 200 GPM",
                 "budget": cum_mog["steady_dewater_budget"],
                 "day365": cum_mog["day365_snapshot"],
             },
         },
     }
 
-    payload = (json.dumps(report, indent=2) + "\n").encode("utf-8")
+    payload_str = json.dumps(report, indent=2) + "\n"
+    lower_str = payload_str.lower()
+    for bad in ("tetonscroll", "tscroll", "/hd2/", "/srv/work/"):
+        assert bad not in lower_str, f"Forbidden token {bad!r} found in JSON output!"
+    payload = payload_str.encode("utf-8")
     assert len(payload) < 150_000, f"JSON too large: {len(payload)} bytes >= 150 KB"
     write_atomic(OUT_JSON, payload)
     print(f"[EXPORT] Saved {OUT_JSON} ({len(payload) / 1024:.1f} KB)")

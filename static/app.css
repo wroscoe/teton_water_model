@@ -693,12 +693,30 @@ summary:focus-visible {
    Map Stage & Leaflet Overrides
    ============================================================ */
 
-.map-stage {
-  flex: 1;
-  position: relative;
+.explore-main {
+  flex: 1 1 auto;
   min-width: 0;
+  min-height: 0;
   height: 100%;
+  display: flex;
+  flex-direction: column;
+  position: relative;
+  overflow: hidden;
+}
+
+.map-stage {
+  flex: 1 1 0%;
+  min-width: 0;
+  min-height: 260px;
+  position: relative;
+  overflow: hidden;
   background: #ebeae4;
+}
+
+.verified-source-pin-icon {
+  background: transparent;
+  border: 0;
+  line-height: 0;
 }
 
 .map-canvas {
@@ -3917,6 +3935,12 @@ summary:focus-visible {
 .ft-tick.is-active::before {
   background: var(--river);
   height: 5px;
+}
+
+@media (max-width: 560px) {
+  .ft-tick[data-day="1"] {
+    display: none;
+  }
 }
 
 .flow-metric-stream .flow-metric-v {
@@ -7279,6 +7303,415 @@ body,
   padding: 10px 14px 14px 14px;
 }
 
+/* ============================================================
+   Wave 2: 3-Mode Explorer Shell, Docked Transect, 3D Flow & Hazard Bands
+   ============================================================ */
+
+.rail-section-mode {
+  padding: 10px 12px 9px;
+  background: var(--surface);
+}
+
+.explore-mode-bar {
+  display: grid;
+  grid-template-columns: 0.78fr 1.14fr 1.08fr;
+  width: 100%;
+  overflow: visible;
+  padding: 2px;
+  gap: 2px;
+}
+
+.explore-mode-bar .segmented-btn {
+  padding: 5px 3px;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.15;
+  text-align: center;
+  white-space: nowrap;
+  letter-spacing: -0.01em;
+}
+
+.explore-mode-bar .segmented-btn.is-active {
+  background: var(--ink);
+  color: #ffffff;
+  box-shadow: 0 1px 2px rgba(29, 35, 32, 0.16);
+}
+
+.explore-mode-caption {
+  margin-top: 6px;
+  font-size: 11px;
+  line-height: 1.35;
+  color: var(--ink-muted);
+}
+
+/* Mode visibility rules */
+#view-explore[data-mode="timeline"] #rail-panel-flow3d,
+#view-explore[data-mode="timeline"] #rail-panel-lab {
+  display: none;
+}
+
+#view-explore[data-mode="flow3d"] #rail-panel-lab,
+#view-explore[data-mode="flow3d"] #valley-scenario-block,
+#view-explore[data-mode="flow3d"] #dewatering-gpm-wrap,
+#view-explore[data-mode="flow3d"] #valley-scrubber,
+#view-explore[data-mode="flow3d"] #sync-wells-year-row {
+  display: none;
+}
+
+#view-explore[data-mode="lab"] #rail-panel-plumes,
+#view-explore[data-mode="lab"] #valley-scrubber,
+#view-explore[data-mode="lab"] #sync-wells-year-row {
+  display: none;
+}
+
+/* 3-Level Groundwater Flow Controls */
+.rail-heading-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.rail-heading-row .rail-heading {
+  margin-bottom: 0;
+}
+
+.rail-status-tag {
+  font-size: 10.5px;
+  font-weight: 600;
+  color: var(--river);
+  background: var(--river-soft);
+  padding: 1px 6px;
+  border-radius: 2px;
+  white-space: nowrap;
+}
+
+.flow-depth-bar {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 4px;
+  margin-bottom: 8px;
+}
+
+.flow-depth-btn {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 5px 6px;
+  font-size: 11.4px;
+  font-weight: 500;
+  color: var(--ink-secondary);
+  cursor: pointer;
+  text-align: center;
+  white-space: nowrap;
+  transition: background 120ms ease, border-color 120ms ease, color 120ms ease;
+}
+
+.flow-depth-btn[data-flow-depth="all3"] {
+  grid-column: 1 / -1;
+}
+
+.flow-depth-btn:hover {
+  color: var(--ink);
+  border-color: var(--border-strong);
+  background: var(--surface-subtle);
+}
+
+.flow-depth-btn.is-active {
+  background: var(--ink);
+  border-color: var(--ink);
+  color: #ffffff;
+  font-weight: 600;
+}
+
+.flow-depth-legend {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 4px;
+  padding: 6px 7px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  margin-bottom: 5px;
+}
+
+.flow-depth-legend-item {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  min-width: 0;
+}
+
+.flow-depth-swatch {
+  display: block;
+  width: 100%;
+  height: 4px;
+  border-radius: 2px;
+}
+
+.flow-depth-label {
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--ink);
+  line-height: 1.15;
+}
+
+.flow-depth-role {
+  font-size: 10px;
+  color: var(--ink-muted);
+  line-height: 1.15;
+}
+
+/* Point-Source Lab Panel */
+.lab-instruction-banner {
+  margin: 0 0 8px 0;
+  padding: 6px 8px;
+  background: var(--river-soft);
+  border-left: 3px solid var(--river);
+  border-radius: 2px;
+  font-size: 11.4px;
+  line-height: 1.38;
+  color: var(--ink);
+}
+
+.lab-btn-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.btn-lab-reset {
+  font-size: 11.5px;
+  padding: 3px 6px;
+}
+
+/* Plume Style & Hazard Band Legend */
+.plume-control-block-first {
+  margin-top: 0;
+  margin-bottom: 9px;
+}
+
+.hazard-band-legend {
+  margin-top: 6px;
+  padding: 6px 8px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+
+.hazard-band-legend-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 6px;
+  margin-bottom: 5px;
+  font-size: 10.6px;
+  color: var(--ink-muted);
+}
+
+.hazard-band-legend-head strong {
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.hazard-band-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 4px 8px;
+}
+
+.hazard-band-item {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  font-size: 10.6px;
+  line-height: 1.25;
+}
+
+.hazard-band-chip {
+  width: 10px;
+  height: 10px;
+  border-radius: 2px;
+  flex-shrink: 0;
+  border: 1px solid rgba(29, 35, 32, 0.22);
+}
+
+.hazard-band-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.hazard-band-name {
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.hazard-band-range {
+  color: var(--ink-muted);
+  font-size: 10px;
+}
+
+.hazard-band-note {
+  margin: 5px 0 0 0;
+  font-size: 10.4px;
+  line-height: 1.32;
+  color: var(--ink-muted);
+}
+
+/* Sub-toggles & Live Tabular Readouts */
+.layer-row-sub {
+  padding-left: 18px;
+  padding-top: 2px;
+  padding-bottom: 2px;
+}
+
+.layer-row-sub .layer-label {
+  font-size: 12px;
+  color: var(--ink-secondary);
+}
+
+.rail-readout {
+  margin: 2px 0 4px 18px;
+  font-size: 11px;
+  line-height: 1.35;
+  color: var(--ink-muted);
+}
+
+/* Rail Transect Launcher */
+.rail-transect-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 7px;
+}
+
+.rail-transect-actions .btn-action {
+  flex: 1 1 auto;
+  text-align: center;
+}
+
+.btn-rail-preset-open {
+  height: 26px;
+  padding: 0 8px;
+  font-size: 11.5px;
+}
+
+.rail-transect-presets {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.transect-preset-chip {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 2px;
+  padding: 3px 6px;
+  font-size: 10.8px;
+  color: var(--ink-secondary);
+  cursor: pointer;
+  line-height: 1.25;
+}
+
+.transect-preset-chip:hover {
+  border-color: var(--river);
+  color: var(--river);
+  background: var(--river-soft);
+}
+
+/* Docked Below-Map Transect Split-Pane */
+#transect-dock {
+  height: 340px;
+  flex: 0 0 auto;
+  max-height: calc(100% - 260px);
+  border-top: 2px solid var(--ink-soft, #4b5563);
+  background: var(--paper, #f7f6f2);
+  z-index: 450;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+#transect-dock.is-hidden {
+  display: none;
+}
+
+#transect-dock.is-expanded {
+  height: 480px;
+  max-height: calc(100% - 220px);
+}
+
+#transect-dock > #transect-modal {
+  flex: 1 1 auto;
+  min-height: 0;
+  position: static;
+  width: 100%;
+  height: 100%;
+  box-shadow: none;
+  border: none;
+  border-radius: 0;
+}
+
+#transect-dock .tm-body {
+  flex: 1 1 0%;
+  min-height: 0;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+
+#transect-dock .tm-svg-stage {
+  flex: 1 1 0%;
+  min-height: 0;
+  width: 100%;
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+#transect-dock #tm-svg-host {
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+#transect-dock .tm-svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  max-width: 100%;
+  max-height: 100%;
+}
+
+#transect-dock #tm-footer-key {
+  flex: 0 0 auto;
+}
+
+/* Tablet layout tuning (760px - 1100px) */
+@media (max-width: 1100px) {
+  .map-stage {
+    min-height: 230px;
+  }
+
+  #transect-dock {
+    height: 300px;
+    max-height: calc(100% - 230px);
+  }
+
+  #transect-dock.is-expanded {
+    height: 420px;
+    max-height: calc(100% - 200px);
+  }
+}
+
 /* Tablet layout tuning (760px - 1024px) */
 @media (max-width: 1024px) {
   .plume-cursor-pill {
@@ -7288,8 +7721,13 @@ body,
 
 /* Phone layout (< 760px): STRICT Transect Hide + Zero Horizontal Overflow */
 @media (max-width: 759px) {
+  .map-stage {
+    min-height: 0;
+  }
+
   .valley-transect-btn,
   .valley-transect-tools .valley-transect-btn,
+  #transect-dock,
   #transect-modal,
   .transect-modal,
   .transect-modal-backdrop {

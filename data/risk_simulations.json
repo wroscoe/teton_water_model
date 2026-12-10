@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "generated_at": "2026-12-09T01:18:30Z",
+  "generated_at": "2026-12-09T20:45:43Z",
   "validation_summary": {
     "total_document_risks": 68,
     "simulated_risk_count": 37,
@@ -80,7 +80,7 @@
         "geol_class": 1,
         "class_label": "Coarse Snake River Alluvium / Outwash",
         "snapshot_count": 138,
-        "compute_ms": 42.3,
+        "compute_ms": 42.1,
         "d30_mean_mi": 0.06,
         "default_day": 365,
         "default_day_mean_mi": 0.69,
@@ -148,7 +148,7 @@
           "geol_class": 1,
           "class_label": "Coarse Snake River Alluvium / Outwash",
           "snapshot_count": 138,
-          "compute_ms": 44.1,
+          "compute_ms": 43.3,
           "d30_mean_mi": 0.05,
           "default_day": 365,
           "default_day_mean_mi": 0.73,
@@ -240,7 +240,7 @@
         "geol_class": 1,
         "class_label": "Coarse Snake River Alluvium / Outwash",
         "snapshot_count": 138,
-        "compute_ms": 37.5,
+        "compute_ms": 35.5,
         "d30_mean_mi": 0.06,
         "default_day": 30,
         "default_day_mean_mi": 0.06,
@@ -335,7 +335,7 @@
         "geol_class": 2,
         "class_label": "Floodplain / Overbank Alluvium",
         "snapshot_count": 138,
-        "compute_ms": 57.7,
+        "compute_ms": 58.1,
         "d30_mean_mi": 0.02,
         "default_day": 365,
         "default_day_mean_mi": 0.25,
@@ -414,7 +414,7 @@
         "geol_class": 2,
         "class_label": "Floodplain / Overbank Alluvium",
         "snapshot_count": 138,
-        "compute_ms": 62.4,
+        "compute_ms": 53.6,
         "d30_mean_mi": 0.12,
         "default_day": 365,
         "default_day_mean_mi": 1.26,
@@ -474,7 +474,7 @@
           "geol_class": 2,
           "class_label": "Floodplain / Overbank Alluvium",
           "snapshot_count": 138,
-          "compute_ms": 64.7,
+          "compute_ms": 53.3,
           "d30_mean_mi": 0.1,
           "default_day": 365,
           "default_day_mean_mi": 1.15,
@@ -550,7 +550,7 @@
         "geol_class": 2,
         "class_label": "Floodplain / Overbank Alluvium",
         "snapshot_count": 138,
-        "compute_ms": 11.5,
+        "compute_ms": 9.3,
         "d30_mean_mi": 0.01,
         "default_day": 365,
         "default_day_mean_mi": 0.01,
@@ -645,7 +645,7 @@
         "geol_class": 3,
         "class_label": "Alluvial Fan & Terrace Gravel",
         "snapshot_count": 138,
-        "compute_ms": 14.5,
+        "compute_ms": 15,
         "d30_mean_mi": 0.01,
         "default_day": 365,
         "default_day_mean_mi": 0.08,
@@ -730,7 +730,7 @@
         "geol_class": 4,
         "class_label": "Glacial Drift, Moraine & Loess",
         "snapshot_count": 138,
-        "compute_ms": 57.4,
+        "compute_ms": 63.4,
         "d30_mean_mi": 0,
         "default_day": 365,
         "default_day_mean_mi": 0.21,
@@ -899,7 +899,7 @@
         "geol_class": 2,
         "class_label": "Floodplain / Overbank Alluvium",
         "snapshot_count": 138,
-        "compute_ms": 29.9,
+        "compute_ms": 30.1,
         "d30_mean_mi": 0.11,
         "default_day": 365,
         "default_day_mean_mi": 0.48,
@@ -952,18 +952,18 @@
     },
     {
       "id": "mogul_benzene",
-      "label": "Mogul / N. Cache St. Benzene Plume",
-      "short_label": "Mogul / N. Cache",
+      "label": "375 N. Cache St. (Teton Texaco / Mogul) Benzene Plume",
+      "short_label": "375 N. Cache / Mogul",
       "area": "jackson",
-      "lon": -110.76298,
-      "lat": 43.48271,
+      "lon": -110.762408,
+      "lat": 43.484706,
       "default_contaminant": "benzene",
       "alternate_contaminants": [
         "nitrate"
       ],
       "default_release_level": "water_table",
       "default_depth_ft": 5.0,
-      "default_days": 365,
+      "default_days": 90,
       "recommended_transect_id": "jackson_flat_creek",
       "risk_ids": [
         "b3-r9",
@@ -975,30 +975,30 @@
         "Mogul development stormwater, Cache Creek Tube capacity, and municipal water/sewer demand",
         "Dewatering, historical benzene, and aquifer capacity risks at 50 S. Millward Street"
       ],
-      "narrative": "Documented petroleum hydrocarbon and carcinogenic benzene contamination in shallow Town of Jackson groundwater (3–5 ft bgs) inside WQMP Aquifer Protection Zone 1 at North Cache Street, migrating SW down-gradient directly toward impaired Flat Creek.",
-      "expected_behavior": "Buoyant upper-aquifer benzene (180-day aerobic half-life) migrates SW (224°, 22.4 ft/d) directly toward Flat Creek, with 100% captured by gaining Flat Creek within Year 1 (1st arrival Day 94) before biodegradation eliminates mass further downgradient. The 50 S. Millward Street variant (15 ft basement dewatering depth) similarly tracks WSW (99% Flat Creek capture starting Day 94) while intercepting 13 drinking-water wells inside Source Water Protection Zone 2.",
+      "narrative": "Residual petroleum hydrocarbon and benzene smear-zone contamination in shallow Town of Jackson alluvial groundwater (~2.5 m / 8.2 ft water-table smear) at 375 N. Cache St. (WDEQ 0-003436 Teton Texaco / Mogul Capital; tanks removed 1990, ORC applied 2003–2004) inside WQMP Aquifer Protection Zone 1, migrating WSW directly toward gaining Flat Creek.",
+      "expected_behavior": "Buoyant shallow water-table benzene (~10 ft / 3 m LNAPL smear cap; rapid aerobic biodegradation t½ ≈ 12 d in oxygenated gravel fringe, 40 d in O₂-depleted core) migrates WSW (242°, 16.2 ft/d) over a short ~140–230 m (460–750 ft) ambient footprint before stopping at gaining Flat Creek: 100% is captured by Flat Creek (1st arrival Day 25), with 0 drinking-water wells intercepted and West Snow King municipal well remaining Non-Detect (<0.5 ppb). The 50 S. Millward Street variant (15 ft basement dewatering depth) similarly tracks SW/WSW (100% Flat Creek capture starting Day 92, 0 drinking-water wells intercepted under ambient oxic decay).",
       "benchmark_metrics": {
-        "initial_speed_ft_day": 22.38,
-        "initial_azimuth_deg": 224.5,
-        "vadose_ft": 10.7,
-        "wt_ft": 6209.8,
-        "ground_ft": 6220.5,
-        "geol_class": 3,
-        "class_label": "Alluvial Fan & Terrace Gravel",
+        "initial_speed_ft_day": 16.23,
+        "initial_azimuth_deg": 241.5,
+        "vadose_ft": 8.2,
+        "wt_ft": 6213.8,
+        "ground_ft": 6222,
+        "geol_class": 2,
+        "class_label": "Floodplain / Overbank Alluvium",
         "snapshot_count": 138,
-        "compute_ms": 20.8,
-        "d30_mean_mi": 0.07,
-        "default_day": 365,
-        "default_day_mean_mi": 0.56,
+        "compute_ms": 8.5,
+        "d30_mean_mi": 0.06,
+        "default_day": 90,
+        "default_day_mean_mi": 0.14,
         "default_day_wells": 0,
-        "default_day_stream_capture_pct": 100,
-        "default_day_summary": "100% Flat Creek (1st arrival Day 94)",
-        "y1_mean_mi": 0.56,
-        "y1_p90_mi": 0.65,
-        "y5_mean_mi": 0.56,
-        "y5_p90_mi": 0.65,
-        "y1_mean_mass_pct": 64.9,
-        "y5_mean_mass_pct": 64.9,
+        "default_day_stream_capture_pct": 89.7,
+        "default_day_summary": "90% Flat Creek (1st arrival Day 25); 10% underflow",
+        "y1_mean_mi": 0.14,
+        "y1_p90_mi": 0.2,
+        "y5_mean_mi": 0.14,
+        "y5_p90_mi": 0.2,
+        "y1_mean_mass_pct": 12.4,
+        "y5_mean_mass_pct": 12.4,
         "y1_wells": 0,
         "y5_wells": 0,
         "earliest_well_day": null,
@@ -1014,7 +1014,7 @@
             "label": "Flat Creek",
             "count": 360,
             "pct": 100,
-            "earliestDay": 94
+            "earliestDay": 25
           }
         ],
         "by_stream_y5": [
@@ -1023,18 +1023,18 @@
             "label": "Flat Creek",
             "count": 360,
             "pct": 100,
-            "earliestDay": 94
+            "earliestDay": 25
           }
         ],
-        "stream_discharge_summary_y1": "100% Flat Creek (1st arrival Day 94)",
-        "stream_discharge_summary": "100% Flat Creek (1st arrival Day 94)"
+        "stream_discharge_summary_y1": "100% Flat Creek (1st arrival Day 25)",
+        "stream_discharge_summary": "100% Flat Creek (1st arrival Day 25)"
       },
       "published_validation": {
-        "published_benchmark": "WSP and Trihydro assessments (Mogul N. Cache St.) and POWJH 50 S. Millward comments confirm shallow groundwater benzene above WDEQ cleanup criteria in WQMP Aquifer Protection Zone 1 flowing SW/WSW toward Flat Creek and municipal wellhead attenuation zones.",
-        "model_output": "v₀=22.4 ft/d (az 224°), vadose 10.7 ft; Y1 mean 0.56 mi / Y5 0.56 mi; drinking wells: 0 (Y1) / 0 (Y5); Y5 discharge: 100% Flat Creek (1st arrival Day 94).",
+        "published_benchmark": "WDEQ Storage Tank Program File 0-003436 (375 N. Cache St., Teton Texaco / Mogul Capital), WSP/Trihydro assessments, and the 10 m downtown 3D GPU oxic-kinetics model (b_mix = 2.5 m / 8.2 ft; t½ = 12 d oxic fringe, 40 d core; Suarez & Rifai 1999) document a stabilized ~140–230 m (460–750 ft) ambient plume discharging into gaining Flat Creek with West Snow King municipal well (P69746.0W) at ND (<0.5 ppb), matching Town of Jackson PWSID WY5600213 compliance records.",
+        "model_output": "v₀=16.2 ft/d (az 242°), vadose 8.2 ft; Y1 mean 0.14 mi / Y5 0.14 mi; drinking wells: 0 (Y1) / 0 (Y5); Y5 discharge: 100% Flat Creek (1st arrival Day 25).",
         "agreement": "matches",
-        "discrepancy_note": "SW flow direction and near-total shallow capture into Flat Creek match site assessments; construction dewatering pumping (not modeled in steady-state ambient flow) would actively draw benzene plumes toward excavation sumps and storm-sewer discharges.",
-        "citation": "POWJH Mogul Letters (Mar 2025, Nov 2026); POWJH 50 S. Millward Comment Letter"
+        "discrepancy_note": "WSW trajectory, short ~140–230 m stabilized plume length, full shallow capture into gaining Flat Creek, and zero municipal well impact (WSK Well = ND <0.5 ppb) align with site records and the 10 m GPU model; active construction dewatering pumping (not modeled in steady-state ambient flow) would draw nearby smear-zone benzene into excavation sumps requiring GAC treatment prior to storm-sewer discharge.",
+        "citation": "WDEQ Storage Tank Program 0-003436 (375 N. Cache St.); Suarez & Rifai (1999); POWJH Mogul Letters (Mar 2025, Nov 2026); POWJH 50 S. Millward Comment Letter"
       },
       "secondary_variant": {
         "id": "millward_50",
@@ -1045,7 +1045,7 @@
         "default_contaminant": "benzene",
         "default_release_level": "deep_custom",
         "default_depth_ft": 15.0,
-        "default_days": 365,
+        "default_days": 90,
         "risk_ids": [
           "b3-r8"
         ],
@@ -1062,48 +1062,48 @@
           "geol_class": 3,
           "class_label": "Alluvial Fan & Terrace Gravel",
           "snapshot_count": 138,
-          "compute_ms": 10.1,
+          "compute_ms": 9.5,
           "d30_mean_mi": 0.07,
-          "default_day": 365,
-          "default_day_mean_mi": 0.42,
-          "default_day_wells": 2,
-          "default_day_stream_capture_pct": 98.9,
-          "default_day_summary": "99% Flat Creek (1st arrival Day 94); 1% underflow",
-          "y1_mean_mi": 0.42,
-          "y1_p90_mi": 0.5,
-          "y5_mean_mi": 0.43,
-          "y5_p90_mi": 0.5,
-          "y1_mean_mass_pct": 72.7,
-          "y5_mean_mass_pct": 72.4,
-          "y1_wells": 2,
-          "y5_wells": 13,
-          "earliest_well_day": 150,
-          "max_well_rel_conc_pct_y5": 1.8,
-          "y1_stream_capture_pct": 98.9,
-          "y5_stream_capture_pct": 99.4,
-          "underflow_pct_y1": 1.1,
-          "underflow_pct_y5": 0.6,
+          "default_day": 90,
+          "default_day_mean_mi": 0.21,
+          "default_day_wells": 0,
+          "default_day_stream_capture_pct": 0,
+          "default_day_summary": "0% stream capture (1% underflow past gaining stream)",
+          "y1_mean_mi": 0.39,
+          "y1_p90_mi": 0.48,
+          "y5_mean_mi": 0.39,
+          "y5_p90_mi": 0.48,
+          "y1_mean_mass_pct": 1.3,
+          "y5_mean_mass_pct": 1.3,
+          "y1_wells": 0,
+          "y5_wells": 0,
+          "earliest_well_day": null,
+          "max_well_rel_conc_pct_y5": 0,
+          "y1_stream_capture_pct": 100,
+          "y5_stream_capture_pct": 100,
+          "underflow_pct_y1": 0,
+          "underflow_pct_y5": 0,
           "boundary_exit_pct_y5": 0,
           "by_stream_y1": [
             {
               "id": "flat_creek",
               "label": "Flat Creek",
-              "count": 356,
-              "pct": 98.9,
-              "earliestDay": 94
+              "count": 360,
+              "pct": 100,
+              "earliestDay": 92
             }
           ],
           "by_stream_y5": [
             {
               "id": "flat_creek",
               "label": "Flat Creek",
-              "count": 358,
-              "pct": 99.4,
-              "earliestDay": 94
+              "count": 360,
+              "pct": 100,
+              "earliestDay": 92
             }
           ],
-          "stream_discharge_summary_y1": "99% Flat Creek (1st arrival Day 94); 1% underflow",
-          "stream_discharge_summary": "99% Flat Creek (1st arrival Day 94); 1% underflow"
+          "stream_discharge_summary_y1": "100% Flat Creek (1st arrival Day 92)",
+          "stream_discharge_summary": "100% Flat Creek (1st arrival Day 92)"
         }
       }
     },
@@ -1135,7 +1135,7 @@
         "geol_class": 3,
         "class_label": "Alluvial Fan & Terrace Gravel",
         "snapshot_count": 138,
-        "compute_ms": 67,
+        "compute_ms": 66.4,
         "d30_mean_mi": 0.09,
         "default_day": 365,
         "default_day_mean_mi": 1.76,
@@ -1690,17 +1690,17 @@
     "b3-r9": {
       "status": "simulated",
       "scenario_id": "mogul_benzene",
-      "scenario_label": "Mogul / N. Cache"
+      "scenario_label": "375 N. Cache / Mogul"
     },
     "b3-r10": {
       "status": "simulated",
       "scenario_id": "mogul_benzene",
-      "scenario_label": "Mogul / N. Cache"
+      "scenario_label": "375 N. Cache / Mogul"
     },
     "b3-r8": {
       "status": "simulated",
       "scenario_id": "mogul_benzene",
-      "scenario_label": "Mogul / N. Cache",
+      "scenario_label": "375 N. Cache / Mogul",
       "variant_id": "millward_50"
     },
     "b3-r14": {

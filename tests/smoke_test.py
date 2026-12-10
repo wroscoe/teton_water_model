@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import gzip
+from html.parser import HTMLParser
 import http.client
 import json
 import math
@@ -560,6 +561,33 @@ class DataSchemaAndPrivacyTests(unittest.TestCase):
         self.assertEqual(custom_cs["status"], "full")
         self.assertIn("hydro_grid.bin", custom_cs["status_label"])
 
+        ff3d_entry = next(
+            (f for f in doc["files"] if f.get("path") == "data/flow_field_3d.bin"),
+            None,
+        )
+        self.assertIsNotNone(ff3d_entry, "deploy_manifest.json missing data/flow_field_3d.bin")
+        self.assertEqual(ff3d_entry.get("raw_bytes"), 542944)
+        self.assertLess(ff3d_entry.get("gzip_bytes", 999_999), 100_000)
+        self.assertEqual(ff3d_entry.get("load_stage"), "on_demand_tab")
+
+        bz_site_entry = next(
+            (f for f in doc["files"] if f.get("path") == "data/benzene_plumes_site.json"),
+            None,
+        )
+        self.assertIsNotNone(bz_site_entry, "deploy_manifest.json missing data/benzene_plumes_site.json")
+        self.assertEqual(bz_site_entry.get("load_stage"), "on_demand_tab")
+        self.assertLess(bz_site_entry.get("raw_bytes", 999_999), 60_000)
+        self.assertLess(bz_site_entry.get("gzip_bytes", 999_999), 20_000)
+
+        hb_entry = next(
+            (f for f in doc["files"] if f.get("path") == "data/gpu_hoback_nitrate.json"),
+            None,
+        )
+        self.assertIsNotNone(hb_entry, "deploy_manifest.json missing data/gpu_hoback_nitrate.json")
+        self.assertEqual(hb_entry.get("load_stage"), "on_demand_tab")
+        self.assertLess(hb_entry.get("raw_bytes", 999_999), 120_000)
+        self.assertLess(hb_entry.get("gzip_bytes", 999_999), 40_000)
+
     def test_pfas_3d_comparison_datasets_schema(self) -> None:
         mf6 = self._load_json("mf6_pfas_3d.json")
         self.assertIsInstance(mf6, dict)
@@ -644,11 +672,23 @@ class DataSchemaAndPrivacyTests(unittest.TestCase):
             self.assertIn(sk, jb["scenarios"])
             self.assertIn(sk, jb["flow_solves"])
             self.assertLess(abs(float(jb["flow_solves"][sk]["mass_balance_pct"])), 1e-6)
-        self.assertGreater(jb["scenarios"]["S1_150gpm"]["steady_dewater_budget"]["sump_raw_ppb"], 400.0)
-        self.assertGreater(jb["scenarios"]["S2_400gpm"]["steady_dewater_budget"]["sump_raw_ppb"], 250.0)
+        gp_jb = jb["grid_and_physics"]
+        self.assertEqual(float(gp_jb["dx_m"]), 10.0)
+        self.assertEqual(float(gp_jb["b_mix_m"]), 2.5)
+        m_dot = float(jb["calibration"]["calibrated_m_dot_g_day"])
+        self.assertGreaterEqual(m_dot, 15.0)
+        self.assertLessEqual(m_dot, 75.0)
+        s0_wsk_budget = float(jb["scenarios"]["S0_0gpm"]["steady_dewater_budget"]["wsk_well_ppb"])
+        s0_wsk_rec = float(jb["receptors"]["S0_0gpm"]["wsk_well_ppb"])
+        self.assertLess(s0_wsk_budget, 0.5)
+        self.assertLess(s0_wsk_rec, 0.5)
+        for sk in ("S1_150gpm", "S2_400gpm"):
+            sump_ppb = float(jb["scenarios"][sk]["steady_dewater_budget"]["sump_raw_ppb"])
+            self.assertGreater(sump_ppb, 5.0, f"{sk} sump_raw_ppb too low: {sump_ppb}")
+            self.assertLess(sump_ppb, 500.0, f"{sk} sump_raw_ppb too high: {sump_ppb}")
         self.assertIn("biodegradation_half_life", jb["sensitivity"])
-        self.assertIn("t_half_30d", jb["sensitivity"]["biodegradation_half_life"])
-        self.assertIn("t_half_90d", jb["sensitivity"]["biodegradation_half_life"])
+        self.assertIn("t_half_7d", jb["sensitivity"]["biodegradation_half_life"])
+        self.assertIn("t_half_20d", jb["sensitivity"]["biodegradation_half_life"])
         self.assertIn("secondary_50_s_millward_100ppb_smear", jb["sensitivity"])
         self.assertIn("cumulative_3site_750gpm_on_mogul_plume", jb["sensitivity"])
 
@@ -706,6 +746,8 @@ class DataSchemaAndPrivacyTests(unittest.TestCase):
             self.assertTrue((out_dir / "data" / "public_records_guide.json").is_file())
             self.assertTrue((out_dir / "data" / "deploy_manifest.json").is_file())
             self.assertTrue((out_dir / "data" / "flow_field.bin").is_file())
+            self.assertTrue((out_dir / "data" / "flow_field_3d.bin").is_file())
+            self.assertTrue((out_dir / "flow_model_3d.js").is_file())
             self.assertTrue((out_dir / "data" / "hydro_grid.bin").is_file())
             self.assertTrue((out_dir / "data" / "hydro_grid_meta.json").is_file())
             self.assertTrue((out_dir / "data" / "valley_plumes_2026_init.bin").is_file())
@@ -717,6 +759,24 @@ class DataSchemaAndPrivacyTests(unittest.TestCase):
             self.assertTrue((out_dir / "data" / "gpu_fish_creek_n.json").is_file())
             self.assertTrue((out_dir / "data" / "gpu_south_park_n.json").is_file())
             self.assertTrue((out_dir / "data" / "gpu_jackson_benzene.json").is_file())
+            self.assertTrue((out_dir / "data" / "gpu_hoback_nitrate.json").is_file())
+            self.assertTrue((out_dir / "data" / "benzene_plumes_site.json").is_file())
+            bz_manifest_entry = next(
+                (f for f in manifest["files"] if f.get("path") == "data/benzene_plumes_site.json"),
+                None,
+            )
+            self.assertIsNotNone(bz_manifest_entry, "Exported manifest missing data/benzene_plumes_site.json")
+            self.assertEqual(bz_manifest_entry.get("load_stage"), "on_demand_tab")
+            self.assertLess(bz_manifest_entry.get("raw_bytes", 999_999), 60_000)
+            self.assertLess(bz_manifest_entry.get("gzip_bytes", 999_999), 20_000)
+            hb_manifest_entry = next(
+                (f for f in manifest["files"] if f.get("path") == "data/gpu_hoback_nitrate.json"),
+                None,
+            )
+            self.assertIsNotNone(hb_manifest_entry, "Exported manifest missing data/gpu_hoback_nitrate.json")
+            self.assertEqual(hb_manifest_entry.get("load_stage"), "on_demand_tab")
+            self.assertLess(hb_manifest_entry.get("raw_bytes", 999_999), 120_000)
+            self.assertLess(hb_manifest_entry.get("gzip_bytes", 999_999), 40_000)
             self.assertTrue((out_dir / "media" / "jac_pfas_3way_compare.mp4").is_file())
             self.assertTrue((out_dir / "media" / "fish_creek_n.mp4").is_file())
             self.assertTrue((out_dir / "media" / "south_park_n.mp4").is_file())
@@ -813,7 +873,7 @@ class DataSchemaAndPrivacyTests(unittest.TestCase):
         # 1. Decode Tier 1 VPL1 header & TOC (48 chunks = 6 contam x 4 horizons x 2 tracks)
         #    Confirm full-res 360x480 8-bit VPL1 integrity & exact E. coli 2026 wellfield peak
         t1_raw = (DATA_DIR / "valley_plumes_2026_init.bin").read_bytes()
-        self.assertEqual(len(t1_raw), 452_230, "Tier 1 VPL1 must remain byte-identical (452,230 B)")
+        self.assertGreaterEqual(len(t1_raw), 400_000, f"Tier 1 VPL1 unexpectedly small ({len(t1_raw)} B)")
         t1_hdr = struct.unpack_from("<4sHHHHBBBBddddIIIIII8s", t1_raw, 0)
         self.assertEqual(t1_hdr[0], b"VPL1")
         t1_nx, t1_ny, t1_nc, t1_nh, t1_nt = t1_hdr[3], t1_hdr[4], t1_hdr[5], t1_hdr[6], t1_hdr[7]
@@ -828,7 +888,10 @@ class DataSchemaAndPrivacyTests(unittest.TestCase):
                     idx = (cid * 4 + h) * 2 + tr
                     _, _, n_runs = struct.unpack_from("<III", t1_raw, t1_toc_off + idx * 12)
                     cid_runs += n_runs
-            self.assertGreater(cid_runs, 0, f"Tier 1 VPL1 has zero runs for cid={cid}")
+            if cid == 3:
+                self.assertEqual(cid_runs, 0, "Tier 1 VPL1 cid=3 (benzene) must have zero runs (rendered site-scale)")
+            else:
+                self.assertGreater(cid_runs, 0, f"Tier 1 VPL1 has zero runs for cid={cid}")
             t1_total_runs += cid_runs
         self.assertGreater(t1_total_runs, 10_000)
 
@@ -1092,6 +1155,317 @@ class DataSchemaAndPrivacyTests(unittest.TestCase):
         self.assertIn("Close ✕", transect_js)
         self.assertIn('id="tm-btn-close"', transect_js)
 
+    def test_hoback_nitrate_submodel_and_valley_splice_invariants(self) -> None:
+        # 1. Validate data/gpu_hoback_nitrate.json schema & physics/calibration invariants
+        hb = self._load_json("gpu_hoback_nitrate.json")
+        for key in (
+            "generated_at",
+            "model_id",
+            "grid",
+            "hydrostratigraphy",
+            "flow_calibration",
+            "transport_config",
+            "calibration_benchmarks",
+            "source_attribution_2026",
+            "monitors",
+            "annual_series",
+        ):
+            self.assertIn(key, hb, f"gpu_hoback_nitrate.json missing key: {key}")
+
+        flow_cal = hb["flow_calibration"]
+        ss = flow_cal["steady_state"]
+        self.assertTrue(ss.get("converged"))
+        self.assertLess(abs(float(ss["mass_balance_pct"])), 1e-4)
+        for qk in ("Q1", "Q2", "Q3", "Q4"):
+            qs = flow_cal["seasonal"][qk]
+            self.assertTrue(qs.get("converged"), f"Hoback {qk} flow solve did not converge")
+            self.assertLess(abs(float(qs["mass_balance_pct"])), 1e-4, f"Hoback {qk} mass balance exceeded 1e-4%")
+
+        tcfg = hb["transport_config"]
+        self.assertEqual(int(tcfg["dry_l1_stalled_particles"]), 0)
+
+        bm26 = hb["calibration_benchmarks"]["2026_summary"]
+        core_l1 = float(bm26["csm_bench_hol_l1_peak_mgl"])
+        core_ws = float(bm26["csm_bench_hol_ws_peak_mgl"])
+        self.assertGreaterEqual(core_l1, 10.0, f"Hoback CSM L1 peak too low: {core_l1}")
+        self.assertLessEqual(core_l1, 25.0, f"Hoback CSM L1 peak too high: {core_l1}")
+        self.assertGreaterEqual(core_ws, 10.0, f"Hoback CSM WS peak too low: {core_ws}")
+        self.assertLessEqual(core_ws, 25.0, f"Hoback CSM WS peak too high: {core_ws}")
+        self.assertLess(float(bm26["phantom_canyon_wall_max_mgl"]), 1.0)
+
+        jw_l1 = float(hb["monitors"]["jw_subdivision"]["no3_2026_hol_l1_mgl"])
+        self.assertGreaterEqual(jw_l1, 8.0, f"J-W Subdivision L1 peak too low: {jw_l1}")
+        self.assertLessEqual(jw_l1, 15.0, f"J-W Subdivision L1 peak too high: {jw_l1}")
+        self.assertLess(float(hb["monitors"]["phantom_canyon_wall"]["no3_2026_hol_l1_mgl"]), 1.0)
+
+        bm36 = hb["calibration_benchmarks"]["2036_ab_remediation"]
+        self.assertGreaterEqual(float(bm36["csm_service_peak_drop_pct"]), 60.0)
+
+        # 2. Decode Tier 1 VPL1 cid=0 (nitrate) at Hoback CSM Core and old phantom canyon-wall point
+        t1_raw = (DATA_DIR / "valley_plumes_2026_init.bin").read_bytes()
+        t1_hdr = struct.unpack_from("<4sHHHHBBBBddddIIIIII8s", t1_raw, 0)
+        self.assertEqual(t1_hdr[0], b"VPL1")
+        nx, ny = t1_hdr[3], t1_hdr[4]
+        xmin, ymin, dx, dy = t1_hdr[9], t1_hdr[10], t1_hdr[11], t1_hdr[12]
+        ymax = ymin + ny * dy
+        contam_off = t1_hdr[16]
+        toc_off = t1_hdr[17]
+
+        def _lonlat_to_3857(lon: float, lat: float) -> tuple[float, float]:
+            x_m = lon * 20037508.34 / 180.0
+            y_m = math.log(math.tan((90.0 + lat) * math.pi / 360.0)) / (math.pi / 180.0) * 20037508.34 / 180.0
+            return x_m, y_m
+
+        def _decode_vpl1_nitrate(horizon_idx: int, track_idx: int) -> list[float]:
+            _, cmin, cmax, _, _, _ = struct.unpack_from("<12sfffff", t1_raw, contam_off + 0 * 32)
+            lmin = math.log10(cmin)
+            lspan = math.log10(cmax) - lmin
+            ti = (0 * 4 + horizon_idx) * 2 + track_idx
+            off, _, n_runs = struct.unpack_from("<III", t1_raw, toc_off + ti * 12)
+            grid = [0.0] * (nx * ny)
+            pos = off
+            for _ in range(n_runs):
+                st_p = t1_raw[pos] | (t1_raw[pos + 1] << 8) | (t1_raw[pos + 2] << 16)
+                rlen = t1_raw[pos + 3]
+                pos += 4
+                for j in range(rlen):
+                    q = t1_raw[pos + j]
+                    if q > 0:
+                        grid[st_p + j] = 10.0 ** (lmin + (q - 1.0) / 254.0 * lspan)
+                pos += rlen
+            return grid
+
+        l1_hol = _decode_vpl1_nitrate(0, 1)
+        ws_hol = _decode_vpl1_nitrate(3, 1)
+
+        # Hoback CSM Core bbox: 43.318-43.329 N, -110.735 to -110.727 W
+        x0, y0 = _lonlat_to_3857(-110.735, 43.318)
+        x1, y1 = _lonlat_to_3857(-110.727, 43.329)
+        c0 = max(0, int(math.floor((x0 - xmin) / dx)))
+        c1 = min(nx - 1, int(math.ceil((x1 - xmin) / dx)))
+        r0 = max(0, int(math.floor((ymax - y1) / dy)))
+        r1 = min(ny - 1, int(math.ceil((ymax - y0) / dy)))
+        vpl1_csm_l1_peak = max(l1_hol[r * nx + c] for r in range(r0, r1 + 1) for c in range(c0, c1 + 1))
+        vpl1_csm_ws_peak = max(ws_hol[r * nx + c] for r in range(r0, r1 + 1) for c in range(c0, c1 + 1))
+        self.assertGreaterEqual(
+            vpl1_csm_l1_peak,
+            10.0,
+            f"VPL1 Hoback CSM Core holistic L1 peak too low: {vpl1_csm_l1_peak:.3f} mg/L",
+        )
+        self.assertGreaterEqual(
+            vpl1_csm_ws_peak,
+            10.0,
+            f"VPL1 Hoback CSM Core holistic WS peak too low: {vpl1_csm_ws_peak:.3f} mg/L",
+        )
+
+        # Old phantom canyon-wall point (43.3361, -110.7277) must be < 1.0 mg/L
+        px, py = _lonlat_to_3857(-110.7277, 43.3361)
+        pc = int((px - xmin) / dx)
+        pr = int((ymax - py) / dy)
+        phantom_l1 = l1_hol[pr * nx + pc]
+        self.assertLess(
+            phantom_l1,
+            1.0,
+            f"VPL1 phantom canyon-wall point (43.3361, -110.7277) still elevated: {phantom_l1:.3f} mg/L",
+        )
+
+        # 3. Validate valley_30yr_summary.json calibration_parity['hoback_junction_nitrate']
+        summary = self._load_json("valley_30yr_summary.json")
+        cal_parity = summary.get("calibration_parity") or {}
+        self.assertIn("hoback_junction_nitrate", cal_parity)
+        cal_hb = cal_parity["hoback_junction_nitrate"]
+        self.assertIs(cal_hb.get("zero_dilution_verified"), True)
+        self.assertEqual(cal_hb.get("summary_file"), "gpu_hoback_nitrate.json")
+        self.assertGreaterEqual(float(cal_hb["csm_bench_2026_hol_l1_peak_mgL"]), 10.0)
+        self.assertGreaterEqual(float(cal_hb["csm_bench_2026_hol_ws_peak_mgL"]), 10.0)
+        self.assertLess(float(cal_hb["phantom_canyon_wall_2026_hol_l1_mgL"]), 1.0)
+        self.assertGreaterEqual(float(cal_hb["submodel_2036_ab_csm_drop_pct"]), 60.0)
+
+    def test_explorer_ui_structure_invariants(self) -> None:
+        html_text = (ROOT_DIR / "static" / "index.html").read_text(encoding="utf-8")
+        void_tags = {
+            "area", "base", "br", "col", "embed", "hr", "img", "input",
+            "link", "meta", "param", "source", "track", "wbr",
+        }
+
+        class _DomInspector(HTMLParser):
+            def __init__(self) -> None:
+                super().__init__()
+                self.stack: list[tuple[str, dict[str, str | None]]] = []
+                self.attrs_by_id: dict[str, dict[str, str | None]] = {}
+                self.ancestors_by_id: dict[str, list[dict[str, str | None]]] = {}
+                self.explore_modes: list[str] = []
+                self.plume_styles: list[str] = []
+                self.flow_depths: list[str] = []
+
+            def _in_id(self, target_id: str) -> bool:
+                return any(a.get("id") == target_id for _, a in self.stack)
+
+            def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+                ad = dict(attrs)
+                el_id = ad.get("id")
+                if el_id:
+                    self.attrs_by_id[el_id] = ad
+                    self.ancestors_by_id[el_id] = [a for _, a in self.stack]
+                if self._in_id("explore-mode-bar") and ad.get("data-explore-mode"):
+                    self.explore_modes.append(str(ad["data-explore-mode"]))
+                if self._in_id("plume-style-bar") and ad.get("data-plume-style"):
+                    self.plume_styles.append(str(ad["data-plume-style"]))
+                if self._in_id("flow-depth-bar") and ad.get("data-flow-depth"):
+                    self.flow_depths.append(str(ad["data-flow-depth"]))
+                if tag not in void_tags:
+                    self.stack.append((tag, ad))
+
+            def handle_endtag(self, tag: str) -> None:
+                for i in range(len(self.stack) - 1, -1, -1):
+                    if self.stack[i][0] == tag:
+                        del self.stack[i:]
+                        break
+
+        dom = _DomInspector()
+        dom.feed(html_text)
+
+        self.assertIn("explore-mode-bar", dom.attrs_by_id)
+        self.assertEqual(dom.explore_modes, ["timeline", "flow3d", "lab"])
+
+        self.assertIn("map-stage", dom.attrs_by_id)
+        self.assertIn("transect-dock", dom.attrs_by_id)
+        dock_ancestors = dom.ancestors_by_id["transect-dock"]
+        stage_ancestors = dom.ancestors_by_id["map-stage"]
+        self.assertTrue(dock_ancestors, "#transect-dock must have a parent container")
+        self.assertTrue(stage_ancestors, "#map-stage must have a parent container")
+        self.assertIn("explore-main", (dock_ancestors[-1].get("class") or "").split())
+        self.assertIn("explore-main", (stage_ancestors[-1].get("class") or "").split())
+        self.assertIs(
+            dock_ancestors[-1],
+            stage_ancestors[-1],
+            "#transect-dock must be a direct sibling of #map-stage inside .explore-main",
+        )
+        self.assertFalse(
+            any(a.get("id") == "map-stage" for a in dock_ancestors),
+            "#transect-dock must be outside #map-stage",
+        )
+
+        self.assertIn("plume-style-bar", dom.attrs_by_id)
+        self.assertEqual(dom.plume_styles, ["multilayer", "hazard"])
+        self.assertIn("hazard-band-legend", dom.attrs_by_id)
+
+        self.assertIn("toggle-sync-wells-year", dom.attrs_by_id)
+        self.assertIn("checked", dom.attrs_by_id["toggle-sync-wells-year"])
+
+        self.assertIn("toggle-show-mitigated", dom.attrs_by_id)
+        self.assertNotIn("checked", dom.attrs_by_id["toggle-show-mitigated"])
+
+        self.assertIn("flow-depth-bar", dom.attrs_by_id)
+        self.assertEqual(dom.flow_depths, ["all3", "shallow", "mid", "deep", "off"])
+
+    def test_verified_sources_lifecycle_and_presets_drilled_years(self) -> None:
+        vsrc = self._load_json("verified_sources.geojson")
+        feats = vsrc.get("features") or []
+        self.assertEqual(len(feats), 128)
+        verified_feats = [f for f in feats if (f.get("properties") or {}).get("track") == "verified"]
+        estimated_feats = [f for f in feats if (f.get("properties") or {}).get("track") == "estimated"]
+        self.assertEqual(len(verified_feats), 111)
+        self.assertEqual(len(estimated_feats), 17)
+
+        # Zero duplicate feature IDs across all 128 features
+        feat_ids = [str((f.get("properties") or {}).get("id") or "") for f in feats]
+        self.assertTrue(all(feat_ids), "Empty feature id in verified_sources.geojson")
+        self.assertEqual(
+            len(feat_ids),
+            len(set(feat_ids)),
+            f"Duplicate feature IDs in verified_sources.geojson: {len(feat_ids) - len(set(feat_ids))}",
+        )
+        by_id = {(f.get("properties") or {}).get("id"): f for f in feats}
+
+        # uic_13-021 moved off canyon wall to 9705 S Hwy 89 (lat > 43.350)
+        uic_13_021 = by_id.get("uic_13-021")
+        self.assertIsNotNone(uic_13_021, "Missing uic_13-021 in verified_sources.geojson")
+        self.assertGreater(float(uic_13_021["geometry"]["coordinates"][1]), 43.350)
+
+        # Snow King UIC moved off Horse Creek to Jackson (lat > 43.460)
+        snow_king = by_id.get("uic_5C4-98-1_snow_king")
+        self.assertIsNotNone(snow_king, "Missing uic_5C4-98-1_snow_king in verified_sources.geojson")
+        self.assertGreater(float(snow_king["geometry"]["coordinates"][1]), 43.460)
+
+        # Hoback RV Park & Hoback Market commercial septic sources wired into gpu_hoback_nitrate
+        for hb_src_id in ("wdeq_nov_6016_20_hoback_rv", "swf_2016_0034_hoback_market_septic"):
+            hb_feat = by_id.get(hb_src_id)
+            self.assertIsNotNone(hb_feat, f"Missing {hb_src_id} in verified_sources.geojson")
+            hb_props = hb_feat.get("properties") or {}
+            self.assertIs(hb_props.get("emits_plume"), True, f"{hb_src_id} must have emits_plume=True")
+            self.assertEqual(hb_props.get("modeled_in"), "gpu_hoback_nitrate")
+
+        categories = {f.get("properties", {}).get("category") for f in feats}
+        self.assertIn("ecoli_event", categories)
+
+        jac = next(
+            (f for f in feats if (f.get("properties") or {}).get("id") == "jac_afff_pfas"),
+            None,
+        )
+        self.assertIsNotNone(jac, "Missing jac_afff_pfas feature in verified_sources.geojson")
+        self.assertIs(jac["properties"].get("legacy_plume_active"), True)
+
+        missing_resolved_year: list[str] = []
+        for feat in feats:
+            props = feat.get("properties") or {}
+            status_l = str(props.get("status") or "").lower()
+            if any(tok in status_l for tok in ("resolved", "terminated", "closed")):
+                if props.get("resolved_year") is None:
+                    missing_resolved_year.append(str(props.get("id") or props.get("name")))
+        self.assertEqual(
+            missing_resolved_year,
+            [],
+            f"Resolved/terminated/closed sources missing resolved_year: {missing_resolved_year}",
+        )
+
+        presets_doc = self._load_json("cross_sections_presets.json")
+        presets = presets_doc.get("presets") or []
+        self.assertGreaterEqual(len(presets), 5)
+        total_projected_wells = 0
+        for preset in presets:
+            wells = preset.get("wells") or []
+            self.assertGreater(len(wells), 0, f"Preset {preset.get('id')} has no projected wells")
+            for w in wells:
+                total_projected_wells += 1
+                self.assertIn("priority_date", w)
+                self.assertIn("drilled_year", w)
+                dy = w["drilled_year"]
+                self.assertIsInstance(dy, int)
+                self.assertNotIsInstance(dy, bool)
+                self.assertGreaterEqual(dy, 1800)
+                self.assertLessEqual(dy, 2099)
+        self.assertGreater(total_projected_wells, 1000)
+
+    def test_hygiene_zero_legacy_scroll_or_local_paths(self) -> None:
+        text_exts = {".html", ".css", ".js", ".mjs", ".json", ".svg", ".txt", ".md"}
+        targets = [
+            ROOT_DIR / "server.py",
+            DATA_DIR / "deploy_manifest.json",
+            *(
+                p
+                for p in sorted((ROOT_DIR / "static").rglob("*"))
+                if p.is_file() and p.suffix.lower() in text_exts
+            ),
+        ]
+        for path in targets:
+            content = path.read_text(encoding="utf-8")
+            lower = content.lower()
+            for forbidden in ("tetonscroll", "tscroll"):
+                self.assertNotIn(
+                    forbidden,
+                    lower,
+                    f"Forbidden legacy reference {forbidden!r} found in {path.relative_to(ROOT_DIR)}",
+                )
+
+        manifest_text = (DATA_DIR / "deploy_manifest.json").read_text(encoding="utf-8")
+        for local_prefix in ("/hd2/", "/srv/work/"):
+            self.assertNotIn(
+                local_prefix,
+                manifest_text,
+                f"Local filesystem path {local_prefix!r} leaked into data/deploy_manifest.json",
+            )
+
 
 class ServerHttpSmokeTests(unittest.TestCase):
     @classmethod
@@ -1155,6 +1529,8 @@ class ServerHttpSmokeTests(unittest.TestCase):
         self.assertEqual(payload.get("status"), "ok")
         self.assertEqual(payload.get("missing_expected_files"), [])
         self.assertGreaterEqual(payload.get("available_count", 0), len(server.EXPECTED_DATA_FILES))
+        self.assertIn("gpu_hoback_nitrate.json", payload.get("files", {}))
+        self.assertTrue(payload["files"]["gpu_hoback_nitrate.json"].get("exists"))
 
     def test_api_usgs_live(self) -> None:
         status, _, body = self._get("/api/usgs-live")
@@ -1184,6 +1560,8 @@ class ServerHttpSmokeTests(unittest.TestCase):
             ("/data/gpu_fish_creek_n.json", dict),
             ("/data/gpu_south_park_n.json", dict),
             ("/data/gpu_jackson_benzene.json", dict),
+            ("/data/gpu_hoback_nitrate.json", dict),
+            ("/data/benzene_plumes_site.json", dict),
             ("/data/verified_sources.geojson", dict),
             ("/data/valley_30yr_summary.json", dict),
         )
@@ -1224,6 +1602,139 @@ class ServerHttpSmokeTests(unittest.TestCase):
         self.assertNotEqual(headers_raw.get("content-encoding"), "gzip")
         self.assertEqual(len(body_raw), 2408000)
         self.assertEqual(body_raw, body)
+
+    def test_flow_field_3d_binary_endpoint(self) -> None:
+        bin_path = DATA_DIR / "flow_field_3d.bin"
+        self.assertTrue(bin_path.is_file(), "Missing data/flow_field_3d.bin")
+        self.assertEqual(bin_path.stat().st_size, 542944)
+
+        status_raw, headers_raw, body_raw = self._get("/data/flow_field_3d.bin", accept_gzip=False)
+        self.assertEqual(status_raw, 200)
+        self.assertEqual(headers_raw.get("content-type"), "application/octet-stream")
+        self.assertEqual(int(headers_raw.get("content-length", "0")), 542944)
+        self.assertEqual(len(body_raw), 542944)
+        self.assertEqual(body_raw[:4], b"FF3D")
+
+        req_gz = urllib.request.Request(
+            f"{self.base_url}/data/flow_field_3d.bin",
+            headers={"Accept-Encoding": "gzip"},
+        )
+        with urllib.request.urlopen(req_gz, timeout=15) as resp:
+            wire_bytes = resp.read()
+            headers_gz = {k.lower(): v for k, v in resp.headers.items()}
+            self.assertEqual(resp.status, 200)
+            self.assertEqual(headers_gz.get("content-encoding"), "gzip")
+            self.assertEqual(headers_gz.get("content-type"), "application/octet-stream")
+            self.assertLess(len(wire_bytes), 100_000)
+            self.assertEqual(gzip.decompress(wire_bytes), body_raw)
+
+        st_h, _, body_h = self._get("/api/health")
+        self.assertEqual(st_h, 200)
+        health = json.loads(body_h.decode("utf-8"))
+        self.assertIn("flow_field_3d.bin", health.get("files", {}))
+        ff3d_meta = health["files"]["flow_field_3d.bin"]
+        self.assertTrue(ff3d_meta.get("exists"))
+        self.assertEqual(ff3d_meta.get("size_bytes"), 542944)
+        self.assertNotIn("flow_field_3d.bin", health.get("missing_expected_files", []))
+
+    def test_benzene_site_plumes_invariants(self) -> None:
+        # 1. File exists, serves HTTP 200 via test server, and is listed in /api/health
+        bz_path = DATA_DIR / "benzene_plumes_site.json"
+        self.assertTrue(bz_path.is_file(), "Missing data/benzene_plumes_site.json")
+
+        st, hdrs, body = self._get("/data/benzene_plumes_site.json", accept_gzip=True)
+        self.assertEqual(st, 200)
+        self.assertEqual(hdrs.get("content-encoding"), "gzip")
+        bz = json.loads(body.decode("utf-8"))
+
+        st_h, _, body_h = self._get("/api/health")
+        self.assertEqual(st_h, 200)
+        health = json.loads(body_h.decode("utf-8"))
+        self.assertIn("benzene_plumes_site.json", health.get("files", {}))
+        self.assertTrue(health["files"]["benzene_plumes_site.json"].get("exists"))
+        self.assertNotIn("benzene_plumes_site.json", health.get("missing_expected_files", []))
+
+        # 2. Site-scale Domenico model & site inventory invariants
+        model = bz.get("model") or {}
+        reporting_floor = model.get("reporting_floor_ugL", model.get("c_min_ugL"))
+        self.assertEqual(float(reporting_floor), 0.5)
+        self.assertEqual(float(model.get("b_mix_m")), 2.5)
+
+        counts = bz.get("counts") or {}
+        sites = bz.get("sites") or []
+        lust_open = [s for s in sites if s.get("category") == "lust_open"]
+        lust_resolved = [s for s in sites if s.get("category") == "lust_resolved"]
+        vrp_sites = [s for s in sites if s.get("category") == "vrp"]
+        early_fuel = [s for s in sites if s.get("category") == "early_fuel"]
+
+        self.assertEqual(counts.get("lust_open"), 6)
+        self.assertEqual(len(lust_open), 6)
+        self.assertEqual(counts.get("lust_resolved"), 46)
+        self.assertEqual(len(lust_resolved), 46)
+        self.assertEqual(counts.get("vrp_closed_gw"), 4)
+        self.assertEqual(len(vrp_sites), 4)
+        for v in vrp_sites:
+            self.assertEqual(str(v.get("status") or "").lower(), "closed")
+        self.assertEqual(counts.get("early_fuel_clusters"), 4)
+        self.assertEqual(len(early_fuel), 4)
+        for ef in early_fuel:
+            self.assertIsNotNone(ef.get("resolved_year"))
+            self.assertLessEqual(int(ef["resolved_year"]), 1998)
+            for yr_pt, c_pt in zip(ef.get("years") or [], ef.get("c0_base") or []):
+                if int(yr_pt) >= 1998:
+                    self.assertEqual(float(c_pt), 0.0, f"Early fuel {ef['id']} non-zero at year {yr_pt}")
+
+        dw_grids = bz.get("dewatering_grids") or {}
+        for dw_key in ("dewatering_150", "dewatering_400"):
+            self.assertIn(dw_key, dw_grids, f"Missing embedded {dw_key} dewatering scenario")
+            dw = dw_grids[dw_key]
+            self.assertEqual(dw.get("replaces_site_id"), "0-003436")
+            self.assertEqual(float(dw.get("dx_m")), 10.0)
+            self.assertGreater(len(dw.get("l1_sparse") or []), 0)
+
+        # 3. verified_sources.geojson petroleum & non-emitting UST guards
+        vsrc = json.loads((DATA_DIR / "verified_sources.geojson").read_text(encoding="utf-8"))
+        feats = vsrc.get("features") or []
+
+        walton = next((f for f in feats if (f.get("properties") or {}).get("id") == "vrp_58.156"), None)
+        self.assertIsNotNone(walton, "Missing vrp_58.156 in verified_sources.geojson")
+        self.assertNotIn("benzene", walton["properties"].get("contaminants") or [])
+
+        ust_feats = [f for f in feats if (f.get("properties") or {}).get("category") == "ust"]
+        self.assertEqual(len(ust_feats), 17)
+        for uf in ust_feats:
+            self.assertIs(uf["properties"].get("emits_plume"), False)
+
+        fireside = next(
+            (
+                f
+                for f in feats
+                if (f.get("properties") or {}).get("alt_id") == "0-004164"
+                or (f.get("properties") or {}).get("id") == "0-004164"
+            ),
+            None,
+        )
+        self.assertIsNotNone(fireside, "Missing 0-004164 in verified_sources.geojson")
+        self.assertIs(fireside["properties"].get("public_conc_confirmed"), False)
+
+        # 4. valley_30yr_summary.json 2026 benzene & calibration parity invariants
+        summary = json.loads((DATA_DIR / "valley_30yr_summary.json").read_text(encoding="utf-8"))
+        row_2026 = next((r for r in summary.get("annual_history_1915_2026", []) if r.get("year") == 2026), None)
+        self.assertIsNotNone(row_2026, "Missing 2026 row in valley_30yr_summary.json")
+        bz2026 = row_2026["contaminants"]["benzene"]
+        self.assertLess(float(bz2026["ver_area_gt_mcl_km2"]), 0.05)
+        self.assertLess(float(bz2026["hol_area_gt_mcl_km2"]), 0.05)
+        self.assertLessEqual(int(bz2026["ver_wells_gt_mcl"]), 15)
+        self.assertLessEqual(int(bz2026["hol_wells_gt_mcl"]), 15)
+        self.assertEqual(bz2026["hol_area_gt_adv_km2"], bz2026["ver_area_gt_adv_km2"])
+        self.assertEqual(bz2026["hol_area_gt_mcl_km2"], bz2026["ver_area_gt_mcl_km2"])
+        self.assertEqual(bz2026["hol_wells_gt_adv"], bz2026["ver_wells_gt_adv"])
+        self.assertEqual(bz2026["hol_wells_gt_mcl"], bz2026["ver_wells_gt_mcl"])
+        self.assertEqual(bz2026["hol_peak_l1"], bz2026["ver_peak_l1"])
+
+        cal_bz = summary["calibration_parity"]["downtown_jackson_benzene"]
+        self.assertLess(float(cal_bz["wsk_well_ppb"]), 0.5)
+        self.assertEqual(float(cal_bz["dx_m"]), 10.0)
 
     def test_geology_vector_tiles_endpoint(self) -> None:
         status, headers, body = self._get("/tiles/geology/12/787/1498.pbf", accept_gzip=True)

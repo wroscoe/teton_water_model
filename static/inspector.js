@@ -361,7 +361,13 @@ export function createInspector({
           }
         </div>
         <div id="wqp-sparkline-box" class="sparkline-box">
-          <p class="micro-note">Loading time series…</p>
+          <p class="micro-note">${
+            !metricKeys.length
+              ? "No time-series measurements archived for this station."
+              : typeof loadWqTimeseries !== "function"
+              ? "Time-series archive unavailable."
+              : "Loading time series…"
+          }</p>
         </div>
         <p id="wqp-ref-note" class="insp-note"></p>
       </div>
@@ -888,6 +894,16 @@ export function createInspector({
         color: var(--ink);
         border-color: var(--border-strong);
       }
+      :where(.vsrc-badge-ecoli) {
+        background: rgba(140, 45, 82, 0.12);
+        color: #8c2d52;
+        border-color: rgba(140, 45, 82, 0.38);
+      }
+      :where(.vsrc-pill-legacy) {
+        background: rgba(158, 107, 36, 0.14);
+        color: #8c5a18;
+        border-color: rgba(158, 107, 36, 0.42);
+      }
       :where(.vsrc-badge-verified) {
         background: var(--river-soft);
         color: var(--river);
@@ -933,7 +949,10 @@ export function createInspector({
   }
 
   function formatSourceCategory(p) {
-    const raw = String(p.source_type || p.category || p.source_category || p.program || "").trim();
+    const srcType = String(p.source_type || "").trim().toLowerCase();
+    if (srcType === "commercial_septic_nov") return "Commercial Septic (WDEQ NOV 6016-20)";
+    if (srcType === "commercial_septic") return "Commercial Septic / WDEQ SWF";
+    const raw = String(p._category || p.source_type || p.category || p.source_category || p.program || "").trim();
     const key = raw.toLowerCase();
     const map = {
       lust_open: "WDEQ LUST (Open)",
@@ -948,9 +967,13 @@ export function createInspector({
       pfas_afff_source: "PFAS / AFFF Source",
       pfas: "PFAS Source",
       golf_course: "Golf & Irrigated Turf",
-      ecoli_advisory_wellfield: "Municipal Wellfield (RTCR)",
+      golf: "Golf & Irrigated Turf",
+      ecoli_event: "Drinking-Water Event",
+      ecoli_advisory_wellfield: "Drinking-Water Event",
       wwtp: "Municipal WWTP",
       septic: "Unsewered Septic",
+      commercial_septic_nov: "Commercial Septic (WDEQ NOV 6016-20)",
+      commercial_septic: "Commercial Septic / WDEQ SWF",
     };
     if (map[key]) return map[key];
     if (key.startsWith("uic")) {
@@ -993,8 +1016,11 @@ export function createInspector({
     if (s === "gpu_pfas_3d") return "Calibrated 3D GPU PFAS Sub-Model (50 m)";
     if (s === "gpu_fish_creek_n") return "Calibrated 3D GPU Fish Creek N Sub-Model (50 m)";
     if (s === "gpu_south_park_n") return "Calibrated 3D GPU South Park N & NH₃ Sub-Model (50 m)";
-    if (s === "gpu_jackson_benzene") return "Calibrated 3D GPU Downtown Benzene Sub-Model (25 m)";
+    if (s === "gpu_hoback_nitrate") return "Calibrated 3D GPU Hoback Junction Nitrate Sub-Model (25 m)";
+    if (s === "gpu_jackson_benzene") return "Calibrated 3D GPU Downtown Benzene Sub-Model (10 m)";
+    if (s === "domenico_site" || s === "benzene_plumes_site") return "Site-Scale Dual-Regime 3D Domenico Model (5–10 m)";
     if (s === "valley_rwpt") return "112-Year Valley 3D RWPT Grid (1915–2026, 100 m)";
+    if (s === "inventory_only") return "Regulatory Inventory Only (No Modeled Plume)";
     return String(code);
   }
 
@@ -1004,6 +1030,13 @@ export function createInspector({
     const p = props && typeof props === "object" ? props : {};
 
     const catLabel = formatSourceCategory(p);
+    const catKey = String(p._category || p.category || p.source_type || "").trim().toLowerCase();
+    const isEcoliEvent =
+      catKey === "ecoli_event" ||
+      catKey === "ecoli_advisory_wellfield" ||
+      catKey.includes("ecoli");
+    const catBadgeCls = isEcoliEvent ? "vsrc-badge-ecoli" : "vsrc-badge-cat";
+
     const trackRaw = String(p.track || p.confidence || p.tier || "").toLowerCase();
     const isEstimated =
       trackRaw === "estimated" ||
@@ -1016,23 +1049,63 @@ export function createInspector({
 
     const rawStatus = String(p.status || p.site_status || p.closure_status || "").trim();
     const resolvedDate = p.date_resolved ? fmtDateShort(p.date_resolved) : "";
-    const resolvedYr = p.resolved_year || p.closed_year || "";
-    let statusDisplay = rawStatus || (resolvedYr ? `Resolved ${resolvedYr}` : "Recorded");
-    if (/^resolved$/i.test(rawStatus) && resolvedYr) {
-      statusDisplay = `Resolved ${resolvedYr}`;
-    } else if (/^closed$/i.test(rawStatus) && resolvedYr) {
-      statusDisplay = `Closed ${resolvedYr}`;
-    } else if (/^open$/i.test(rawStatus)) {
-      statusDisplay = "Active / Open";
+    const startYr = p._startYear ?? p.start_year ?? p.opened_year ?? p.year_start ?? null;
+    const resolvedYr = p._resolvedYear ?? p.resolved_year ?? p.closed_year ?? null;
+    const endYr = p.end_year ?? resolvedYr ?? p.year_end ?? null;
+    const isLegacyPlume =
+      p._isLegacyPlume === true ||
+      (p._isLegacyPlume === undefined && Boolean(p.legacy_plume_active));
+    const isMitigated =
+      p._isMitigated === true ||
+      (p._isMitigated === undefined &&
+        !isLegacyPlume &&
+        (/resolved|closed|remediated|nfa/i.test(rawStatus) || resolvedYr != null));
+
+    let statusDisplay = rawStatus || (resolvedYr ? `Mitigated / Resolved ${resolvedYr}` : "Recorded");
+    let statusPillCls = "vsrc-pill-muted";
+
+    if (isLegacyPlume) {
+      statusDisplay = "Legacy Plume — AFFF Halted Oct 2023";
+      statusPillCls = "vsrc-pill-legacy";
+    } else if (isMitigated) {
+      statusDisplay = resolvedYr ? `Mitigated / Resolved ${resolvedYr}` : "Mitigated / Resolved";
+      statusPillCls = "vsrc-pill-resolved";
+    } else if (p._statusNote && /^active in \d{4}/i.test(String(p._statusNote))) {
+      statusDisplay = String(p._statusNote);
+      statusPillCls = "vsrc-pill-open";
+    } else if (/open|active.*lust|event|unremediated/i.test(rawStatus) || p.source_type === "lust_open" || isEcoliEvent) {
+      statusDisplay = /^open$/i.test(rawStatus) ? "Active / Open" : rawStatus || "Active / Open";
+      statusPillCls = "vsrc-pill-open";
+    } else if (/authorized|in effect|active|permitted/i.test(rawStatus)) {
+      statusDisplay = rawStatus;
+      statusPillCls = "vsrc-pill-active";
     }
 
-    let statusPillCls = "vsrc-pill-muted";
-    if (/open|active.*lust|event|unremediated/i.test(rawStatus) || p.source_type === "lust_open") {
-      statusPillCls = "vsrc-pill-open";
-    } else if (/resolved|closed|remediated|nfa/i.test(rawStatus)) {
-      statusPillCls = "vsrc-pill-resolved";
-    } else if (/authorized|in effect|active|permitted/i.test(rawStatus)) {
-      statusPillCls = "vsrc-pill-active";
+    const emitsPlumeFalse = p.emits_plume === false;
+    const isUnconfirmedLust =
+      p.public_conc_confirmed === false &&
+      (catKey === "lust_open" || p.source_type === "lust_open" || String(p.alt_id || p.facility_id || p.id || "") === "0-004164");
+
+    const lifecycleBadges = [];
+    if (startYr != null) {
+      lifecycleBadges.push(`<span class="vsrc-badge num">Active since ${esc(String(startYr))}</span>`);
+    }
+    if (isMitigated && resolvedYr != null && !statusDisplay.includes(String(resolvedYr))) {
+      lifecycleBadges.push(`<span class="vsrc-badge vsrc-pill-resolved num">Mitigated / Resolved ${esc(String(resolvedYr))}</span>`);
+    }
+    if (emitsPlumeFalse) {
+      lifecycleBadges.push(`<span class="vsrc-badge vsrc-pill-muted">Inventory marker only — 0 modeled groundwater plume</span>`);
+    }
+    if (isUnconfirmedLust) {
+      lifecycleBadges.push(`<span class="vsrc-badge vsrc-badge-estimated">Screening Estimate (Pending Logs)</span>`);
+    }
+    const primaryModelCode = String(p.modeled_in || "").trim();
+    const nitrateModelCode = String(p.nitrate_modeled_in || "").trim();
+    if (
+      nitrateModelCode.toLowerCase() === "gpu_hoback_nitrate" ||
+      primaryModelCode.toLowerCase() === "gpu_hoback_nitrate"
+    ) {
+      lifecycleBadges.push(`<span class="vsrc-badge vsrc-pill-active">25 m Hoback Junction Nitrate Sub-Model</span>`);
     }
 
     const permitId = p.permit_no || p.vrp_number || p.alt_id || p.facility_id || p.permit_id || p.id || "—";
@@ -1044,24 +1117,34 @@ export function createInspector({
       .filter(Boolean)
       .join(" · ") || "Teton County, WY";
 
-    const startYr = p.start_year ?? p.opened_year ?? p.year_start ?? null;
-    const endYr = p.end_year ?? p.resolved_year ?? p.closed_year ?? p.year_end ?? null;
     let activeYearsText = "—";
-    if (p.active_years) {
+    if (isLegacyPlume) {
+      activeYearsText = startYr != null
+        ? `Active since ${startYr} · Legacy Plume — AFFF Halted Oct 2023`
+        : "Legacy Plume — AFFF Halted Oct 2023";
+    } else if (isMitigated && startYr != null && resolvedYr != null) {
+      activeYearsText = `Active since ${startYr} · Mitigated / Resolved ${resolvedYr}`;
+    } else if (p.active_years) {
       activeYearsText = String(p.active_years);
     } else if (startYr != null && endYr != null) {
       activeYearsText = `${startYr} – ${endYr}`;
     } else if (startYr != null) {
       activeYearsText = /terminated|closed|resolved|expired/i.test(rawStatus)
-        ? `${startYr} – Closed`
-        : `${startYr} – Present`;
+        ? `Active since ${startYr} · Closed`
+        : `Active since ${startYr} · Present`;
     } else if (endYr != null) {
       activeYearsText = `Through ${endYr}`;
     }
 
     const substanceText = formatContaminantsList(p);
     const agencyText = p.source_agency || p.agency || p.regulator || (isEstimated ? "WDEQ / Teton County Screening" : "WDEQ / EPA");
-    const modeledText = formatModelSourceLabel(p.modeled_in || p.nitrate_modeled_in);
+    const modeledText = formatModelSourceLabel(primaryModelCode || nitrateModelCode);
+    const splitNitrateModelText =
+      nitrateModelCode &&
+      primaryModelCode &&
+      nitrateModelCode.toLowerCase() !== primaryModelCode.toLowerCase()
+        ? formatModelSourceLabel(nitrateModelCode)
+        : "";
 
     const extraKv = [];
     if (p.receiving_water) extraKv.push(kvRow("Receiving water", p.receiving_water, { full: true }));
@@ -1079,14 +1162,25 @@ export function createInspector({
     if (resolvedDate) extraKv.push(kvRow("Date resolved", resolvedDate, { num: true }));
     if (p.peak_conc || p.max_conc) extraKv.push(kvRow("Reported peak", String(p.peak_conc || p.max_conc), { num: true }));
     if (modeledText) extraKv.push(kvRow("Model integration", modeledText, { full: true }));
+    if (splitNitrateModelText) extraKv.push(kvRow("Nitrate sub-model", splitNitrateModelText, { full: true }));
 
     const noteParts = [];
+    if (emitsPlumeFalse) {
+      noteParts.push(
+        "Inventory marker only — 0 modeled groundwater plume."
+      );
+    }
+    if (isUnconfirmedLust) {
+      noteParts.push(
+        "WDEQ in-project LUST — plume extent is a screening estimate pending public-records monitoring logs."
+      );
+    }
     if (p.notes) noteParts.push(String(p.notes));
     if (p.remediation || p.remediation_notes) noteParts.push(String(p.remediation || p.remediation_notes));
     if (p.description && !noteParts.length) noteParts.push(String(p.description));
-    if (isEstimated && p.source_type === "ust_facility" && p.has_lust_record === false) {
+    if (isEstimated && p.source_type === "ust_facility" && p.has_lust_record === false && !emitsPlumeFalse) {
       noteParts.push(
-        "Registered tank facility with no confirmed WDEQ LUST release on file; included only when Estimated Screening layers are enabled."
+        "Inventory marker only — 0 modeled groundwater plume. Registered tank facility with no confirmed WDEQ LUST release on file."
       );
     }
     if (p.source_type === "lust_resolved" && !noteParts.length) {
@@ -1118,9 +1212,10 @@ export function createInspector({
 
     const html = `
       <div class="vsrc-badges">
-        <span class="vsrc-badge vsrc-badge-cat">${esc(catLabel)}</span>
+        <span class="vsrc-badge ${esc(catBadgeCls)}">${esc(catLabel)}</span>
         <span class="vsrc-badge ${esc(confidenceCls)}">${esc(confidenceLabel)}</span>
         <span class="vsrc-badge ${esc(statusPillCls)}">${esc(statusDisplay)}</span>
+        ${lifecycleBadges.join("")}
       </div>
 
       <div class="insp-section">

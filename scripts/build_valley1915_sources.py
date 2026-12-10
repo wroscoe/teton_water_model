@@ -13,7 +13,7 @@ Reads:
   - /hd2/cache/powjh-water-map/mf6/grid_3d.npz
 
 Writes (strict file ownership):
-  - /srv/work/powjh-water-map/data/verified_sources.geojson  (126 features, ZERO personal PII)
+  - /srv/work/powjh-water-map/data/verified_sources.geojson  (128 features, ZERO personal PII)
   - /hd2/cache/powjh-water-map/valley1915/sources_catalog_1915.json
 
 Preserves EVERY cleanup rule from build_valley30yr_sources.py (Carbon Sections 2.2 & 2.3):
@@ -67,7 +67,7 @@ LB_YR_TO_G_DAY = 453.59237 / 365.25
 
 # Known UI categories in static/verified_sources.js SOURCE_CATEGORIES
 VALID_UI_CATEGORIES = frozenset({
-    "pfas", "lust_open", "lust_resolved", "ust", "uic", "vrp", "wypdes", "golf", "wwtp",
+    "pfas", "lust_open", "lust_resolved", "ust", "uic", "vrp", "wypdes", "golf", "wwtp", "ecoli_event",
 })
 
 # Forbidden PII keys & personal-residence anonymization map (preserved verbatim)
@@ -299,11 +299,18 @@ LUST_OVERRIDES: dict[str, dict[str, Any]] = {
     },
     "0-004164": {
         "name": "Fireside Resort (Hwy 390)",
+        "address": "2780 N. Moose-Wilson Rd, Wilson",
         "city": "Wilson",
         "status": "Open",
-        "lat": 43.52660,
-        "lon": -110.85480,
-        "qa_note": "Overrode erroneous Moran coord (43.832,-110.402) and city tag using street address 2780 N Moose Wilson Rd (Hwy 390, Wilson).",
+        "lat": 43.52030,
+        "lon": -110.84069,
+        "public_conc_confirmed": False,
+        "screening_tier": "open_lust_unverified_extent",
+        "notes": (
+            "WDEQ STP lists facility 0-004164 as an open in_project LUST release at 2780 N Moose Wilson Rd (Hwy 390, Wilson). "
+            "Groundwater concentration and plume extent are modeled from WDEQ in_project status pending public-records monitoring logs."
+        ),
+        "qa_note": "Overrode erroneous Moran coord (43.832,-110.402) using exact parcel/WSEO coords for 2780 N Moose Wilson Rd (43.52030,-110.84069, verified on z=17 satellite imagery across from Teton Pines); flagged public_conc_confirmed=False pending WDEQ monitoring logs.",
     },
     "0-002413": {
         "name": "Teton Pass Radio Repeater 754603",
@@ -322,6 +329,82 @@ LUST_OVERRIDES: dict[str, dict[str, Any]] = {
         "qa_note": "Primary source of audited 25 m gpu_jackson_benzene.npz sub-model; release onset ~1986 (discovered 1989); excluded from coarse complement post-1989 to prevent double-counting.",
     },
 }
+
+UIC_OVERRIDES: list[dict[str, Any]] = [
+    {
+        "permit_no": "13-021",
+        "name_match": "snake river rv park",
+        "lat": 43.3560,
+        "lon": -110.7238,
+        "address": "9705 S Hwy 89, Jackson (Hog Island)",
+        "start_year": 1983,
+        "nitrate_modeled_in": "gpu_hoback_nitrate",
+        "notes": (
+            "WDEQ Class V Septic UIC 13-021 (legacy permit WQD 83-186R, active since 1983) at "
+            "9705 S Hwy 89 (6,031 ft valley floor). Coordinates corrected from erroneous WDEQ GIS "
+            "geocode (43.341159, -110.731099 on west canyon wall at 6,575 ft). Nitrate modeled in "
+            "high-resolution gpu_hoback_nitrate sub-model; ammonia/E. coli retained in valley_rwpt."
+        ),
+        "qa_note": (
+            "Overrode erroneous WDEQ GIS canyon-wall coords (43.341159,-110.731099, 6,575 ft) to "
+            "9705 S Hwy 89 valley floor (43.3560,-110.7238, 6,031 ft), set start_year=1983 "
+            "(legacy WQD 83-186R), and set nitrate_modeled_in='gpu_hoback_nitrate' (keeping "
+            "modeled_in='valley_rwpt' for ammonia/E. coli)."
+        ),
+    },
+    {
+        "permit_no": "5C4-98-1",
+        "name_match": "snow king",
+        "lat": 43.4728,
+        "lon": -110.7582,
+        "address": "Snow King Resort, Jackson, WY",
+        "qa_note": (
+            "Overrode erroneous WDEQ GIS Horse Creek coords (43.349287,-110.717302) to "
+            "Snow King Resort, Jackson (43.4728,-110.7582); preserved emits_plume=False, "
+            "status='Expired', contaminants=['benzene'], load_tier='low'."
+        ),
+    },
+    {
+        "permit_no": "13-136",
+        "name_match": "teton science schools",
+        "lat": 43.51196,
+        "lon": -110.84221,
+        "address": "2150 N. Moose-Wilson Rd, Wilson (Former Mad Dog Ranch)",
+        "status": "Resolved (Connected to Public Sewer 2025–2026)",
+        "resolved_year": 2026,
+        "end_year": 2026,
+        "date_resolved": "2026-01-01",
+        "notes": (
+            "Teton Science Schools Wilson Campus (formerly Mad Dog Ranch, 2150 N. Moose-Wilson Rd; "
+            "distinct from TSS main Jackson/Coyote Canyon campus at 700 Coyote Canyon Rd). "
+            "Coordinates corrected ~380 m east from WDEQ GIS west-of-road point to actual parcel "
+            "on east side of WY-390. Connected to public sewer and old septic decommissioned "
+            "(2025–2026) alongside the Mad Dog Community Garden project; WDEQ registry still lists "
+            "permit 13-136 as Authorized."
+        ),
+        "qa_note": (
+            "Moved uic_13-136 ~380 m east onto 2150 N. Moose-Wilson Rd (43.51196,-110.84221, "
+            "Mad Dog Ranch / TSS Wilson Campus) and marked resolved_year=2026 per TSS public "
+            "sewer connection & septic decommissioning (2025–2026)."
+        ),
+    },
+    {
+        "permit_no": "15-370",
+        "name_match": "aspens pines",
+        "address": "4745 W. Willowbrook Ln, Wilson (APWSD WWTP & Injection Wells, SW of Teton Pines)",
+        "notes": (
+            "APWSD wastewater treatment plant and 5 Class V effluent injection wells (RECHARGE WELL 1–5; "
+            "WYS-039-040 / WDEQ 15-370) at 4745 W. Willowbrook Ln, immediately SW of Teton Pines Golf "
+            "Course (~1 mi south of The Aspens condos, which pipe sewage south to this plant). "
+            "Aspens built 1971–1972."
+        ),
+        "qa_note": (
+            "Added verified street address (4745 W. Willowbrook Ln, Wilson) and location note "
+            "for APWSD WWTP & 5 Class V injection wells (confirmed via z=17 satellite imagery & "
+            "22 WSEO well records at 4745 W. Willowbrook Ln)."
+        ),
+    },
+]
 
 WYPDES_EXCLUDED_PERMITS = {
     "WY0024708": "Grand Targhee Resort is in Alta, WY (west of Teton Range); WDEQ outfall coords (43.473,-110.575) are erroneous.",
@@ -1146,6 +1229,130 @@ def infer_uic_start_year(permit_no: str, low_label: str, pstat: str) -> tuple[in
     return (1990 if pstat == "Authorized" else 1992), None
 
 
+def uic_facility_slug(sanitized_name: str) -> str:
+    """Deterministic, PII-safe facility slug derived strictly from sanitized UIC name."""
+    low = sanitized_name.lower()
+    known_slugs = (
+        ("snow king", "snow_king"),
+        ("jackson hole ski", "jh_ski"),
+        ("camp creek", "camp_creek"),
+        ("gros ventre", "gros_ventre_campgrnd"),
+        ("indian springs", "indian_springs"),
+        ("teton science", "teton_science_school"),
+        ("private class v septic", "private_west_bank"),
+    )
+    for token, slug in known_slugs:
+        if token in low:
+            return slug
+    cleaned = re.sub(
+        r"^(?:septic\s+system|industrial\s+drain|wwtp)\s*(?:—|-|\(|\)|:)*\s*",
+        "",
+        low,
+    )
+    tokens = [t for t in re.split(r"[^a-z0-9]+", cleaned) if t and t not in ("the", "of", "and", "inc", "llc", "corp")]
+    return "_".join(tokens[:4])[:28] or "site"
+
+
+def build_hoback_nitrate_sources(
+    verified_anchors: list[dict[str, Any]],
+    clean_uics: list[dict[str, Any]],
+    is_mf6_active_fn: Any,
+) -> dict[str, Any]:
+    """Audited Hoback Junction nitrate source catalog for run_gpu_hoback_nitrate.py."""
+    anchors_by_id = {a["id"]: a for a in verified_anchors}
+    uics_by_id = {u["id"]: u for u in clean_uics}
+    hoback_rv = anchors_by_id["wdeq_nov_6016_20_hoback_rv"]
+    hoback_mkt = anchors_by_id["swf_2016_0034_hoback_market_septic"]
+    srv_rv = uics_by_id["uic_13-021"]
+
+    return {
+        "submodel_id": "gpu_hoback_nitrate",
+        "species": "no3_n",
+        "source_document": "WDEQ Dec 2024 Hoback Junction Conceptual Site Model (CSM)",
+        "csm_project_area": {
+            "id": "hoback_csm_161ac",
+            "name": "Hoback Junction WDEQ Dec 2024 CSM Project Area",
+            "plss": "T39N R116W S23/26/27",
+            "area_acres": 161,
+            "verified_county_permitted_septic_lots": 77,
+            "estimated_unknown_status_septic_systems": 136,
+            "total_septic_systems": 213,
+            "verified_share": round(77 / 213, 4),
+            "estimated_share": round(136 / 213, 4),
+            "center": [-110.7306, 43.3245],
+            "mf6_active": is_mf6_active_fn(43.3245, -110.7306),
+            "bbox_wgs84": [-110.7420, 43.3175, -110.7220, 43.3325],
+            "notes": (
+                "WDEQ Dec 2024 CSM 161-acre Hoback Junction Project Area (T39N R116W S23/26/27): "
+                "77 county-permitted verified septic lots + 136 unknown-status estimated septic systems "
+                "= 213 total onsite wastewater systems on shallow Snake/Hoback alluvial fan."
+            ),
+        },
+        "commercial_anchors": [
+            {
+                "id": hoback_rv["id"],
+                "name": hoback_rv["name"],
+                "permit_no": hoback_rv.get("permit_no", "SWF1999-0114 · NOV 6016-20"),
+                "lat": hoback_rv["lat"],
+                "lon": hoback_rv["lon"],
+                "mf6_active": hoback_rv["mf6_active"],
+                "track": hoback_rv["track"],
+                "start_year": hoback_rv["start_year"],
+                "end_year": hoback_rv["end_year"],
+                "resolved_year": hoback_rv["resolved_year"],
+                "design_gpd": 1950,
+                "nov_2020_measured_gpd_range": [1681, 2106],
+                "modeled_in": hoback_rv["modeled_in"],
+                "emits_plume": hoback_rv["emits_plume"],
+                "status": hoback_rv["status"],
+            },
+            {
+                "id": hoback_mkt["id"],
+                "name": hoback_mkt["name"],
+                "permit_no": hoback_mkt.get("permit_no", "SWF2016-0034"),
+                "lat": hoback_mkt["lat"],
+                "lon": hoback_mkt["lon"],
+                "mf6_active": hoback_mkt["mf6_active"],
+                "track": hoback_mkt["track"],
+                "start_year": hoback_mkt["start_year"],
+                "end_year": hoback_mkt["end_year"],
+                "resolved_year": hoback_mkt["resolved_year"],
+                "design_gpd": 1700,
+                "avg_2017_2020_gpd_range": [704, 1423],
+                "historical_well_peak_no3_n_mgl": 59.4,
+                "historical_well_peak_year": 2004,
+                "distinct_from_open_lust_id": "0-001453",
+                "modeled_in": hoback_mkt["modeled_in"],
+                "emits_plume": hoback_mkt["emits_plume"],
+                "status": hoback_mkt["status"],
+            },
+        ],
+        "upgradient_uic_sources": [
+            {
+                "id": srv_rv["id"],
+                "permit_no": srv_rv["permit_no"],
+                "legacy_permit_no": "WQD 83-186R",
+                "name": srv_rv["name"],
+                "address": "9705 S Hwy 89",
+                "elevation_ft": 6031,
+                "lat": srv_rv["lat"],
+                "lon": srv_rv["lon"],
+                "original_erroneous_coords": [43.341159, -110.731099],
+                "mf6_active": srv_rv["mf6_active"],
+                "track": srv_rv["track"],
+                "start_year": srv_rv["start_year"],
+                "end_year": srv_rv["end_year"],
+                "resolved_year": srv_rv["resolved_year"],
+                "modeled_in": srv_rv["modeled_in"],
+                "nitrate_modeled_in": srv_rv["nitrate_modeled_in"],
+                "emits_plume": srv_rv["emits_plume"],
+                "load_tier": srv_rv["load_tier"],
+                "status": srv_rv["status"],
+            },
+        ],
+    }
+
+
 def main() -> None:
     with open(HARVEST_JSON) as f:
         hv = json.load(f)
@@ -1211,7 +1418,7 @@ def main() -> None:
             "lon": float(r["Longitude"]) if r.get("Longitude") is not None else None,
             "coord_source": "epa_lust_releases",
             "source_agency": "EPA/WDEQ STP",
-            "modeled_in": "valley_rwpt",
+            "modeled_in": "domenico_site",
         }
 
     for r in hv["wdeq_stp_spreadsheets"]["resolved"]:
@@ -1221,7 +1428,7 @@ def main() -> None:
             "name": sanitize_name(r.get("dbo_Facilities.Name"), f"LUST Site {aid}"),
             "city": str(r.get("City") or "").strip(),
             "source_agency": "WDEQ STP",
-            "modeled_in": "valley_rwpt",
+            "modeled_in": "domenico_site",
         })
         rec["name"] = sanitize_name(r.get("dbo_Facilities.Name") or rec.get("name"), f"LUST Site {aid}")
         rec["status"] = "Resolved"
@@ -1241,7 +1448,7 @@ def main() -> None:
             "name": sanitize_name(r.get("dbo_Facilities.Name"), f"LUST Site {aid}"),
             "city": str(r.get("City") or "").strip(),
             "source_agency": "WDEQ STP",
-            "modeled_in": "valley_rwpt",
+            "modeled_in": "domenico_site",
         })
         rec["name"] = sanitize_name(r.get("dbo_Facilities.Name") or rec.get("name"), f"LUST Site {aid}")
         rec["status"] = "Open"
@@ -1261,6 +1468,10 @@ def main() -> None:
                     lust_by_id[aid][k] = v
             lust_by_id[aid]["coord_source"] = "section_2_3_override"
             qa_log["overrides_applied"].append({"id": aid, "name": ov["name"], "note": ov["qa_note"]})
+
+    table_c5d_confirmed_open_lusts = frozenset({
+        "0-003436", "0-001916", "0-002019", "0-001061", "0-001453",
+    })
 
     clean_lusts: list[dict[str, Any]] = []
     for aid, rec in sorted(lust_by_id.items()):
@@ -1286,13 +1497,19 @@ def main() -> None:
                 start_yr = 2012
             else:
                 start_yr = 1992
+            if aid in table_c5d_confirmed_open_lusts:
+                rec["public_conc_confirmed"] = True
+            elif "public_conc_confirmed" not in rec:
+                rec["public_conc_confirmed"] = False
         else:
             start_yr = max(1982, (res_yr - 8) if res_yr else 1988)
+        rec["id"] = f"lust_{aid}"
         rec["start_year"] = start_yr
         rec["resolved_year"] = res_yr
         rec["resolved_year_frac"] = res_yr_frac
         rec["mf6_active"] = is_mf6_active(lat, lon)
         rec["contaminants"] = ["benzene"]
+        rec["emits_plume"] = True
         rec["track"] = "verified"
         rec["source_type"] = "lust_open" if rec["status"] == "Open" else "lust_resolved"
         rec["category"] = rec["source_type"]
@@ -1352,6 +1569,7 @@ def main() -> None:
 
         if subcode in ("5D", "5F"):
             contams = ["nitrate", "ammonia", "ecoli"]
+            emits_plume = True
             if any(k in low for k in (
                 "wwtp", "treatment plant", "gros ventre campground", "evans mobile",
                 "sporting club", "flat creek motel", "rv park", "teton village", "aspens pines",
@@ -1361,6 +1579,7 @@ def main() -> None:
                 load_tier = "moderate"
         else:
             contams = ["benzene"]
+            emits_plume = False
             load_tier = "low"
 
         pno = str(best.get("PermitNumb") or "")
@@ -1376,9 +1595,11 @@ def main() -> None:
             "lon": round(lon, 6),
             "mf6_active": is_mf6_active(lat, lon),
             "contaminants": contams,
+            "emits_plume": emits_plume,
             "load_tier": load_tier,
             "start_year": start_yr,
             "end_year": 2036 if pstat in ("Authorized", "Expired", "Pending") else 2012,
+            "resolved_year": 2012 if pstat == "Terminated" else None,
             "modeled_in": modeled_in,
             "source_agency": "WDEQ Class V UIC",
             "track": "verified",
@@ -1388,6 +1609,47 @@ def main() -> None:
         if hist_note:
             uic_rec["notes"] = hist_note
         clean_uics.append(uic_rec)
+
+    # Disambiguate duplicate template PermitNumb IDs (e.g., 5C4-98-1 x2, 5E3-98-1 x5)
+    # while keeping permit_no verbatim and using strictly PII-safe sanitized facility slugs.
+    uic_id_counts = Counter(u["id"] for u in clean_uics)
+    seen_uic_ids: set[str] = set()
+    for u in clean_uics:
+        base_id = u["id"]
+        if uic_id_counts[base_id] > 1:
+            slug = uic_facility_slug(u["name"])
+            cand = f"{base_id}_{slug}"
+            suffix = 2
+            while cand in seen_uic_ids:
+                cand = f"{base_id}_{slug}_{suffix}"
+                suffix += 1
+            u["id"] = cand
+        seen_uic_ids.add(u["id"])
+
+    # Apply audited UIC coordinate & metadata overrides (matching LUST_OVERRIDES provenance logging)
+    for ov in UIC_OVERRIDES:
+        pno_target = ov["permit_no"]
+        name_match = str(ov.get("name_match") or "").lower()
+        matches = [
+            u for u in clean_uics
+            if u["permit_no"] == pno_target and (not name_match or name_match in u["name"].lower())
+        ]
+        assert len(matches) == 1, (
+            f"UIC_OVERRIDES target permit_no={pno_target!r}, name_match={name_match!r} "
+            f"matched {len(matches)} records (expected 1)"
+        )
+        u = matches[0]
+        for k, v in ov.items():
+            if k not in ("permit_no", "name_match", "qa_note"):
+                u[k] = round(float(v), 6) if k in ("lat", "lon") else v
+        u["mf6_active"] = is_mf6_active(u["lat"], u["lon"])
+        u["coord_source"] = "uic_geocode_override"
+        qa_log["overrides_applied"].append({
+            "id": u["id"],
+            "permit_no": u["permit_no"],
+            "name": u["name"],
+            "note": ov["qa_note"],
+        })
 
     qa_log["excluded_uic_subtypes"] = dict(excluded_sub_counts)
     qa_log["uic_dedup_raw_to_clean"] = {
@@ -1404,41 +1666,67 @@ def main() -> None:
         if not in_valley_bounds(lat, lon):
             continue
         contam_txt = str(r.get("CONTAMINAN") or "").lower()
+        contam_med = str(r.get("CONTAM_MED") or "").strip()
+        contam_med_l = contam_med.lower()
         contams: list[str] = []
         if "pesticid" in contam_txt:
             contams.append("pesticides")
-        if "petroleum" in contam_txt or "oil" in contam_txt:
+        if any(tok in contam_txt for tok in ("pce", "arsenic", "dioxin")):
+            contams.append("solvents_metals")
+        is_gw_petroleum = (
+            (
+                "petroleum" in contam_txt
+                or "fuel" in contam_txt
+                or "btex" in contam_txt
+                or "gasoline" in contam_txt
+                or "diesel" in contam_txt
+            )
+            and ("oil/grease" not in contam_txt)
+            and (contam_med_l != "soil")
+        )
+        if is_gw_petroleum:
             contams.append("benzene")
         if not contams:
             contams = ["solvents_other"]
+        emits_plume = bool(is_gw_petroleum or ("pesticides" in contams and "groundwater" in contam_med_l))
         accep_yr = int(r.get("ACCEP_YR") or 2005)
         cl_yr = int(r.get("VRP_CL_YR") or 0)
         status = str(r.get("STATUS") or "Open")
-        clean_vrps.append({
+        vrp_rec: dict[str, Any] = {
             "id": f"vrp_{r.get('VRP_Number')}",
             "vrp_number": str(r.get("VRP_Number")),
             "name": sanitize_name(r.get("Site_Name"), f"VRP {r.get('VRP_Number')}"),
             "status": status,
             "contaminant_text": str(r.get("CONTAMINAN") or ""),
+            "contaminated_medium": contam_med,
             "contaminants": contams,
+            "emits_plume": emits_plume,
             "start_year": max(1985, accep_yr - 4),
             "closed_year": cl_yr if cl_yr > 0 else None,
+            "resolved_year": cl_yr if cl_yr > 0 else None,
+            "end_year": cl_yr if cl_yr > 0 else None,
             "lat": round(lat, 6),
             "lon": round(lon, 6),
             "mf6_active": is_mf6_active(lat, lon),
-            "modeled_in": "valley_rwpt",
+            "modeled_in": "domenico_site" if is_gw_petroleum else "valley_rwpt",
             "source_agency": "WDEQ VRP",
             "track": "verified",
             "source_type": "vrp_site",
             "category": "vrp",
-        })
+        }
+        if contam_med_l == "soil":
+            vrp_rec["notes"] = (
+                "WDEQ VRP contaminated medium is Soil only (no confirmed groundwater plume); "
+                "plotted as inventory marker only (0 modeled groundwater plume)."
+            )
+        clean_vrps.append(vrp_rec)
 
     # -----------------------------------------------------------------------
     # 5. Clean WYPDES Outfalls (exact historical start years!)
     # -----------------------------------------------------------------------
     wypdes_start_years = {
         "WY0000019": (1958, "USFWS Jackson National Fish Hatchery established 1958."),
-        "WY0021458": (1978, "South Park aerated lagoons built ~1978, replacing pre-1978 downtown Flat Creek sewer outfall."),
+        "WY0021458": (1978, "South Park WWTP Lagoons (WY0021458) — aerated lagoons built ~1978, replacing pre-1978 downtown Flat Creek sewer outfall."),
         "WY0049484": (1990, None),
         "WY0052094": (2004, "3 Creek Ranch development opened 2004."),
         "WY0095320": (2005, "Snake River Mobile Home Park MBR system."),
@@ -1493,12 +1781,14 @@ def main() -> None:
             "source_type": "wypdes_outfall",
             "category": "wwtp" if pno == "WY0021458" else "wypdes",
         }
+        if pno == "WY0021458":
+            wy_rec["subtitle"] = "South Park WWTP Lagoons (WY0021458)"
         if hist_note:
             wy_rec["notes"] = hist_note
         clean_wypdes.append(wy_rec)
 
     # -----------------------------------------------------------------------
-    # 6. Clean EPA UST Facilities (for Estimated benzene screening track)
+    # 6. Clean EPA UST Facilities (registered tank inventory markers; 0 plume)
     # -----------------------------------------------------------------------
     lust_ids_set = {x["alt_id"] for x in clean_lusts}
     clean_usts: list[dict[str, Any]] = []
@@ -1511,23 +1801,32 @@ def main() -> None:
         closed_u = int(r.get("Closed_USTs") or 0)
         if open_u == 0 and closed_u == 0:
             continue
-        clean_usts.append({
+        has_lust = aid in lust_ids_set
+        ust_rec: dict[str, Any] = {
             "id": f"ust_{aid}",
             "alt_id": aid,
             "name": sanitize_name(r.get("Name"), f"UST Facility {aid}"),
             "open_usts": open_u,
             "closed_usts": closed_u,
-            "has_lust_record": aid in lust_ids_set,
+            "has_lust_record": has_lust,
             "status": str(r.get("Facility_Status") or ""),
             "start_year": 1988,
             "lat": round(float(lat), 6),
             "lon": round(float(lon), 6),
             "mf6_active": is_mf6_active(float(lat), float(lon)),
             "contaminants": ["benzene"],
+            "emits_plume": False,
+            "modeled_in": "inventory_only",
             "track": "estimated",
             "source_type": "ust_facility",
             "category": "ust",
-        })
+        }
+        if open_u > 0 and not has_lust:
+            ust_rec["notes"] = (
+                "Active registered UST with no confirmed WDEQ LUST release; "
+                "plotted as inventory marker only (0 modeled plume)."
+            )
+        clean_usts.append(ust_rec)
 
     # -----------------------------------------------------------------------
     # 7. Sub-model & Historic Verified Anchors (+ toj_pre1978_sewer!)
@@ -1551,28 +1850,34 @@ def main() -> None:
             "start_year": 1979,
             "end_year": 2023.75,
             "date_resolved": "2023-10-01",
+            "resolved_year": 2023,
+            "legacy_plume_active": True,
             "active_years": "1979 – Oct 2023",
             "modeled_in": "gpu_pfas_3d",
             "source_agency": "JAC / WDEQ / EPA",
             "track": "verified",
             "source_type": "pfas_afff_source",
             "category": "pfas",
-            "notes": "FAA Part 139 AFFF PFAS releases began 1979 (strictly zero 1915-1978); eliminated October 2023 (2023.75).",
+            "notes": "FAA Part 139 AFFF PFAS releases began 1979 (strictly zero 1915-1978); eliminated October 2023 (2023.75). Legacy groundwater PFAS plume remains active 2024-2036.",
         },
         {
             "id": "toj_wellfield_ecoli_2026",
             "name": "Town of Jackson Wellfield (PWSID WY5600213 E. coli Boil Advisory)",
-            "status": "Sep 2026 RTCR Event",
+            "status": "Resolved (Sep 26, 2026 — 44-hr Advisory Lifted)",
             "lat": wc_lat,
             "lon": wc_lon,
             "mf6_active": True,
             "contaminants": ["ecoli"],
             "start_year": 2026,
+            "date_resolved": "2026-09-26",
+            "resolved_year": 2026,
+            "resolved_year_frac": 2026.737,
+            "end_year": 2026,
             "modeled_in": "valley_rwpt",
             "source_agency": "Town of Jackson / EPA R8",
             "track": "verified",
-            "source_type": "ecoli_advisory_wellfield",
-            "category": "wypdes",
+            "source_type": "ecoli_event",
+            "category": "ecoli_event",
         },
         {
             "id": "toj_pre1978_sewer",
@@ -1584,6 +1889,7 @@ def main() -> None:
             "contaminants": ["nitrate", "ammonia", "ecoli"],
             "start_year": 1919,
             "closed_year": 1978,
+            "resolved_year": 1978,
             "end_year": 1978,
             "date_resolved": "1978-01-01",
             "receiving_water": "Flat Creek (pre-1978 downtown outfall)",
@@ -1596,6 +1902,57 @@ def main() -> None:
                 "Documented in 1977 EPA EIS: early downtown Jackson municipal sewer lines (1919) "
                 "discharged primary/raw wastewater to Flat Creek until shut off in 1978 when South Park "
                 "WWTP aerated lagoons (WY0021458) came online."
+            ),
+        },
+        {
+            "id": "wdeq_nov_6016_20_hoback_rv",
+            "permit_no": "SWF1999-0114 · NOV 6016-20",
+            "name": "Hoback RV Park — Commercial Septic & 2020–2021 NOV (10755 S Hwy 89)",
+            "status": "Active — Commercial Septic (NOV 6016-20 Leachfield & Brine Upgraded 2021)",
+            "lat": 43.3250,
+            "lon": -110.7307,
+            "mf6_active": is_mf6_active(43.3250, -110.7307),
+            "contaminants": ["nitrate"],
+            "modeled_in": "gpu_hoback_nitrate",
+            "emits_plume": True,
+            "load_tier": "high",
+            "start_year": 1999,
+            "end_year": 2036,
+            "resolved_year": None,
+            "source_agency": "WDEQ WQD / Teton County (SWF1999-0114 · NOV 6016-20)",
+            "track": "verified",
+            "source_type": "commercial_septic_nov",
+            "category": "uic",
+            "notes": (
+                "WDEQ NOV Docket 6016-20: Feb–Apr 2020 surfacing effluent (1,681–2,106 gpd > 2,000 gpd "
+                "UIC threshold) and unpermitted subsurface RO brine disposal. Permitted brine holding tank "
+                "(20-232, Sept 2020), replacement leachfield (Dec 2020), old leachfield abandoned July 2, "
+                "2021, Settlement Agreement Feb 25, 2022 funding Hoback Water & Sewer District organization."
+            ),
+        },
+        {
+            "id": "swf_2016_0034_hoback_market_septic",
+            "permit_no": "SWF2016-0034",
+            "name": "Hoback Market — Commercial Drainfield (10880 S Hwy 89)",
+            "status": "Active — Commercial Septic (1,700 gpd SWF2016-0034)",
+            "lat": 43.3224,
+            "lon": -110.7305,
+            "mf6_active": is_mf6_active(43.3224, -110.7305),
+            "contaminants": ["nitrate"],
+            "modeled_in": "gpu_hoback_nitrate",
+            "emits_plume": True,
+            "load_tier": "high",
+            "start_year": 1998,
+            "end_year": 2036,
+            "resolved_year": None,
+            "source_agency": "Teton County / WDEQ CSM (SWF1998-0077 · SWF2016-0034)",
+            "track": "verified",
+            "source_type": "commercial_septic",
+            "category": "uic",
+            "notes": (
+                "Design capacity 1,700 gpd (2,000-gal tank SWF2016-0034; drainfield under paved parking "
+                "lot; 2017–2020 avg 704–1,423 gpd). Historical drinking-water well reached 59.4 mg/L NO3-N "
+                "(2004) before treatment. Distinct from Open LUST 0-001453."
             ),
         },
     ]
@@ -1667,9 +2024,10 @@ def main() -> None:
     pesticides_schedule = build_pesticides_schedule()
     ranching_schedule = build_ranching_irrigation_schedule()
     bridge_sources = build_pre_submodel_bridge_sources()
+    hoback_nitrate_sources = build_hoback_nitrate_sources(verified_anchors, clean_uics, is_mf6_active)
 
     # -----------------------------------------------------------------------
-    # 9. Build data/verified_sources.geojson (126 features, ZERO PII!)
+    # 9. Build data/verified_sources.geojson (128 features, ZERO PII!)
     # -----------------------------------------------------------------------
     features: list[dict[str, Any]] = []
 
@@ -1722,8 +2080,15 @@ def main() -> None:
 
     n_verified = sum(1 for ft in features if ft["properties"].get("track") == "verified")
     n_estimated = sum(1 for ft in features if ft["properties"].get("track") == "estimated")
-    assert len(features) == 126, f"Expected 126 features in verified_sources.geojson, got {len(features)}"
-    assert n_verified == 109 and n_estimated == 17, f"Expected 109 verified + 17 estimated, got {n_verified} + {n_estimated}"
+    assert len(features) == 128, f"Expected 128 features in verified_sources.geojson, got {len(features)}"
+    assert n_verified == 111 and n_estimated == 17, f"Expected 111 verified + 17 estimated, got {n_verified} + {n_estimated}"
+
+    all_feature_ids = [ft["properties"].get("id") for ft in features]
+    assert all(isinstance(fid, str) and bool(fid.strip()) for fid in all_feature_ids), (
+        "Every feature in verified_sources.geojson must have a non-empty string 'id'!"
+    )
+    dup_feature_ids = sorted(fid for fid, cnt in Counter(all_feature_ids).items() if cnt > 1)
+    assert not dup_feature_ids, f"Duplicate feature IDs in verified_sources.geojson: {dup_feature_ids}"
 
     geojson = {
         "type": "FeatureCollection",
@@ -1813,6 +2178,7 @@ def main() -> None:
         "pesticides_historical_schedule": pesticides_schedule,
         "ranching_irrigation_schedule": ranching_schedule,
         "bridge_sources": bridge_sources,
+        "hoback_nitrate_sources": hoback_nitrate_sources,
         "census_teton_county": census_block,
         "unsewered_dom_wells": unsewered_dom_wells,
         "wseo_total_wells_by_year": total_wells_by_year,

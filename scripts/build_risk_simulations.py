@@ -403,43 +403,56 @@ SCENARIO_SPECS: list[dict[str, Any]] = [
     },
     {
         "id": "mogul_benzene",
-        "label": "Mogul / N. Cache St. Benzene Plume",
-        "short_label": "Mogul / N. Cache",
+        "label": "375 N. Cache St. (Teton Texaco / Mogul) Benzene Plume",
+        "short_label": "375 N. Cache / Mogul",
         "area": "jackson",
-        "lon": -110.76298,
-        "lat": 43.48271,
+        "lon": -110.762408,
+        "lat": 43.484706,
         "default_contaminant": "benzene",
         "alternate_contaminants": ["nitrate"],
         "default_release_level": "water_table",
         "default_depth_ft": 5.0,
-        "default_days": 365,
+        "default_days": 90,
         "recommended_transect_id": "jackson_flat_creek",
         "risk_ids": ["b3-r9", "b3-r10", "b3-r8"],
         "narrative": (
-            "Documented petroleum hydrocarbon and carcinogenic benzene contamination in shallow "
-            "Town of Jackson groundwater (3–5 ft bgs) inside WQMP Aquifer Protection Zone 1 at "
-            "North Cache Street, migrating SW down-gradient directly toward impaired Flat Creek."
+            "Residual petroleum hydrocarbon and benzene smear-zone contamination in shallow "
+            "Town of Jackson alluvial groundwater (~2.5 m / 8.2 ft water-table smear) at "
+            "375 N. Cache St. (WDEQ 0-003436 Teton Texaco / Mogul Capital; tanks removed 1990, "
+            "ORC applied 2003–2004) inside WQMP Aquifer Protection Zone 1, migrating WSW directly "
+            "toward gaining Flat Creek."
         ),
         "expected_behavior_template": (
-            "Buoyant upper-aquifer benzene (180-day aerobic half-life) migrates SW ({az0:.0f}°, "
-            "{v0:.1f} ft/d) directly toward Flat Creek, with {fc_y1:.0f}% captured by gaining Flat "
-            "Creek within Year 1 (1st arrival Day {fc_arr}) before biodegradation eliminates mass "
-            "further downgradient. The 50 S. Millward Street variant (15 ft basement dewatering depth) "
-            "similarly tracks WSW ({var_fc_y1:.0f}% Flat Creek capture starting Day {var_fc_arr}) "
-            "while intercepting {var_y5_wells} drinking-water wells inside Source Water Protection Zone 2."
+            "Buoyant shallow water-table benzene (~10 ft / 3 m LNAPL smear cap; rapid aerobic "
+            "biodegradation t½ ≈ 12 d in oxygenated gravel fringe, 40 d in O₂-depleted core) "
+            "migrates WSW ({az0:.0f}°, {v0:.1f} ft/d) over a short ~140–230 m (460–750 ft) "
+            "ambient footprint before stopping at gaining Flat Creek: {fc_y1:.0f}% is captured "
+            "by Flat Creek (1st arrival Day {fc_arr}), with {y5_wells} drinking-water wells "
+            "intercepted and West Snow King municipal well remaining Non-Detect (<0.5 ppb). "
+            "The 50 S. Millward Street variant (15 ft basement dewatering depth) similarly tracks "
+            "SW/WSW ({var_fc_y1:.0f}% Flat Creek capture starting Day {var_fc_arr}, "
+            "{var_y5_wells} drinking-water wells intercepted under ambient oxic decay)."
         ),
         "published_benchmark": (
-            "WSP and Trihydro assessments (Mogul N. Cache St.) and POWJH 50 S. Millward comments "
-            "confirm shallow groundwater benzene above WDEQ cleanup criteria in WQMP Aquifer Protection "
-            "Zone 1 flowing SW/WSW toward Flat Creek and municipal wellhead attenuation zones."
+            "WDEQ Storage Tank Program File 0-003436 (375 N. Cache St., Teton Texaco / Mogul "
+            "Capital), WSP/Trihydro assessments, and the 10 m downtown 3D GPU oxic-kinetics model "
+            "(b_mix = 2.5 m / 8.2 ft; t½ = 12 d oxic fringe, 40 d core; Suarez & Rifai 1999) "
+            "document a stabilized ~140–230 m (460–750 ft) ambient plume discharging into gaining "
+            "Flat Creek with West Snow King municipal well (P69746.0W) at ND (<0.5 ppb), matching "
+            "Town of Jackson PWSID WY5600213 compliance records."
         ),
         "agreement": "matches",
         "discrepancy_note": (
-            "SW flow direction and near-total shallow capture into Flat Creek match site assessments; "
-            "construction dewatering pumping (not modeled in steady-state ambient flow) would actively "
-            "draw benzene plumes toward excavation sumps and storm-sewer discharges."
+            "WSW trajectory, short ~140–230 m stabilized plume length, full shallow capture into "
+            "gaining Flat Creek, and zero municipal well impact (WSK Well = ND <0.5 ppb) align "
+            "with site records and the 10 m GPU model; active construction dewatering pumping (not "
+            "modeled in steady-state ambient flow) would draw nearby smear-zone benzene into "
+            "excavation sumps requiring GAC treatment prior to storm-sewer discharge."
         ),
-        "citation": "POWJH Mogul Letters (Mar 2025, Nov 2026); POWJH 50 S. Millward Comment Letter",
+        "citation": (
+            "WDEQ Storage Tank Program 0-003436 (375 N. Cache St.); Suarez & Rifai (1999); "
+            "POWJH Mogul Letters (Mar 2025, Nov 2026); POWJH 50 S. Millward Comment Letter"
+        ),
         "secondary_variant": {
             "id": "millward_50",
             "label": "50 S. Millward St. (Basement Dewatering Variant)",
@@ -449,7 +462,7 @@ SCENARIO_SPECS: list[dict[str, Any]] = [
             "default_contaminant": "benzene",
             "default_release_level": "deep_custom",
             "default_depth_ft": 15.0,
-            "default_days": 365,
+            "default_days": 90,
             "risk_ids": ["b3-r8"],
             "narrative": (
                 "Proposed 3-story mixed-use basement excavation at 50 S. Millward Street in WQMP "

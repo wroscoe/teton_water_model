@@ -72,6 +72,7 @@ EXPECTED_DATA_FILES = (
     "hydro_grid_meta.json",
     "flow_field.bin",
     "flow_field_meta.json",
+    "flow_field_3d.bin",
     "risk_simulations.json",
     "deploy_manifest.json",
     "pfas_airport_story.json",
@@ -80,6 +81,8 @@ EXPECTED_DATA_FILES = (
     "gpu_fish_creek_n.json",
     "gpu_south_park_n.json",
     "gpu_jackson_benzene.json",
+    "gpu_hoback_nitrate.json",
+    "benzene_plumes_site.json",
     "ecoli_jackson_story.json",
     "public_records_guide.json",
     "valley_plumes_2026_init.bin",
@@ -558,6 +561,21 @@ def _transect_direction(dx_m: float, dy_m: float) -> str:
 class HydroCrossSectionEngine:
     """Lazy-cached stdlib engine for live /api/cross-section transect computation."""
 
+    @staticmethod
+    def _parse_drilled_year(priority_date: Any) -> int | None:
+        if priority_date is None or priority_date == "":
+            return None
+        if isinstance(priority_date, (int, float)) and not isinstance(priority_date, bool):
+            if math.isfinite(priority_date):
+                y = int(priority_date)
+                return y if 1800 <= y <= 2099 else None
+            return None
+        m = re.search(r"\b(18\d{2}|19\d{2}|20\d{2})\b", str(priority_date))
+        if not m:
+            return None
+        y = int(m.group(1))
+        return y if 1800 <= y <= 2099 else None
+
     def __init__(self, data_dir: Path) -> None:
         self._data_dir = data_dir
         self._lock = threading.Lock()
@@ -618,6 +636,7 @@ class HydroCrossSectionEngine:
                 parsed_wells: list[dict[str, Any]] = []
                 i_lon = col_idx.get("lon")
                 i_lat = col_idx.get("lat")
+                i_priority = col_idx.get("priority_date")
                 i_addr = col_idx.get("address")
                 if i_lon is not None and i_lat is not None:
                     for row in rows:
@@ -625,6 +644,11 @@ class HydroCrossSectionEngine:
                         lat_v = row[i_lat]
                         if lon_v is None or lat_v is None:
                             continue
+                        pdate = (
+                            row[i_priority]
+                            if (i_priority is not None and i_priority < len(row))
+                            else None
+                        )
                         parsed_wells.append(
                             {
                                 "id": row[col_idx["id"]],
@@ -641,6 +665,8 @@ class HydroCrossSectionEngine:
                                 "static_water_level_ft": row[col_idx["static_water_level_ft"]],
                                 "yield_gpm": row[col_idx["yield_gpm"]],
                                 "uses": row[col_idx["uses"]],
+                                "priority_date": pdate,
+                                "drilled_year": self._parse_drilled_year(pdate),
                                 "geol_symbol": row[col_idx["geol_symbol"]],
                                 "aquifer_class": row[col_idx["aquifer_class"]],
                                 "wt_eligible": row[col_idx["wt_eligible"]],
@@ -956,6 +982,8 @@ class HydroCrossSectionEngine:
                     "static_water_level_ft": w["static_water_level_ft"],
                     "yield_gpm": w["yield_gpm"],
                     "uses": w["uses"],
+                    "priority_date": w.get("priority_date"),
+                    "drilled_year": w.get("drilled_year"),
                     "geol_symbol": w["geol_symbol"],
                     "aquifer_class": w["aquifer_class"],
                     "wt_eligible": w["wt_eligible"],
@@ -1388,6 +1416,22 @@ def make_handler(ctx: AppContext) -> type[http.server.BaseHTTPRequestHandler]:
                     self._send_json(404, {"error": "Not found"}, head_only=head_only)
                     return
                 self._serve_file(target, cache_control="public, max-age=300", head_only=head_only)
+                return
+
+            if path == "/pamphlet" or path.startswith("/pamphlet/"):
+                local_pamphlet_dir = ctx.static_dir.parent / "local_outreach" / "pamphlet"
+                if path == "/pamphlet":
+                    self.send_response(308)
+                    self.send_header("Location", (ctx.base_path or "") + "/pamphlet/")
+                    self.send_header("Content-Length", "0")
+                    self.end_headers()
+                    return
+                rel = path[len("/pamphlet/") :] or "index.html"
+                target = self._resolve_safe(local_pamphlet_dir, rel)
+                if target is None:
+                    self._send_json(404, {"error": "Not found"}, head_only=head_only)
+                    return
+                self._serve_file(target, cache_control="no-cache", head_only=head_only)
                 return
 
             if path == "/" or path == "/index.html":

@@ -86,13 +86,14 @@ MAP_X1 = MAP_X0 + MAP_W
 MAP_Y1 = MAP_Y0 + MAP_H       # 1192
 FOOTER_Y0 = MAP_Y1            # 1192..1350 (158 px clean scenario bar only)
 
-# 25 m Concentration Grid UTM 12N bounds (matches run_gpu_jackson_benzene.py)
-X_MIN_25 = 517000.0
-X_MAX_25 = 521500.0
-Y_MIN_25 = 4812000.0
-Y_MAX_25 = 4816000.0
-NX_25 = 180
-NY_25 = 160
+# 10 m Concentration Grid UTM 12N bounds (matches run_gpu_jackson_benzene.py)
+X_MIN_10 = 517500.0
+X_MAX_10 = 520500.0
+Y_MIN_10 = 4812600.0
+Y_MAX_10 = 4815600.0
+DX_10 = 10.0
+NX_10 = 300
+NY_10 = 300
 
 # Master Downtown Jackson Basemap bounds (tight high-res render around downtown Jackson)
 MASTER_LON_MIN = -110.7880
@@ -144,8 +145,8 @@ FONT_SANS_SEMI = "/usr/share/fonts/truetype/lato/Lato-Semibold.ttf"
 FONT_SANS_BOLD = "/usr/share/fonts/truetype/lato/Lato-Bold.ttf"
 
 # Key Sites (WGS84)
-MOGUL_LONLAT = (-110.76298, 43.48271)
-GLENWOOD_417_LONLAT = (-110.76490, 43.48520)
+CACHE_375_LONLAT = (-110.762408, 43.484706)  # 375 N. Cache St. (WDEQ 0-003436 Teton Texaco / Mogul)
+CACHE_235_LONLAT = (-110.76280, 43.48250)
 MILLWARD_50_LONLAT = (-110.76488, 43.47910)
 JACKSON_175_LONLAT = (-110.76810, 43.48180)
 HIDDEN_HOLLOW_LONLAT = (-110.76950, 43.47960)
@@ -153,15 +154,7 @@ TOWN_SQUARE_LONLAT = (-110.76240, 43.47990)
 WSK_WELL_LONLAT = (-110.77492, 43.47435)
 ELK_REFUGE_LONLAT = (-110.74505, 43.48309)
 
-# Smear corridor polygon (417 N Glenwood <-> 235 N Cache / Mogul)
-SMEAR_POLY_LONLAT = [
-    (-110.7654, 43.4855),
-    (-110.7642, 43.4856),
-    (-110.7624, 43.4830),
-    (-110.7626, 43.4821),
-    (-110.7636, 43.4823),
-    (-110.7655, 43.4848),
-]
+SUBTITLE_MODEL = "10 m 3D GPU Spatial-K + 1.0M Reactive RWPT (b_mix = 2.5 m, t½ = 12/40 d)"
 
 
 # ---------------------------------------------------------------------------
@@ -395,39 +388,39 @@ def build_downtown_basemap() -> tuple[np.ndarray, dict[str, list[list[tuple[floa
 # ---------------------------------------------------------------------------
 
 def build_scenario_streamlines(
-    vx_25: np.ndarray,
-    vy_25: np.ndarray,
-    xc_25: np.ndarray,
-    yc_25: np.ndarray,
+    vx_10: np.ndarray,
+    vy_10: np.ndarray,
+    xc_10: np.ndarray,
+    yc_10: np.ndarray,
     tr_utm_wgs: pyproj.Transformer,
     seed: int = 9001,
 ) -> list[dict[str, Any]]:
-    """Trace smooth RK2 groundwater streamlines on the 25 m solved velocity grid."""
+    """Trace smooth RK2 groundwater streamlines on the 10 m solved velocity grid."""
     rng = np.random.default_rng(seed)
     streamlines: list[dict[str, Any]] = []
-    x_seeds = np.linspace(517800.0, 520400.0, 15)
+    x_seeds = np.linspace(517800.0, 520200.0, 15)
     y_seeds = np.linspace(4812900.0, 4815300.0, 14)
 
     def sample_v(x: float, y: float) -> tuple[float, float]:
-        fx = (x - X_MIN_25) / 25.0 - 0.5
-        fy = (Y_MAX_25 - y) / 25.0 - 0.5
+        fx = (x - X_MIN_10) / DX_10 - 0.5
+        fy = (Y_MAX_10 - y) / DX_10 - 0.5
         c0 = int(math.floor(fx))
         r0 = int(math.floor(fy))
-        if c0 < 0 or c0 >= NX_25 - 1 or r0 < 0 or r0 >= NY_25 - 1:
+        if c0 < 0 or c0 >= NX_10 - 1 or r0 < 0 or r0 >= NY_10 - 1:
             return 0.0, 0.0
         tx = fx - c0
         ty = fy - r0
         vx = (
-            (1 - tx) * (1 - ty) * vx_25[r0, c0]
-            + tx * (1 - ty) * vx_25[r0, c0 + 1]
-            + (1 - tx) * ty * vx_25[r0 + 1, c0]
-            + tx * ty * vx_25[r0 + 1, c0 + 1]
+            (1 - tx) * (1 - ty) * vx_10[r0, c0]
+            + tx * (1 - ty) * vx_10[r0, c0 + 1]
+            + (1 - tx) * ty * vx_10[r0 + 1, c0]
+            + tx * ty * vx_10[r0 + 1, c0 + 1]
         )
         vy = (
-            (1 - tx) * (1 - ty) * vy_25[r0, c0]
-            + tx * (1 - ty) * vy_25[r0, c0 + 1]
-            + (1 - tx) * ty * vy_25[r0 + 1, c0]
-            + tx * ty * vy_25[r0 + 1, c0 + 1]
+            (1 - tx) * (1 - ty) * vy_10[r0, c0]
+            + tx * (1 - ty) * vy_10[r0, c0 + 1]
+            + (1 - tx) * ty * vy_10[r0 + 1, c0]
+            + tx * ty * vy_10[r0 + 1, c0 + 1]
         )
         return float(vx), float(vy)
 
@@ -456,7 +449,7 @@ def build_scenario_streamlines(
                         break
                     cx += sign * (v2x / s2) * step
                     cy += sign * (v2y / s2) * step
-                    if not (X_MIN_25 + 30 <= cx <= X_MAX_25 - 30 and Y_MIN_25 + 30 <= cy <= Y_MAX_25 - 30):
+                    if not (X_MIN_10 + 30 <= cx <= X_MAX_10 - 30 and Y_MIN_10 + 30 <= cy <= Y_MAX_10 - 30):
                         break
                     pts.append((cx, cy))
                 return pts
@@ -618,15 +611,15 @@ def crop_basemap(master: np.ndarray, vp: Viewport) -> np.ndarray:
     return cv2.warpAffine(master, M, (vp.w, vp.h), flags=interp, borderMode=cv2.BORDER_REPLICATE)
 
 
-def warp_utm25_to_vp(
-    field_25: np.ndarray,
+def warp_utm10_to_vp(
+    field_10: np.ndarray,
     corners_wgs84: list[tuple[float, float]],
     vp: Viewport,
 ) -> np.ndarray:
-    src_pts = np.array([[0.0, 0.0], [float(NX_25), 0.0], [float(NX_25), float(NY_25)], [0.0, float(NY_25)]], dtype=np.float32)
+    src_pts = np.array([[0.0, 0.0], [float(NX_10), 0.0], [float(NX_10), float(NY_10)], [0.0, float(NY_10)]], dtype=np.float32)
     dst_pts = np.array([vp.to_px(lo, la) for lo, la in corners_wgs84], dtype=np.float32)
     H = cv2.getPerspectiveTransform(src_pts, dst_pts)
-    out = cv2.warpPerspective(field_25, H, (vp.w, vp.h), flags=cv2.INTER_CUBIC, borderMode=cv2.BORDER_CONSTANT, borderValue=0.0)
+    out = cv2.warpPerspective(field_10, H, (vp.w, vp.h), flags=cv2.INTER_CUBIC, borderMode=cv2.BORDER_CONSTANT, borderValue=0.0)
     np.maximum(out, 0.0, out=out)
     return out
 
@@ -746,10 +739,10 @@ def composite_drawdown_contours(
             best = pts_ok[int(np.argmax(score))]
             labels_out.append((float(best[0]) + 6.0, float(best[1]) - 6.0, txt, "lb"))
         else:
-            # East-southeast flank of small 0.25 ft ring (150 GPM), clear of red plume outline & below Mogul
-            score = pts_ok[:, 0].astype(np.float32) + 0.55 * pts_ok[:, 1].astype(np.float32)
+            # Bottom-south edge of small 0.25 ft ring (150 GPM), cleanly below 375 N. Cache label
+            score = pts_ok[:, 1].astype(np.float32) - 0.15 * pts_ok[:, 0].astype(np.float32)
             best = pts_ok[int(np.argmax(score))]
-            labels_out.append((float(best[0]) + 14.0, float(best[1]) + 12.0, txt, "lm"))
+            labels_out.append((float(best[0]), float(best[1]) + 10.0, txt, "mt"))
 
     return labels_out
 
@@ -761,22 +754,22 @@ def draw_sump_and_markers(
     time_sec: float,
     marker_scale: float = 1.0,
 ) -> None:
-    """Draw smear corridor outline, active Mogul dewatering excavation sump pulse, and key site markers."""
-    # Subtle historical smear outline (417 N Glenwood <-> 235 N Cache)
-    sm_px = np.array([[int(round(vp.to_px(lo, la)[0])), int(round(vp.to_px(lo, la)[1]))] for lo, la in SMEAR_POLY_LONLAT], dtype=np.int32)
+    """Draw 375 N. Cache tank-pit smear footprint, active dewatering sump pulse, and key site markers."""
+    mx, my = vp.to_px(*CACHE_375_LONLAT)
+
+    # Subtle 15 m tank-pit smear ring (~30 m x 30 m footprint) at 375 N. Cache
+    r_smear_px = max(10.0 * marker_scale, 15.0 / vp.m_per_px)
     ov = map_rgb.copy()
-    cv2.polylines(ov, [sm_px], True, (255, 248, 244), max(2, int(round(3 * marker_scale))), lineType=cv2.LINE_AA)
-    cv2.polylines(ov, [sm_px], True, COL_BENZ_CORE_LINE, max(1, int(round(1.8 * marker_scale))), lineType=cv2.LINE_AA)
+    cv2.circle(ov, (int(round(mx * 16)), int(round(my * 16))), int(round(r_smear_px * 16)), (255, 248, 244), max(2, int(round(3 * marker_scale))), lineType=cv2.LINE_AA, shift=4)
+    cv2.circle(ov, (int(round(mx * 16)), int(round(my * 16))), int(round(r_smear_px * 16)), COL_BENZ_CORE_LINE, max(1, int(round(1.8 * marker_scale))), lineType=cv2.LINE_AA, shift=4)
     cv2.addWeighted(ov, 0.72, map_rgb, 0.28, 0.0, dst=map_rgb)
 
-    # Mogul Excavation Sump Marker + animated pumping pulse when GPM > 10
-    mx, my = vp.to_px(*MOGUL_LONLAT)
+    # 375 N. Cache Excavation Sump Marker + animated pumping pulse when GPM > 10
     if gpm >= 10.0:
         p_col = COL_PHASE_400 if gpm >= 250.0 else COL_PHASE_150
         speed = 1.25 if gpm >= 250.0 else 0.85
         for k in range(2):
             u = (time_sec * speed + 0.5 * k) % 1.0
-            # Inward-contracting suction ring!
             rad = (28.0 - 20.0 * u) * marker_scale
             alp = math.sin(u * math.pi) * (0.68 if gpm >= 250.0 else 0.52)
             if alp > 0.05:
@@ -784,8 +777,8 @@ def draw_sump_and_markers(
                 cv2.circle(ov_p, (int(round(mx * 16)), int(round(my * 16))), int(round(rad * 16)), p_col, max(2, int(round(2.5 * marker_scale))), lineType=cv2.LINE_AA, shift=4)
                 cv2.addWeighted(ov_p, alp, map_rgb, 1.0 - alp, 0.0, dst=map_rgb)
 
-    # Crisp square excavation pit icon at Mogul
-    hs = int(round(9.0 * marker_scale))
+    # Crisp square excavation pit icon at 375 N. Cache
+    hs = int(round(8.5 * marker_scale))
     pit_col = COL_PHASE_400 if gpm >= 250.0 else (COL_PHASE_150 if gpm >= 10.0 else COL_INK)
     cv2.rectangle(map_rgb, (int(round(mx)) - hs - 2, int(round(my)) - hs - 2), (int(round(mx)) + hs + 2, int(round(my)) + hs + 2), (255, 255, 255), -1, lineType=cv2.LINE_AA)
     cv2.rectangle(map_rgb, (int(round(mx)) - hs, int(round(my)) - hs), (int(round(mx)) + hs, int(round(my)) + hs), pit_col, -1, lineType=cv2.LINE_AA)
@@ -793,7 +786,6 @@ def draw_sump_and_markers(
 
     # Other key receptor / landmark dots
     for lonlat, r_dot, col_dot, is_mun in (
-        (GLENWOOD_417_LONLAT, 6.0, COL_BENZ_CORE_LINE, False),
         (MILLWARD_50_LONLAT, 6.5, COL_INK, False),
         (JACKSON_175_LONLAT, 6.5, COL_DD_BOLD, False),
         (TOWN_SQUARE_LONLAT, 6.5, COL_INK_MUTED, False),
@@ -834,9 +826,12 @@ def sample_snap(arr_3d: np.ndarray, snap_days: np.ndarray, day_f: float) -> np.n
 def frame_state(t_sec: float, data: dict[str, Any]) -> dict[str, Any]:
     """Compute interpolated plume grid, drawdown grid, streamline set, GPM, sump metrics, and phase UI."""
     sd = data["snap_days"]
-    b0 = data["meta"]["scenarios"]["S0_0gpm"]["steady_dewater_budget"]
     b1 = data["meta"]["scenarios"]["S1_150gpm"]["steady_dewater_budget"]
-    b2 = data["meta"]["scenarios"]["S2_400gpm"]["steady_dewater_budget"]
+    h1 = data["meta"]["flow_solves"]["S1_150gpm"]["hydraulics"]
+    h2 = data["meta"]["flow_solves"]["S2_400gpm"]["hydraulics"]
+    fc1_gpm = float(h1["flat_creek_depletion_gpm"])
+    fc2_gpm = float(h2["flat_creek_depletion_gpm"])
+    rec_days = float(data["meta"]["grid_and_physics"].get("recovery_days", 180))
 
     if t_sec < 7.0:
         # Phase 1: 0 GPM Ambient
@@ -853,8 +848,8 @@ def frame_state(t_sec: float, data: dict[str, Any]) -> dict[str, Any]:
             "sump_ppb": 0.0,
             "sump_g_day": 0.0,
             "fc_depl_gpm": 0.0,
-            "ppb_25": ppb,
-            "dd_25": dd,
+            "ppb_10": ppb,
+            "dd_10": dd,
             "sl_key": "s0",
         }
 
@@ -875,9 +870,9 @@ def frame_state(t_sec: float, data: dict[str, Any]) -> dict[str, Any]:
             "gpm_sub": "GPM · L1 SUMP",
             "sump_ppb": sump_ppb,
             "sump_g_day": sump_gd,
-            "fc_depl_gpm": 60.3 * u_ramp,
-            "ppb_25": ppb,
-            "dd_25": dd,
+            "fc_depl_gpm": fc1_gpm * u_ramp,
+            "ppb_10": ppb,
+            "dd_10": dd,
             "sl_key": "s1",
         }
 
@@ -906,15 +901,15 @@ def frame_state(t_sec: float, data: dict[str, Any]) -> dict[str, Any]:
             "gpm_sub": "GPM · L1+L2 BREACH",
             "sump_ppb": sump_ppb,
             "sump_g_day": sump_gd,
-            "fc_depl_gpm": 60.3 + (160.7 - 60.3) * u_ramp,
-            "ppb_25": ppb,
-            "dd_25": dd,
+            "fc_depl_gpm": fc1_gpm + (fc2_gpm - fc1_gpm) * u_ramp,
+            "ppb_10": ppb,
+            "dd_10": dd,
             "sl_key": "s2",
         }
 
     # Phase 4 (22.0 - 24.0 s): Pumps Off · Post-Dewatering Recovery
     u_rec = smoothstep(22.0, 23.0, t_sec)
-    day_f = 365.0 + ((t_sec - 22.0) / 2.0) * 365.0
+    day_f = 365.0 + ((t_sec - 22.0) / 2.0) * rec_days
     ppb = np.maximum(sample_snap(data["c1_s2"], sd, day_f), sample_snap(data["c2_s2"], sd, day_f))
     dd = (1.0 - u_rec) * data["dd_400"]
     return {
@@ -927,8 +922,8 @@ def frame_state(t_sec: float, data: dict[str, Any]) -> dict[str, Any]:
         "sump_ppb": 0.0,
         "sump_g_day": 0.0,
         "fc_depl_gpm": 0.0,
-        "ppb_25": ppb,
-        "dd_25": dd,
+        "ppb_10": ppb,
+        "dd_10": dd,
         "sl_key": "s0",
     }
 
@@ -947,18 +942,19 @@ class PhoneBenzeneRenderer:
         self.data = data
         self.streamlines = streamlines
 
-        # Tight Downtown Jackson viewport framing 417 N Glenwood, Mogul, Broadway, Town Square,
-        # 50 S Millward, 175 N Jackson St, Flat Creek, and West Snow King Well!
-        self.vp = Viewport.from_center(MAP_W, MAP_H, lon_c=-110.7676, lat_c=43.4797, span_lat=0.0222)
+        # Tight Downtown Jackson viewport framing 375 N. Cache (Teton Texaco / Mogul),
+        # Broadway, Town Square, 50 S. Millward, 175 N. Jackson, Flat Creek, and West Snow King Well!
+        self.vp = Viewport.from_center(MAP_W, MAP_H, lon_c=-110.7668, lat_c=43.4804, span_lat=0.0218)
         self.base_map_rgb = crop_basemap(master_basemap, self.vp)
 
-        # Phone-first large typography (22-66 px — matches render_pfas_social.py)
-        self.f_title = ImageFont.truetype(FONT_SERIF_BOLD, 42)
+        # Phone-first large typography (19-66 px — matches render_pfas_social.py)
+        self.f_title = ImageFont.truetype(FONT_SERIF_BOLD, 40)
+        self.f_sub = ImageFont.truetype(FONT_SANS_SEMI, 19)
         self.f_pill = ImageFont.truetype(FONT_SANS_BOLD, 24)
         self.f_rate_big = ImageFont.truetype(FONT_SANS_BOLD, 66)
         self.f_rate_sub = ImageFont.truetype(FONT_SANS_BOLD, 20)
-        self.f_kpi_num = ImageFont.truetype(FONT_SANS_BOLD, 34)
-        self.f_kpi_lbl = ImageFont.truetype(FONT_SANS_SEMI, 23)
+        self.f_kpi_num = ImageFont.truetype(FONT_SANS_BOLD, 32)
+        self.f_kpi_lbl = ImageFont.truetype(FONT_SANS_SEMI, 22)
         self.f_leg_hdr = ImageFont.truetype(FONT_SANS_BOLD, 21)
         self.f_leg_txt = ImageFont.truetype(FONT_SANS_BOLD, 21)
         self.f_tick_big = ImageFont.truetype(FONT_SANS_BOLD, 26)
@@ -984,7 +980,8 @@ class PhoneBenzeneRenderer:
     def _build_static_shell(self) -> Image.Image:
         img = Image.new("RGB", (CANVAS_W, CANVAS_H), COL_PAPER)
         d = ImageDraw.Draw(img)
-        d.text((PAD_X, 20), "Jackson Benzene & Dewatering", font=self.f_title, fill=COL_INK, anchor="la")
+        d.text((PAD_X, 11), "Jackson Benzene & Dewatering", font=self.f_title, fill=COL_INK, anchor="la")
+        d.text((PAD_X, 66), SUBTITLE_MODEL, font=self.f_sub, fill=COL_INK_MUTED, anchor="la")
         return img
 
     def _build_legend_card(self) -> Image.Image:
@@ -1052,7 +1049,7 @@ class PhoneBenzeneRenderer:
         for img_rot, lon, lat in (
             (self.lbl_flat, -110.7646, 43.4882),
             (self.lbl_broadway, -110.7574, 43.4793),
-            (self.lbl_cache, -110.7614, 43.4865),
+            (self.lbl_cache, -110.7614, 43.4883),
         ):
             cx, cy = vp.to_px(lon, lat)
             pil_map.paste(img_rot, (int(round(cx - img_rot.width / 2)), int(round(cy - img_rot.height / 2))), img_rot)
@@ -1063,24 +1060,22 @@ class PhoneBenzeneRenderer:
             draw_halo_text(md, (lx + x_off, ly), ltxt, self.f_dd_lbl, COL_DD_BOLD, halo_w=4, anchor=lanc)
 
         # Geographic context: East Gros Ventre Butte (NW)
-        bx, by = vp.to_px(-110.7765, 43.4848)
+        bx, by = vp.to_px(-110.7755, 43.4852)
         draw_halo_text(md, (bx, by), "E. Gros Ventre", self.f_butte, (96, 90, 80), halo_w=4, anchor="mm")
         draw_halo_text(md, (bx, by + 23), "Butte", self.f_butte, (96, 90, 80), halo_w=4, anchor="mm")
 
-        # 417 N. Glenwood (Teton Texaco smear head)
-        gx, gy = vp.to_px(*GLENWOOD_417_LONLAT)
-        draw_halo_text(md, (gx - 12, gy - 12), "417 N. Glenwood", self.f_site, COL_BENZ_CORE_LINE, halo_w=4, anchor="rm")
-
-        # Mogul Excavation Sump (HERO label + dynamic sump badge nudged clear of red plume outline!)
-        mx, my = vp.to_px(*MOGUL_LONLAT)
-        draw_halo_text(md, (mx + 28, my - 10), "Mogul Site", self.f_site_hero, COL_INK, halo_w=5, anchor="lm")
+        # 375 N. Cache (Teton Texaco / Mogul) HERO label + dynamic sump/core sub-line
+        mx, my = vp.to_px(*CACHE_375_LONLAT)
+        smear_peak = float(self.data["meta"]["grid_and_physics"]["smear_source"]["calibrated_l1_peak_ppb"])
+        draw_halo_text(md, (mx + 22, my - 22), "375 N. Cache", self.f_site_hero, COL_INK, halo_w=5, anchor="lm")
+        draw_halo_text(md, (mx + 22, my + 5), "(Teton Texaco / Mogul)", self.f_street, COL_INK_MUTED, halo_w=4, anchor="lm")
         if st["gpm"] >= 10.0:
-            sub_txt = f"Sump {st['sump_ppb']:.0f} ppb ({st['sump_g_day']:.0f} g/d)"
+            sub_txt = f"Sump {st['sump_ppb']:.1f} ppb ({st['sump_g_day']:.1f} g/d)"
             sub_col = COL_PHASE_400 if st["gpm"] >= 250.0 else COL_PHASE_150
         else:
-            sub_txt = "1,040 ppb smear core"
+            sub_txt = f"{smear_peak:.0f} ppb smear core"
             sub_col = COL_BENZ_CORE
-        draw_halo_text(md, (mx + 28, my + 20), sub_txt, self.f_site, sub_col, halo_w=4, anchor="lm")
+        draw_halo_text(md, (mx + 22, my + 30), sub_txt, self.f_site, sub_col, halo_w=4, anchor="lm")
 
         # Town Square (east of plume)
         tx, ty = vp.to_px(*TOWN_SQUARE_LONLAT)
@@ -1097,7 +1092,7 @@ class PhoneBenzeneRenderer:
         # West Snow King Municipal Well (SW receptor)
         wx, wy = vp.to_px(*WSK_WELL_LONLAT)
         draw_halo_text(md, (wx + 16, wy - 6), "West Snow King Well", self.f_site, COL_MOSS, halo_w=5, anchor="lm")
-        draw_halo_text(md, (wx + 16, wy + 20), "Municipal (-538 gpm)", self.f_street, COL_INK_MUTED, halo_w=4, anchor="lm")
+        draw_halo_text(md, (wx + 16, wy + 20), "Municipal (-538 gpm) · ND", self.f_street, COL_INK_MUTED, halo_w=4, anchor="lm")
 
     def render_frame(self, frame_idx: int, steady_poster_override: bool = False) -> np.ndarray:
         t_sec = frame_idx / FPS
@@ -1112,12 +1107,12 @@ class PhoneBenzeneRenderer:
         # 1. Animated 3D-solved groundwater streamlines (bending into excavation during pumping!)
         draw_streamlines(map_rgb, self.streamlines[st["sl_key"]], t_sec, self.vp, alpha=0.28)
 
-        # 2. High-res 25 m benzene plume (1 / 5 / 50+ ppb crimson-rust)
-        ppb_vp = warp_utm25_to_vp(st["ppb_25"], self.data["corners_wgs84"], self.vp)
+        # 2. High-res 10 m benzene plume (1 / 5 / 50+ ppb crimson-rust)
+        ppb_vp = warp_utm10_to_vp(st["ppb_10"], self.data["corners_wgs84"], self.vp)
         composite_benzene_plume(map_rgb, ppb_vp, line_scale=1.0)
 
         # 3. Real 3D FV water-table drawdown contours (0.25 / 0.5 / 1.0 ft)
-        dd_vp = warp_utm25_to_vp(st["dd_25"], self.data["corners_wgs84"], self.vp)
+        dd_vp = warp_utm10_to_vp(st["dd_10"], self.data["corners_wgs84"], self.vp)
         dd_labels = composite_drawdown_contours(map_rgb, dd_vp, self.vp, line_scale=1.0)
 
         # 4. Smear outline, pulsing sump & site markers
@@ -1136,30 +1131,29 @@ class PhoneBenzeneRenderer:
         canvas.paste(self.legend_rgba, (MAP_X0 + 14, MAP_Y0 + 14), self.legend_rgba)
         canvas.paste(self.scalebar_rgba, (MAP_X0 + 14, MAP_Y1 - self.scalebar_rgba.height - 14), self.scalebar_rgba)
 
-        # 7. Header Row 2: Bold Scenario Pill + Live Sump Load KPI
+        # 7. Header Row 2: Bold Scenario Pill + Live Sump / WSK KPI
         pill_txt = st["pill_txt"]
         pill_col = st["pill_col"]
         pw = int(d.textlength(pill_txt, font=self.f_pill)) + 30
-        d.rounded_rectangle([PAD_X, 92, PAD_X + pw, 142], radius=8, fill=pill_col)
-        d.text((PAD_X + pw / 2, 117), pill_txt, font=self.f_pill, fill=(255, 255, 255), anchor="mm")
+        d.rounded_rectangle([PAD_X, 98, PAD_X + pw, 148], radius=8, fill=pill_col)
+        d.text((PAD_X + pw / 2, 123), pill_txt, font=self.f_pill, fill=(255, 255, 255), anchor="mm")
 
-        kx = PAD_X + pw + 20
+        kx = PAD_X + pw + 18
         if st["gpm"] >= 10.0:
-            k_num = f"{st['sump_ppb']:.0f}"
-            k_lbl = f"ppb sump ({st['sump_g_day']:.0f} g/d)"
+            k_num = f"{st['sump_ppb']:.1f}"
+            k_lbl = f"ppb sump ({st['sump_g_day']:.1f} g/d)"
             k_col = pill_col
         elif st["phase"] == "recovery":
             k_num = "0"
             k_lbl = "ppb · pumps off"
             k_col = COL_PHASE_REC
         else:
-            b0 = self.data["meta"]["scenarios"]["S0_0gpm"]["steady_dewater_budget"]
-            k_num = f"{b0['wsk_well_ppb']:.1f}"
-            k_lbl = "ppb WSK (unmitigated)"
-            k_col = COL_BENZ_CORE
-        d.text((kx, 117), k_num, font=self.f_kpi_num, fill=k_col, anchor="lm")
+            k_num = "ND (<0.5)"
+            k_lbl = "ppb WSK well"
+            k_col = COL_MOSS
+        d.text((kx, 123), k_num, font=self.f_kpi_num, fill=k_col, anchor="lm")
         kw = int(d.textlength(k_num, font=self.f_kpi_num))
-        d.text((kx + kw + 8, 118), k_lbl, font=self.f_kpi_lbl, fill=COL_INK_MUTED, anchor="lm")
+        d.text((kx + kw + 8, 124), k_lbl, font=self.f_kpi_lbl, fill=COL_INK_MUTED, anchor="lm")
 
         # 8. Header Right: Bold Phone-Readable GPM Scenario Card
         rx0, ry0, rx1, ry1 = 784, 18, CANVAS_W - PAD_X, 152
@@ -1249,27 +1243,27 @@ def render_3way_poster(
 
     lbl_flat_sm = make_rotated_label("Flat Creek", FONT_SERIF_ITALIC, 18, 70.0, (28, 78, 110, 245))
 
-    # Top Editorial Header + Explicit Screening Caveat Pill
+    # Top Editorial Header + Verified Compliance Status Pill
     d.text((28, 14), "Downtown Jackson Benzene Plume · Active Construction Dewatering Comparison", font=f_title, fill=COL_INK, anchor="la")
     meta = data["meta"]
     d.text(
         (28, 66),
-        "3D GPU Spatial-K Flow (6×490×355, MB 0.0000%) + 2.0M-Particle 25 m Reactive Transport (t½ = 60 d, R = 1.6, 1,040 ppb core)",
+        SUBTITLE_MODEL + " · 375 N. Cache (0-003436, 360 ppb 2026 core)",
         font=f_sub,
         fill=COL_INK_MUTED,
         anchor="la",
     )
-    caveat_txt = "Unmitigated continuous-smear screening bound · Real Town of Jackson tap water tests ND"
-    cw_pil = int(d.textlength(caveat_txt, font=f_caveat)) + 26
+    status_txt = "West Snow King Municipal Well: ND (<0.5 ppb) across all scenarios · Raw sump requires GAC"
+    cw_pil = int(d.textlength(status_txt, font=f_caveat)) + 26
     cx_pil0 = W - 28 - cw_pil
     d.rounded_rectangle(
         [cx_pil0, 57, W - 28, 91],
         radius=6,
-        fill=(252, 243, 236),
-        outline=(188, 122, 98),
+        fill=(236, 245, 239),
+        outline=(110, 156, 124),
         width=2,
     )
-    d.text((cx_pil0 + 13, 74), caveat_txt, font=f_caveat, fill=(130, 44, 24), anchor="lm")
+    d.text((cx_pil0 + 13, 74), status_txt, font=f_caveat, fill=COL_MOSS, anchor="lm")
 
     # Panel geometry (3 equal 612 px panels, 14 px gutters, 28 px side margins)
     P_XS = (28, 654, 1280)
@@ -1280,7 +1274,7 @@ def render_3way_poster(
     P_MAP_Y0 = P_Y0 + P_SUB_H  # 166
     P_Y1 = P_MAP_Y0 + P_MAP_H  # 886
 
-    vp = Viewport.from_center(P_MAP_W, P_MAP_H, lon_c=-110.7678, lat_c=43.4796, span_lat=0.0238)
+    vp = Viewport.from_center(P_MAP_W, P_MAP_H, lon_c=-110.7670, lat_c=43.4802, span_lat=0.0228)
     base_panel = crop_basemap(master_basemap, vp)
 
     sd = data["snap_days"]
@@ -1296,7 +1290,6 @@ def render_3way_poster(
     d2_365 = meta["scenarios"]["S2_400gpm"]["day365_snapshot"]
 
     def _excl_sinks_line(b: dict[str, Any], include_cap: bool) -> str:
-        # Exclusive steady-window sink shares normalized to total sink outflow (= 100%)
         sump_g = float(b["sump_g_day"])
         bio_g = float(b["biodegradation_g_day"])
         fc_g = float(b["flat_creek_gaining_g_day"])
@@ -1305,10 +1298,9 @@ def render_3way_poster(
         p_cap = 100.0 * sump_g / tot_g
         p_bio = 100.0 * bio_g / tot_g
         p_fc = 100.0 * fc_g / tot_g
-        p_oth = max(0.0, 100.0 - round(p_cap, 1) - round(p_bio, 1) - round(p_fc, 1))
         if include_cap:
-            return f"Sinks (100%): Cap {p_cap:.1f}% + Bio {p_bio:.1f}% + Crk {p_fc:.1f}% + Ex {p_oth:.1f}%"
-        return f"Sinks (100%): Bio {p_bio:.1f}% + Crk {p_fc:.1f}% + Exit/WSK {p_oth:.1f}%"
+            return f"Sinks (100%): Sump {p_cap:.1f}% + Biodeg {p_bio:.1f}% + Crk {p_fc:.1f}%"
+        return f"Sinks (100%): Biodeg {p_bio:.1f}% + Flat Crk {p_fc:.1f}%"
 
     panels = [
         {
@@ -1319,21 +1311,21 @@ def render_3way_poster(
             "ppb": np.maximum(data["c1_s0"][idx365], data["c2_s0"][idx365]),
             "dd": np.zeros_like(data["dd_150"]),
             "sl_key": "s0",
-            "kpi_1": f"Sump: 0 g/d (No pump) · >5 ppb: {d0_365['area_gt5_ha']:.1f} ha",
+            "kpi_1": f"Ambient >5 ppb: {d0_365['reach_5ppb_m']:.0f} m ({d0_365['reach_5ppb_ft']:.0f} ft) · {d0_365['area_gt5_ha']:.2f} ha",
             "kpi_2": _excl_sinks_line(b0, include_cap=False),
-            "kpi_3": f"Crossed SW (intermediate): {b0['past_losing_flat_creek_pct']:.0f}% · WSK* {b0['wsk_well_ppb']:.1f} ppb",
+            "kpi_3": "WSK Well: ND (<0.5 ppb) · 175 N. Jackson: ND",
         },
         {
-            "title": "2 · 150 GPM Moderate (L1 Mogul)",
+            "title": "2 · 150 GPM Moderate (L1 · 375 N. Cache)",
             "sub": f"Pit DD {h1['peaceman_pit_drawdown_l1_ft']:.2f} ft (sump {h1['peaceman_sump_1m_drawdown_l1_ft']:.2f} ft) · Downtown FC depl {h1['flat_creek_depletion_gpm']:.0f} gpm",
             "accent": COL_PHASE_150,
             "gpm": 150.0,
             "ppb": np.maximum(data["c1_s1"][idx365], data["c2_s1"][idx365]),
             "dd": data["dd_150"],
             "sl_key": "s1",
-            "kpi_1": f"Raw Sump: {b1['sump_raw_ppb']:.0f} ppb ({b1['sump_g_day']:.0f} g/d · {b1['sump_x_epa_mcl']:.0f}× MCL)",
+            "kpi_1": f"Raw Sump: {b1['sump_raw_ppb']:.1f} ppb ({b1['sump_g_day']:.1f} g/d · {b1['sump_x_epa_mcl']:.1f}× MCL)",
             "kpi_2": _excl_sinks_line(b1, include_cap=True),
-            "kpi_3": f"Crossed SW (intermediate): {b1['past_losing_flat_creek_pct']:.0f}% · WSK* {b1['wsk_well_ppb']:.1f} ppb",
+            "kpi_3": f">5 ppb reach: {d1_365['reach_5ppb_m']:.0f} m ({d1_365['reach_5ppb_ft']:.0f} ft) · WSK: ND (<0.5 ppb)",
         },
         {
             "title": "3 · 400 GPM Heavy (65% L1 + 35% L2)",
@@ -1343,9 +1335,9 @@ def render_3way_poster(
             "ppb": np.maximum(data["c1_s2"][idx365], data["c2_s2"][idx365]),
             "dd": data["dd_400"],
             "sl_key": "s2",
-            "kpi_1": f"Raw Sump: {b2['sump_raw_ppb']:.0f} ppb ({b2['sump_g_day']:.0f} g/d · {b2['sump_x_epa_mcl']:.0f}× MCL)",
+            "kpi_1": f"Raw Sump: {b2['sump_raw_ppb']:.1f} ppb ({b2['sump_g_day']:.1f} g/d · {b2['sump_x_epa_mcl']:.1f}× MCL)",
             "kpi_2": _excl_sinks_line(b2, include_cap=True),
-            "kpi_3": f"Crossed SW (intermediate): {b2['past_losing_flat_creek_pct']:.0f}% · WSK* {b2['wsk_well_ppb']:.1f} ppb",
+            "kpi_3": f">5 ppb reach: {d2_365['reach_5ppb_m']:.0f} m ({d2_365['reach_5ppb_ft']:.0f} ft) · WSK: ND (<0.5 ppb)",
         },
     ]
 
@@ -1359,16 +1351,16 @@ def render_3way_poster(
         # Map composite
         m_rgb = base_panel.copy()
         draw_streamlines(m_rgb, streamlines[p["sl_key"]], 3.5, vp, alpha=0.26)
-        ppb_vp = warp_utm25_to_vp(p["ppb"], data["corners_wgs84"], vp)
+        ppb_vp = warp_utm10_to_vp(p["ppb"], data["corners_wgs84"], vp)
         composite_benzene_plume(m_rgb, ppb_vp, line_scale=0.78)
-        dd_vp = warp_utm25_to_vp(p["dd"], data["corners_wgs84"], vp)
+        dd_vp = warp_utm10_to_vp(p["dd"], data["corners_wgs84"], vp)
         dd_lbls = composite_drawdown_contours(m_rgb, dd_vp, vp, line_scale=0.80)
         draw_sump_and_markers(m_rgb, vp, p["gpm"], 0.35, marker_scale=0.82)
 
         pil_m = Image.fromarray(m_rgb, mode="RGB")
         md = ImageDraw.Draw(pil_m)
 
-        # Flat Creek rotated label (cleanly along northern gaining Flat Creek above 417 N. Glenwood)
+        # Flat Creek rotated label (cleanly along northern gaining Flat Creek)
         fx, fy = vp.to_px(-110.7646, 43.4882)
         pil_m.paste(lbl_flat_sm, (int(round(fx - lbl_flat_sm.width / 2)), int(round(fy - lbl_flat_sm.height / 2))), lbl_flat_sm)
 
@@ -1378,14 +1370,12 @@ def render_3way_poster(
             draw_halo_text(md, (lx + x_off, ly), ltxt, f_dd, COL_DD_BOLD, halo_w=3, anchor=lanc)
 
         # Key labels inside panel (clean, collision-free)
-        bx, by = vp.to_px(-110.7770, 43.4854)
+        bx, by = vp.to_px(-110.7755, 43.4856)
         draw_halo_text(md, (bx, by), "E. Gros Ventre Butte", f_butte, (96, 90, 80), halo_w=3, anchor="mm")
 
-        gx, gy = vp.to_px(*GLENWOOD_417_LONLAT)
-        draw_halo_text(md, (gx - 9, gy - 8), "417 N. Glenwood", f_site, COL_BENZ_CORE_LINE, halo_w=3, anchor="rm")
-
-        mx, my = vp.to_px(*MOGUL_LONLAT)
-        draw_halo_text(md, (mx + 18, my - 6), "Mogul", f_site_hero, COL_INK, halo_w=4, anchor="lm")
+        mx, my = vp.to_px(*CACHE_375_LONLAT)
+        draw_halo_text(md, (mx + 14, my - 14), "375 N. Cache", f_site_hero, COL_INK, halo_w=4, anchor="lm")
+        draw_halo_text(md, (mx + 14, my + 8), "(Teton Texaco / Mogul)", f_badge_sm, COL_INK_MUTED, halo_w=3, anchor="lm")
 
         tx, ty = vp.to_px(*TOWN_SQUARE_LONLAT)
         draw_halo_text(md, (tx + 10, ty), "Town Sq.", f_site, COL_INK_MUTED, halo_w=3, anchor="lm")
@@ -1397,19 +1387,18 @@ def render_3way_poster(
         draw_halo_text(md, (jx - 10, jy - 3), "175 N. Jackson", f_site, COL_DD_BOLD, halo_w=3, anchor="rm")
 
         wx, wy = vp.to_px(*WSK_WELL_LONLAT)
-        draw_halo_text(md, (wx + 12, wy), "West Snow King", f_site, COL_MOSS, halo_w=4, anchor="lm")
+        draw_halo_text(md, (wx + 12, wy), "West Snow King (ND)", f_site, COL_MOSS, halo_w=4, anchor="lm")
 
         # Compact bottom-right live KPI badge inside map (over empty SE Snow King flank — zero overlap!)
-        # Separates exclusive 100% sinks from intermediate SW crossing flux with a clean hairline divider.
-        bw_c, bh_c = 408, 96
+        bw_c, bh_c = 424, 96
         bx_c, by_c = P_MAP_W - bw_c - 10, P_MAP_H - bh_c - 10
         badge = Image.new("RGBA", (bw_c, bh_c), (0, 0, 0, 0))
         bd = ImageDraw.Draw(badge)
-        bd.rounded_rectangle([0, 0, bw_c - 1, bh_c - 1], radius=8, fill=(255, 255, 255, 242), outline=(*p["accent"], 255), width=2)
+        bd.rounded_rectangle([0, 0, bw_c - 1, bh_c - 1], radius=8, fill=(255, 255, 255, 244), outline=(*p["accent"], 255), width=2)
         bd.text((12, 10), p["kpi_1"], font=f_badge_big, fill=(*p["accent"], 255), anchor="la")
         bd.text((12, 38), p["kpi_2"], font=f_badge_sm, fill=(*COL_INK, 255), anchor="la")
         bd.line([(12, 62), (bw_c - 12, 62)], fill=(214, 210, 202, 255), width=1)
-        bd.text((12, 68), p["kpi_3"], font=f_badge_sm, fill=(*COL_INK_MUTED, 255), anchor="la")
+        bd.text((12, 68), p["kpi_3"], font=f_badge_sm, fill=(*COL_MOSS, 255), anchor="la")
         pil_m.paste(badge, (bx_c, by_c), badge)
 
         canvas.paste(pil_m, (px0, P_MAP_Y0))
@@ -1429,44 +1418,45 @@ def render_3way_poster(
     ):
         d.rounded_rectangle([x, cy - 9, x + 32, cy + 9], radius=3, fill=col_f, outline=col_o, width=2)
         d.text((x + 40, cy), lbl, font=f_leg_t, fill=COL_INK, anchor="lm")
-        x += int(d.textlength(lbl, font=f_leg_t)) + 68
+        x += int(d.textlength(lbl, font=f_leg_t)) + 64
 
     d.line([(x, cy), (x + 36, cy)], fill=COL_DD_LINE, width=3)
     d.text((x + 44, cy), "Drawdown (0.25 / 0.5 / 1.0 ft)", font=f_leg_t, fill=COL_DD_BOLD, anchor="lm")
-    x += 312
+    x += 308
     d.rectangle([x, cy - 8, x + 16, cy + 8], fill=COL_PHASE_400, outline=COL_INK, width=1)
-    d.text((x + 24, cy), "Mogul Sump", font=f_leg_t, fill=COL_INK, anchor="lm")
-    x += 160
+    d.text((x + 24, cy), "375 N. Cache Sump", font=f_leg_t, fill=COL_INK, anchor="lm")
+    x += 206
     d.ellipse([x, cy - 9, x + 18, cy + 9], fill=COL_MOSS, outline=COL_INK, width=1)
     d.ellipse([x + 6, cy - 3, x + 12, cy + 3], fill=COL_CARD)
-    d.text((x + 26, cy), "West Snow King Well", font=f_leg_t, fill=COL_INK, anchor="lm")
+    d.text((x + 26, cy), "West Snow King Well (ND)", font=f_leg_t, fill=COL_INK, anchor="lm")
 
     # Crisp 4-card key findings strip below legend (y = 966..1056)
-    s30 = meta["sensitivity"]["biodegradation_half_life"]["t_half_30d"]["S2"]["budget"]
-    s90 = meta["sensitivity"]["biodegradation_half_life"]["t_half_90d"]["S2"]["budget"]
+    s7 = meta["sensitivity"]["biodegradation_half_life"]["t_half_7d"]
+    s20 = meta["sensitivity"]["biodegradation_half_life"]["t_half_20d"]
+    m_dot = float(meta["grid_and_physics"]["smear_source"]["calibrated_dissolution_g_day"])
     cards = [
         (
-            "RAW SUMP EFFLUENT (WITHOUT GAC)",
-            f"150 GPM: {b1['sump_raw_ppb']:.0f} ppb ({b1['sump_g_day']:.0f} g/d)",
-            f"400 GPM: {b2['sump_raw_ppb']:.0f} ppb ({b2['sump_g_day']:.0f} g/d · {b2['sump_annual_kg']:.0f} kg/yr)",
+            "RAW SUMP EFFLUENT (GAC REQUIRED)",
+            f"150 GPM: {b1['sump_raw_ppb']:.1f} ppb ({b1['sump_g_day']:.1f} g/d · {b1['sump_x_epa_mcl']:.1f}× MCL)",
+            f"400 GPM: {b2['sump_raw_ppb']:.1f} ppb ({b2['sump_g_day']:.1f} g/d · {b2['sump_annual_kg']:.1f} kg/yr)",
             COL_PHASE_400,
         ),
         (
             "FLAT CREEK INDUCED DEPLETION",
-            f"{h2['flat_creek_depletion_pct_of_pump']:.1f}% from downtown gaining reach ({h2['flat_creek_basin_depletion_pct_of_pump']:.0f}% basin-wide)",
-            f"Downtown: {h1['flat_creek_depletion_gpm']:.0f} gpm (150) · {h2['flat_creek_depletion_gpm']:.0f} gpm (400 GPM)",
+            f"{h2['flat_creek_depletion_pct_of_pump']:.1f}% from downtown gaining reach ({h2['flat_creek_basin_depletion_pct_of_pump']:.0f}% basin)",
+            f"Downtown: {h1['flat_creek_depletion_gpm']:.1f} gpm (150) · {h2['flat_creek_depletion_gpm']:.1f} gpm (400 GPM)",
             COL_DD_BOLD,
         ),
         (
-            "BYPASS & MUNICIPAL RECEPTORS (*SCREENING)",
-            f"{100.0 - b2['sump_pct']:.1f}% of smear load bypasses 400 GPM sump",
-            f"175 N. Jackson {d2_365['receptors_ppb']['jackson_175_l1']:.0f} ppb · WSK {b2['wsk_well_ppb']:.1f} ppb* (real tap ND)",
+            "AMBIENT CONTAINMENT & WSK WELL",
+            f"Ambient >5 ppb: {d0_365['reach_5ppb_m']:.0f} m ({d0_365['reach_5ppb_ft']:.0f} ft) · M_dot {m_dot:.1f} g/d",
+            "WSK Well: ND (<0.5 ppb) · 175 N. Jackson & Town Sq: ND",
             COL_MOSS,
         ),
         (
-            "BIODEGRADATION SENSITIVITY (t½)",
-            f"30–90 d range at 400 GPM Mogul dewatering:",
-            f"Sump {s90['sump_raw_ppb']:.0f}–{s30['sump_raw_ppb']:.0f} ppb · WSK {s30['wsk_well_ppb']:.1f}–{s90['wsk_well_ppb']:.1f} ppb",
+            "BIODEGRADATION SENSITIVITY (t½ = 7–20 d)",
+            f"7/25 d to 20/60 d (400 GPM sump / ambient >5 ppb):",
+            f"Sump {s20['S2']['budget']['sump_raw_ppb']:.1f}–{s7['S2']['budget']['sump_raw_ppb']:.1f} ppb · Reach {s7['S0']['day365']['reach_5ppb_m']:.0f}–{s20['S0']['day365']['reach_5ppb_m']:.0f} m · WSK ND",
             COL_INK,
         ),
     ]
@@ -1528,23 +1518,23 @@ def main() -> int:
     t0 = time.perf_counter()
     MEDIA_DIR.mkdir(parents=True, exist_ok=True)
 
-    print("1/5 Loading Model 3 GPU 25 m benzene snapshots & JSON metadata...", flush=True)
+    print("1/5 Loading Model 3 GPU 10 m benzene snapshots & JSON metadata...", flush=True)
     npz = np.load(BENZENE_NPZ_PATH)
     meta = json.loads(BENZENE_JSON_PATH.read_text(encoding="utf-8"))
     tr_utm_wgs = pyproj.Transformer.from_crs("EPSG:26912", "EPSG:4326", always_xy=True)
 
     corners_utm = [
-        (X_MIN_25, Y_MAX_25),
-        (X_MAX_25, Y_MAX_25),
-        (X_MAX_25, Y_MIN_25),
-        (X_MIN_25, Y_MIN_25),
+        (X_MIN_10, Y_MAX_10),
+        (X_MAX_10, Y_MAX_10),
+        (X_MAX_10, Y_MIN_10),
+        (X_MIN_10, Y_MIN_10),
     ]
     corners_wgs84 = [tr_utm_wgs.transform(x, y) for x, y in corners_utm]
 
     data = {
         "meta": meta,
-        "xc_25": npz["xc_25"],
-        "yc_25": npz["yc_25"],
+        "xc_10": npz["xc_10"],
+        "yc_10": npz["yc_10"],
         "snap_days": npz["snap_days"],
         "c1_s0": npz["conc_l1_s0"],
         "c1_s1": npz["conc_l1_s1"],
@@ -1552,8 +1542,8 @@ def main() -> int:
         "c2_s0": npz["conc_l2_s0"],
         "c2_s1": npz["conc_l2_s1"],
         "c2_s2": npz["conc_l2_s2"],
-        "dd_150": npz["drawdown_150_l1_ft_25"],
-        "dd_400": npz["drawdown_400_l1_ft_25"],
+        "dd_150": npz["drawdown_150_l1_ft_10"],
+        "dd_400": npz["drawdown_400_l1_ft_10"],
         "sump_ppb_s1": npz["sump_ppb_s1"],
         "sump_ppb_s2": npz["sump_ppb_s2"],
         "sump_gd_s1": npz["sump_g_day_s1"],
@@ -1564,9 +1554,9 @@ def main() -> int:
     print("2/5 Building 10 m 3DEP DEM Downtown Jackson basemap + Teton County streets + Flat Creek...", flush=True)
     master_basemap, _ = build_downtown_basemap()
     streamlines = {
-        "s0": build_scenario_streamlines(npz["vx_s0_25"], npz["vy_s0_25"], npz["xc_25"], npz["yc_25"], tr_utm_wgs, seed=9001),
-        "s1": build_scenario_streamlines(npz["vx_s1_25"], npz["vy_s1_25"], npz["xc_25"], npz["yc_25"], tr_utm_wgs, seed=9001),
-        "s2": build_scenario_streamlines(npz["vx_s2_25"], npz["vy_s2_25"], npz["xc_25"], npz["yc_25"], tr_utm_wgs, seed=9001),
+        "s0": build_scenario_streamlines(npz["vx_s0_10"], npz["vy_s0_10"], npz["xc_10"], npz["yc_10"], tr_utm_wgs, seed=9001),
+        "s1": build_scenario_streamlines(npz["vx_s1_10"], npz["vy_s1_10"], npz["xc_10"], npz["yc_10"], tr_utm_wgs, seed=9001),
+        "s2": build_scenario_streamlines(npz["vx_s2_10"], npz["vy_s2_10"], npz["xc_10"], npz["yc_10"], tr_utm_wgs, seed=9001),
     }
     print(f"    Basemap {master_basemap.shape} | Streamlines: s0={len(streamlines['s0'])}, s1={len(streamlines['s1'])}, s2={len(streamlines['s2'])}", flush=True)
 

@@ -66,6 +66,7 @@ ON_DEMAND_TAB_DATA_FILES: set[str] = {
     "wells_3d.json",
     "hydro_grid.bin",
     "hydro_grid_meta.json",
+    "flow_field_3d.bin",
     "valley_plumes_2026_init.bin",
     "verified_sources.geojson",
     "valley_30yr_summary.json",
@@ -80,6 +81,8 @@ ON_DEMAND_TAB_DATA_FILES: set[str] = {
     "gpu_fish_creek_n.json",
     "gpu_south_park_n.json",
     "gpu_jackson_benzene.json",
+    "gpu_hoback_nitrate.json",
+    "benzene_plumes_site.json",
     "public_records_guide.json",
 }
 
@@ -539,7 +542,7 @@ def export_static_bundle(
         return {
             "version": 1,
             "generated_at": _utc_now_iso(),
-            "bundle_dir": str(out_dir),
+            "bundle_dir": "./dist/spaces_dist",
             "target_url": "/water/",
             "spaces_region": "sfo3",
             "include_legacy_geology": include_legacy_geology,
@@ -654,7 +657,7 @@ def main(argv: list[str] | None = None) -> int:
     )
 
     totals = manifest["totals"]
-    print(f"Exported static Spaces bundle -> {manifest['bundle_dir']}")
+    print(f"Exported static Spaces bundle -> {args.out.resolve()}")
     print(f"Manifest written              -> {manifest_path}")
     print(
         f"Totals: {totals['files']:,} files ({totals['non_tile_files']} runtime + "

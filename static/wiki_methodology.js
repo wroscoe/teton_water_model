@@ -57,6 +57,15 @@ function ensureMethodologyStyles() {
     :where(.meth-compare-table th.col-estimated) {
       color: var(--amber);
     }
+    .meth-page .meth-cal-table {
+      width: 100%;
+    }
+    .meth-page .meth-cal-table th.num,
+    .meth-page .meth-cal-table td.num {
+      white-space: normal;
+      text-align: left;
+      font-variant-numeric: tabular-nums;
+    }
     :where(.meth-tier-pill) {
       display: inline-block;
       padding: 2px 7px;
@@ -183,16 +192,23 @@ const FALLBACK_CALIBRATION = [
     status: "Matches",
   },
   {
-    study: "Downtown Jackson Benzene (25 m)",
-    metric: "Former Teton Texaco smear zone & dewatering capture (0 / 150 / 400 GPM)",
-    model: "1,040.0 ppb S0 peak (923.1 @ 150 GPM · 871.4 @ 400 GPM)",
-    observed: "1,040.0 ppb WDEQ smear-zone peak · Wilson Gas Resolved 2024",
+    study: "Hoback Junction Nitrate (25 m)",
+    metric: "161-acre CSM core (L1/WS), J-W Subdiv., Market/RV NOV, Horse/Hog Is. & 2036B WWTP",
+    model: "22.84 mg/L L1 / 16.59 mg/L WS · J-W 9.43 · Market/RV 30.2→14.1 post-NOV · Horse/Hog Is. 3.3–5.5 · 2036B −90% (2.39 mg/L)",
+    observed: "WDEQ Dec 2024 CSM (10.1–19.6 mg/L) · J-W 10.4 mg/L · Hoback Market 59.4 (2004) · HJWSD 0.09 MGD WWTP",
+    status: "Zero-Dilution Parity",
+  },
+  {
+    study: "Downtown Jackson Benzene (10 m)",
+    metric: "375 N. Cache (0-003436) smear zone & dewatering capture (0 / 150 / 400 GPM)",
+    model: "356.3 ppb S0 smear peak (40.8 @ 150 GPM · 15.9 @ 400 GPM · WSK ND <0.5 ppb)",
+    observed: "360 ppb 2026 smear core (1,040 ppb 1989–92 hist.) · WSK ND · Wilson Gas Resolved 2024",
     status: "Matches",
   },
   {
     study: "WQP Field Validation (Nitrate-N)",
     metric: "Active-grid valley WQP station rank correlation (n=42)",
-    model: "Spearman ρ = 0.376 (p = 0.014) · 0.14–8.87 mg/L",
+    model: "Spearman ρ = 0.455 (p = 0.0025) · 0.14–9.77 mg/L",
     observed: "42 valley WQP stations · obs median 0.02–3.50 mg/L",
     status: "Validated",
   },
@@ -240,7 +256,7 @@ function extractHarvestStats(summaryData) {
   const datedWells = Number(
     latestHist?.wseo_wells_total ?? h.dated_wells ?? h.wseo_dated_wells ?? s.dated_wells ?? 5847
   );
-  const overridesCount = Array.isArray(hq.overrides_applied) ? hq.overrides_applied.length : 7;
+  const overridesCount = Array.isArray(hq.overrides_applied) ? hq.overrides_applied.length : 9;
   const excludedOutOfValleyCount = Array.isArray(hq.excluded_out_of_valley)
     ? hq.excluded_out_of_valley.length
     : 13;
@@ -320,13 +336,29 @@ function normalizeCalibrationRows(summaryData) {
       });
     }
 
+    const hb = cp.hoback_junction_nitrate;
+    if (hb) {
+      const dropPct = fmtNum(hb.submodel_2036_ab_csm_drop_pct ?? 90, 0);
+      const holL1 = fmtFixed(hb.csm_bench_2026_hol_l1_peak_mgL ?? 23.23, 2);
+      const holWs = fmtFixed(hb.csm_bench_2026_hol_ws_peak_mgL ?? 16.55, 2);
+      const verPeak = fmtFixed(hb.valley_fused_2026_ver_l1_excess_peak_mgL ?? hb.submodel_2026_ver_l1_excess_peak_mgL ?? 17.72, 2);
+      rows.push({
+        study: `Hoback Junction Nitrate (${fmtNum(hb.dx_m ?? 25, 0)} m)`,
+        metric: "161-acre CSM core (L1/WS excess), J-W Subdiv., Market/RV NOV & 2036B HJWSD WWTP",
+        model: `${holL1} mg/L L1 / ${holWs} WS (ver ${verPeak} parity) · J-W 9.43 · 2036B −${dropPct}%`,
+        observed: "WDEQ Dec 2024 CSM (10.1–19.6 mg/L) · J-W 10.4 · Market 59.4 (2004)",
+        status: hb.zero_dilution_verified ? "Zero-Dilution Parity" : "Verified",
+      });
+    }
+
     const benz = cp.downtown_jackson_benzene;
     if (benz) {
+      const wskLabel = benz.wsk_municipal_compliance || "ND (<0.5 ppb)";
       rows.push({
-        study: "Downtown Jackson Benzene (25 m)",
-        metric: "Teton Texaco L1 peak & dewatering response (0 / 150 / 400 GPM)",
-        model: `${fmtFixed(benz.valley_fused_s0_l1_peak_ppb, 1)} ppb S0 (${fmtFixed(benz.valley_fused_s1_150gpm_peak_ppb, 1)} @ 150 · ${fmtFixed(benz.valley_fused_s2_400gpm_peak_ppb, 1)} @ 400 GPM)`,
-        observed: `${fmtFixed(benz.submodel_s0_l1_peak_ppb, 1)} ppb native (${fmtNum(benz.submodel_s0_area_gt5_km2, 3)} km² > 5 ppb MCL)`,
+        study: `Downtown Jackson Benzene (${fmtNum(benz.dx_m ?? 10, 0)} m)`,
+        metric: "375 N. Cache (0-003436) L1 peak & dewatering response (0 / 150 / 400 GPM)",
+        model: `${fmtFixed(benz.valley_fused_s0_l1_peak_ppb, 1)} ppb S0 (${fmtFixed(benz.valley_fused_s1_150gpm_peak_ppb, 1)} @ 150 · ${fmtFixed(benz.valley_fused_s2_400gpm_peak_ppb, 1)} @ 400 GPM · WSK ${wskLabel})`,
+        observed: `${fmtFixed(benz.submodel_s0_l1_peak_ppb, 1)} ppb native (${fmtNum(benz.submodel_s0_area_gt5_km2, 4)} km² > 5 ppb; ${fmtFixed(benz.submodel_s1_sump_raw_ppb, 1)}/${fmtFixed(benz.submodel_s2_sump_raw_ppb, 1)} ppb sump)`,
         status: benz.zero_dilution_verified ? "Zero-Dilution Parity" : "Verified",
       });
     }
@@ -455,12 +487,11 @@ export function renderWikiMethodologyPage(
                 <td>
                   <span class="meth-tier-pill meth-tier-verified">Verified</span>
                   WDEQ Leaking Underground Storage Tanks (${esc(fmtNum(stats.lust, 0))} valley LUSTs: ${esc(stats.lustOpen)} open, ${esc(stats.lustResolved)} resolved,
-                  including Former Teton Texaco and Wilson Gas Resolved 2024) and ${esc(stats.vrp)} WDEQ Voluntary Remediation Program (VRP) sites.
+                  including 375 N. Cache St. <code>0-003436</code>, Fireside Resort <code>0-004164</code> screening pending monitoring logs, and Wilson Gas Resolved 2024) plus 4 closed groundwater petroleum VRP sites (0 open GW petroleum VRPs; Walton Ranch 58.156 is non-benzene), resolved via 5–10 m site-scale Domenico plumes and the 10 m downtown RWPT sub-model.
                 </td>
                 <td>
                   <span class="meth-tier-pill meth-tier-estimated">Estimated</span>
-                  Tank-age UST screening across ${esc(fmtNum(stats.ust, 0))} registered countywide WDEQ Underground Storage Tank facilities
-                  (age-weighted leak-risk index where no confirmed release exists).
+                  17 compliant Open WDEQ UST facilities without LUST releases are plotted as point inventory markers only (0 modeled groundwater plume); 4 pre-1998 Early Fuel Era historic clusters (1919–1997, 0 post-1998) appear strictly on the Estimated track.
                 </td>
               </tr>
               <tr>
@@ -468,8 +499,9 @@ export function renderWikiMethodologyPage(
                 <td>
                   <span class="meth-tier-pill meth-tier-verified">Verified</span>
                   ${esc(fmtNum(stats.uic, 0))} deduplicated non-geothermal WDEQ Class V UIC facilities (from ${esc(fmtNum(stats.uicRaw, 0))} raw WDEQ records —
-                  excluding ${esc(stats.uicGeothermalExcluded)} clean <code>5C2</code> geothermal heat-pump loops), Town of Jackson
-                  WWTP unlined lagoons, ${esc(stats.wypdes)} valley WYPDES outfalls, and calibrated Fish Creek / South Park sub-models.
+                  excluding ${esc(stats.uicGeothermalExcluded)} clean <code>5C2</code> geothermal heat-pump loops), 2 Hoback commercial septic pins
+                  (<strong>Hoback RV Park NOV 6016-20</strong> &amp; <strong>Hoback Market SWF2016-0034</strong>), Town of Jackson
+                  WWTP unlined lagoons, ${esc(stats.wypdes)} valley WYPDES outfalls, and calibrated Fish Creek / South Park / Hoback Junction sub-models.
                 </td>
                 <td>
                   <span class="meth-tier-pill meth-tier-estimated">Estimated</span>
@@ -534,7 +566,7 @@ export function renderWikiMethodologyPage(
         </div>
 
         <div class="table-wrap">
-          <table class="compact-table doc-table">
+          <table class="compact-table doc-table meth-cal-table">
             <thead>
               <tr>
                 <th style="width:14%;">Era</th>
@@ -565,7 +597,7 @@ export function renderWikiMethodologyPage(
               <tr>
                 <td class="num"><strong>1996–2026</strong></td>
                 <td>Calibrated 6-layer 3D Spatial-K flow field (4.84 ft NWIS holdout CV MedAE) + live USGS gauges</td>
-                <td>Full WDEQ LUST/VRP/UIC/WYPDES registries, 42 valley WQP validation stations, 11/11 JAC PFAS wells, and 4 high-res (25–50 m) fused GPU sub-models</td>
+                <td>Full WDEQ LUST/VRP/UIC/WYPDES registries, 42 valley WQP validation stations, 11/11 JAC PFAS wells, 5 high-res (10–50 m) fused GPU sub-models (incl. 25 m Hoback Junction NO₃-N), and 5–10 m site-scale benzene Domenico plumes</td>
                 <td><span class="meth-tier-pill meth-tier-pass">High / Calibrated</span></td>
               </tr>
             </tbody>
@@ -582,14 +614,16 @@ export function renderWikiMethodologyPage(
         <h2 class="briefing-h2">3. Teton County Data Harvest &amp; Coordinate Audit</h2>
         <p class="briefing-p">
           All regulatory point records were harvested directly from public WDEQ, EPA, USGS, and WSEO registries
-          and audited for spatial accuracy before inclusion in the 3D transport grids.
+          and audited for spatial accuracy before inclusion in the 3D transport grids, yielding
+          <strong>128 mapped source pins</strong> (<strong>111 verified</strong> regulatory &amp; monitoring pins plus
+          <strong>17 inventory-only</strong> compliant open UST facilities).
         </p>
 
         <div class="meth-kpi-grid num">
           <div class="meth-kpi-card">
             <div class="meth-kpi-val">${esc(fmtNum(stats.ust, 0))} USTs</div>
             <div class="meth-kpi-lbl">WDEQ Registered Storage Tanks</div>
-            <div class="meth-kpi-sub">Used for facility inventory &amp; tank-age screening</div>
+            <div class="meth-kpi-sub">Inventory markers only (17 compliant open USTs = 0 modeled plume)</div>
           </div>
           <div class="meth-kpi-card">
             <div class="meth-kpi-val">${esc(fmtNum(stats.lust, 0))} LUSTs</div>
@@ -597,9 +631,9 @@ export function renderWikiMethodologyPage(
             <div class="meth-kpi-sub">${esc(stats.lustOpen)} open active · ${esc(stats.lustResolved)} resolved / NFA</div>
           </div>
           <div class="meth-kpi-card">
-            <div class="meth-kpi-val">${esc(fmtNum(stats.uic, 0))} UICs</div>
-            <div class="meth-kpi-lbl">Deduplicated Class V Facilities</div>
-            <div class="meth-kpi-sub">From ${esc(fmtNum(stats.uicRaw, 0))} raw records · ${esc(stats.uicGeothermalExcluded)} clean 5C2 geothermal excluded</div>
+            <div class="meth-kpi-val">${esc(fmtNum(stats.uic, 0))} UICs + 2 SWF</div>
+            <div class="meth-kpi-lbl">Class V UICs &amp; Hoback Commercial Septics</div>
+            <div class="meth-kpi-sub">From ${esc(fmtNum(stats.uicRaw, 0))} raw UICs · ${esc(stats.uicGeothermalExcluded)} clean 5C2 excluded · +2 Hoback SWF/NOV</div>
           </div>
           <div class="meth-kpi-card">
             <div class="meth-kpi-val">${esc(fmtNum(stats.vrp, 0))} VRPs</div>
@@ -627,9 +661,15 @@ export function renderWikiMethodologyPage(
               were flagged and excluded from valley transport loading.
             </li>
             <li>
-              <strong>Verified facility coordinate &amp; status overrides (${esc(stats.overridesCount)} applied):</strong> Parcel-verified overrides were applied
-              for <strong>Fireside Resort (Hwy 390, Wilson)</strong> and <strong>Wilson Gas (reconciled to WDEQ Resolved 2024-07-23)</strong>, alongside
-              zero-PII sanitization of private residential names.
+              <strong>Verified facility coordinate, ID &amp; status overrides (${esc(stats.overridesCount)} applied; 128 total pins = 111 verified + 17 inventory-only USTs):</strong>
+              Parcel-verified WDEQ QA fixes relocated <strong><code>uic_13-021</code> (Snake River RV Park)</strong> off the erroneous
+              6,575 ft west canyon wall to its verified valley-floor site at <strong>9705 S Hwy 89</strong> (6,031 ft, active since 1983
+              under legacy WQD 83-186R, eliminating the phantom canyon-wall nitrate artifact) and moved <strong><code>uic_5C4-98-1</code>
+              (Snow King Resort)</strong> from Horse Creek to Jackson with disambiguated IDs (<code>uic_5C4-98-1_snow_king</code> vs.
+              <code>uic_5C4-98-1_jh_ski</code>), alongside overrides for <strong>Fireside Resort (Hwy 390, Wilson)</strong>,
+              <strong>Wilson Gas (reconciled to WDEQ Resolved 2024-07-23)</strong>, and two added verified Hoback commercial septic pins:
+              <strong>Hoback RV Park (<code>NOV 6016-20</code> · <code>SWF1999-0114</code>)</strong> and
+              <strong>Hoback Market (<code>SWF2016-0034</code>, 1,700 gpd)</strong>, plus zero-PII sanitization of private residential names.
             </li>
             <li>
               <strong>Clean geothermal exclusion:</strong> All <strong>${esc(stats.uicGeothermalExcluded)} Class V <code>5C2</code>
@@ -661,11 +701,13 @@ export function renderWikiMethodologyPage(
 
           <article class="meth-step-card">
             <div class="meth-step-num">Step 2 · Peak-Preserving Fusion</div>
-            <h3 class="meth-step-title">4 Audited High-Res Sub-Models</h3>
+            <h3 class="meth-step-title">5 Audited High-Res Sub-Models</h3>
             <p class="meth-step-text">
-              High-resolution GPU Lagrangian transport runs (50 m JAC PFAS, 50 m Fish Creek N, 50 m South Park
-              N &amp; NH₃, and 25 m Downtown Jackson Benzene) are fused onto the 100 m valley display grid via
-              <strong>peak-preserving max-pooling</strong> rather than bilinear averaging so local hot-spots are not diluted.
+              Five high-resolution (10–50 m) GPU Lagrangian transport runs (50 m JAC PFAS, 50 m Fish Creek N, 50 m South Park
+              N &amp; NH₃, 25 m Hoback Junction NO₃-N, and 10 m Downtown Jackson Benzene) plus valley-wide 5–10 m site-scale dual-regime Domenico
+              benzene plumes (b<sub>mix</sub> = 2.5 m, t½ = 7–12 d oxic / 32–40 d core) are paired with the 100 m
+              valley display grid via <strong>peak-preserving max-pooling</strong> (and native site-scale rendering for
+              biodegradable LUST plumes) so local hot-spots are neither diluted nor smeared across 100 m cells.
             </p>
           </article>
 
@@ -683,7 +725,7 @@ export function renderWikiMethodologyPage(
         <div class="m3d-caveat-banner">
           <strong>Note on Exact Audited Sub-Model Area vs. 100 m Display Grid Max-Pooling:</strong>
           Because max-pooling assigns each 100 m valley display pixel the maximum concentration of its underlying
-          25 m or 50 m sub-model cells, visual plume envelopes on the 100 m valley map are slightly wider than native
+          10 m, 25 m, or 50 m sub-model cells, visual plume envelopes on the 100 m valley map are slightly wider than native
           high-resolution footprints. Always cite the exact native-grid footprint areas reported in each calibrated
           sub-model&rsquo;s verification table (available in the Story Posts breakdowns and Calibration Table below).
         </div>
@@ -693,7 +735,7 @@ export function renderWikiMethodologyPage(
       <section class="briefing-section">
         <h2 class="briefing-h2">5. Calibration &amp; Verification Parity</h2>
         <div class="table-wrap">
-          <table class="compact-table doc-table">
+          <table class="compact-table doc-table meth-cal-table">
             <thead>
               <tr>
                 <th>Model / Domain</th>

@@ -176,6 +176,13 @@ export function wellDepthColor(depth) {
  */
 export function wqpStyleForParam(props, paramFilter = "all") {
   const metrics = (props && props.metrics) || {};
+  const hasMeasurements = Object.keys(metrics).length > 0;
+  const siteType = String((props && props.site_type) || "").toLowerCase();
+
+  // Never clutter the water-quality layer with zero-sample or Atmosphere stations
+  if (!hasMeasurements || siteType === "atmosphere") {
+    return { visible: false };
+  }
 
   if (paramFilter === "all") {
     const isAlert = Boolean(props && props.primary_alert);
@@ -287,12 +294,20 @@ export function addImpairedStreamsLayer(
   } = {}
 ) {
   if (clear) group.clearLayers();
-  const features = (geojson && geojson.features) || [];
+  const rawFeatures = (geojson && geojson.features) || [];
+  const features = rawFeatures.filter((f) => {
+    const p = (f && f.properties) || {};
+    const st = String(p.state || "").toUpperCase();
+    const au = String(p.au_id || "").toUpperCase();
+    if (st === "ID" || au.startsWith("ID")) return false;
+    return true;
+  });
   if (!features.length) {
     return { layer: null, count: 0 };
   }
 
-  const layer = L.geoJSON(geojson, {
+  const filteredGeojson = { ...geojson, features };
+  const layer = L.geoJSON(filteredGeojson, {
     pane,
     renderer,
     style: (feature) => {
@@ -344,10 +359,16 @@ export function addWqpMarkersLayer(
   }
 
   let visibleCount = 0;
+  let dataStationCount = 0;
   for (const f of features) {
     const coords = f.geometry && f.geometry.coordinates;
     if (!Array.isArray(coords) || coords.length < 2) continue;
     const props = f.properties || {};
+    const metrics = props.metrics || {};
+    const siteType = String(props.site_type || "").toLowerCase();
+    if (Object.keys(metrics).length > 0 && siteType !== "atmosphere") {
+      dataStationCount++;
+    }
     const st = wqpStyleForParam(props, paramFilter);
     if (!st.visible) continue;
     visibleCount++;
@@ -376,7 +397,7 @@ export function addWqpMarkersLayer(
     }
     group.addLayer(marker);
   }
-  return { visibleCount, totalCount: features.length };
+  return { visibleCount, totalCount: dataStationCount };
 }
 
 /**

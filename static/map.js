@@ -119,34 +119,48 @@ function featureContainsPoint(indexedFeature, lng, lat) {
   return false;
 }
 
-function wellMatchesUse(props, filterVal) {
-  if (filterVal === "all") return true;
+const WELL_USE_DOM = 1;
+const WELL_USE_MON = 2;
+const WELL_USE_STK_IRR = 4;
+const WELL_USE_MUN = 8;
+
+function computeWellUseMask(props) {
   const raw = String(props.uses || "").toUpperCase();
-  if (filterVal === "domestic") return raw.includes("DOM");
-  if (filterVal === "monitoring") return raw.includes("MON");
-  if (filterVal === "stock_irrigation") return raw.includes("STK") || raw.includes("IRR");
-  if (filterVal === "municipal") return raw.includes("MUN") || raw.includes("PUB");
-  return true;
+  if (!raw) return 0;
+  let mask = 0;
+  if (raw.includes("DOM")) mask |= WELL_USE_DOM;
+  if (raw.includes("MON")) mask |= WELL_USE_MON;
+  if (raw.includes("STK") || raw.includes("IRR")) mask |= WELL_USE_STK_IRR;
+  if (raw.includes("MUN") || raw.includes("PUB")) mask |= WELL_USE_MUN;
+  return mask;
 }
 
-function wellMatchesDepth(props, filterVal) {
-  if (filterVal === "all") return true;
-  const d = props.total_depth_ft;
-  if (d === null || d === undefined || Number.isNaN(Number(d))) return false;
-  const num = Number(d);
-  if (filterVal === "shallow") return num < 50;
-  if (filterVal === "mid") return num >= 50 && num <= 150;
-  if (filterVal === "deep") return num > 150;
-  return true;
+function wellUseFilterBit(filterVal) {
+  if (filterVal === "domestic") return WELL_USE_DOM;
+  if (filterVal === "monitoring") return WELL_USE_MON;
+  if (filterVal === "stock_irrigation") return WELL_USE_STK_IRR;
+  if (filterVal === "municipal") return WELL_USE_MUN;
+  return 0;
 }
 
-function wellMatchesPriorityYear(props, maxYear) {
-  if (maxYear === null || maxYear === undefined || !Number.isFinite(Number(maxYear))) return true;
-  const raw = props.priority_date;
-  if (raw === null || raw === undefined || raw === "") return true;
+function wellDepthFilterMode(filterVal) {
+  if (filterVal === "shallow") return 1;
+  if (filterVal === "mid") return 2;
+  if (filterVal === "deep") return 3;
+  return 0;
+}
+
+function parseWellDrilledYear(props) {
+  const raw = props.priority_date ?? props.drilled_year ?? props.year_drilled;
+  if (raw === null || raw === undefined || raw === "") return null;
+  if (typeof raw === "number" && Number.isFinite(raw)) {
+    const y = Math.trunc(raw);
+    return y >= 1800 && y <= 2099 ? y : null;
+  }
   const m = String(raw).match(/\b(1[89]\d{2}|20\d{2})\b/);
-  if (!m) return true;
-  return Number(m[1]) <= Number(maxYear);
+  if (!m) return null;
+  const y = Number(m[1]);
+  return y >= 1800 && y <= 2099 ? y : null;
 }
 
 export function createWaterMap({ containerId, inspector, onCountsChange, onPlumeDropClick }) {
@@ -227,12 +241,33 @@ export function createWaterMap({ containerId, inspector, onCountsChange, onPlume
   );
 
   // State
+  function wellZoomBucket(z) {
+    if (z <= 10) return 10;
+    if (z <= 11) return 11;
+    if (z <= 12) return 12;
+    if (z <= 13) return 13;
+    return 14;
+  }
+
+  function wellStyleForZoom(z) {
+    const b = wellZoomBucket(z);
+    if (b === 10) return { radius: 1.1, weight: 0, fillOpacity: 0.62 };
+    if (b === 11) return { radius: 1.45, weight: 0.15, fillOpacity: 0.66 };
+    if (b === 12) return { radius: 2.0, weight: 0.25, fillOpacity: 0.7 };
+    if (b === 13) return { radius: 2.7, weight: 0.35, fillOpacity: 0.74 };
+    return { radius: 3.5, weight: 0.45, fillOpacity: 0.78 };
+  }
+
   const state = {
     geolOpacity: defaultGeolOpacity,
     wqpParam: "all",
     wellUse: "all",
     wellDepth: "all",
     wellMaxPriorityYear: null,
+    wellRecords: [],
+    wellYearMap: new Map(),
+    wellZoomBucket: wellZoomBucket(map.getZoom()),
+    wellStats: { visible: 0, total: 0, drilledByYear: 0, maxYear: null },
     legendColors: new Map(),
     geologyCatalog: null,
     wellsElevationIndex: null,
@@ -658,38 +693,110 @@ export function createWaterMap({ containerId, inspector, onCountsChange, onPlume
     reportCount("usgsLive", sites.length.toLocaleString("en-US"));
   }
 
-  // ---- WSEO Permitted Wells (Canvas for ~5,847 points) ----
+  // ---- WSEO Permitted Wells (Canvas for ~5,847 points, 60 FPS pre-parsed differential toggling) ----
   function renderWells() {
-    const geojson = state.rawData.wells;
     const group = state.layers.wells;
-    group.clearLayers();
-    const features = (geojson && geojson.features) || [];
-    if (!features.length) {
+    const records = state.wellRecords;
+    const total = records.length;
+    const maxYear = state.wellMaxPriorityYear;
+
+    if (!total) {
+      state.wellStats = { visible: 0, total: 0, drilledByYear: 0, maxYear };
       reportCount("wells", "0");
       return;
     }
 
-    const radius = map.getZoom() >= 13 ? 3.5 : 2.5;
+    const useBit = wellUseFilterBit(state.wellUse);
+    const depthMode = wellDepthFilterMode(state.wellDepth);
     let visible = 0;
+    let drilledByYear = 0;
 
-    for (const f of features) {
-      const coords = f.geometry && f.geometry.coordinates;
+    for (let i = 0; i < total; i++) {
+      const rec = records[i];
+      const hasYear = rec.drilledYear !== null;
+      const passesYear = maxYear === null ? true : hasYear && rec.drilledYear <= maxYear;
+      if (maxYear === null ? hasYear : passesYear) {
+        drilledByYear++;
+      }
+
+      let shouldShow = passesYear;
+      if (shouldShow && useBit !== 0) {
+        shouldShow = (rec.useMask & useBit) !== 0;
+      }
+      if (shouldShow && depthMode !== 0) {
+        const d = rec.depthVal;
+        if (d === null) {
+          shouldShow = false;
+        } else if (depthMode === 1) {
+          shouldShow = d < 50;
+        } else if (depthMode === 2) {
+          shouldShow = d >= 50 && d <= 150;
+        } else if (depthMode === 3) {
+          shouldShow = d > 150;
+        }
+      }
+
+      if (shouldShow) visible++;
+
+      if (shouldShow !== rec.inGroup) {
+        if (shouldShow) {
+          group.addLayer(rec.marker);
+        } else {
+          group.removeLayer(rec.marker);
+        }
+        rec.inGroup = shouldShow;
+      }
+    }
+
+    state.wellStats = { visible, total, drilledByYear, maxYear };
+    reportCount(
+      "wells",
+      visible === total
+        ? visible.toLocaleString("en-US")
+        : `${visible.toLocaleString("en-US")}/${total.toLocaleString("en-US")}`
+    );
+  }
+
+  function setWellsData(geojson) {
+    state.rawData.wells = geojson;
+    const group = state.layers.wells;
+    group.clearLayers();
+    state.wellRecords = [];
+    state.wellYearMap = new Map();
+
+    const features = (geojson && geojson.features) || [];
+    const curZoom = map.getZoom();
+    state.wellZoomBucket = wellZoomBucket(curZoom);
+    const wStyle = wellStyleForZoom(curZoom);
+
+    const records = [];
+    for (let i = 0; i < features.length; i++) {
+      const f = features[i];
+      const coords = f && f.geometry && f.geometry.coordinates;
       if (!Array.isArray(coords) || coords.length < 2) continue;
-      const props = f.properties || {};
-      if (!wellMatchesUse(props, state.wellUse)) continue;
-      if (!wellMatchesDepth(props, state.wellDepth)) continue;
-      if (!wellMatchesPriorityYear(props, state.wellMaxPriorityYear)) continue;
-      visible++;
-
+      const props = (f && f.properties) || {};
       const latlng = [coords[1], coords[0]];
+      const drilledYear = parseWellDrilledYear(props);
+      const useMask = computeWellUseMask(props);
+      const rawDepth = props.total_depth_ft;
+      const depthNum = rawDepth === null || rawDepth === undefined || rawDepth === "" ? NaN : Number(rawDepth);
+      const depthVal = Number.isFinite(depthNum) ? depthNum : null;
+
+      if (props.wr_number !== undefined && props.wr_number !== null && props.wr_number !== "") {
+        state.wellYearMap.set(String(props.wr_number), drilledYear);
+      }
+      if (props.id !== undefined && props.id !== null && props.id !== "") {
+        state.wellYearMap.set(String(props.id), drilledYear);
+      }
+
       const marker = L.circleMarker(latlng, {
         pane: "wellsPane",
         renderer: renderers.wells,
-        radius,
+        radius: wStyle.radius,
         color: "#ffffff",
-        weight: 0.4,
-        fillColor: wellDepthColor(props.total_depth_ft),
-        fillOpacity: 0.72,
+        weight: wStyle.weight,
+        fillColor: wellDepthColor(depthVal),
+        fillOpacity: wStyle.fillOpacity,
       });
 
       marker.bindTooltip(
@@ -711,21 +818,35 @@ export function createWaterMap({ containerId, inspector, onCountsChange, onPlume
         highlightPoint(latlng);
         inspector.showWell(props);
       });
-      group.addLayer(marker);
+
+      records.push({
+        feature: f,
+        props,
+        latlng,
+        drilledYear,
+        useMask,
+        depthVal,
+        marker,
+        inGroup: false,
+      });
     }
 
-    reportCount(
-      "wells",
-      visible === features.length
-        ? visible.toLocaleString("en-US")
-        : `${visible.toLocaleString("en-US")}/${features.length.toLocaleString("en-US")}`
-    );
-  }
-
-  function setWellsData(geojson) {
-    state.rawData.wells = geojson;
+    records.sort((a, b) => (a.drilledYear ?? 9999) - (b.drilledYear ?? 9999));
+    state.wellRecords = records;
     renderWells();
   }
+
+  map.on("zoomend", () => {
+    const z = map.getZoom();
+    const nextBucket = wellZoomBucket(z);
+    if (nextBucket === state.wellZoomBucket) return;
+    state.wellZoomBucket = nextBucket;
+    const wStyle = wellStyleForZoom(z);
+    const records = state.wellRecords;
+    for (let i = 0; i < records.length; i++) {
+      records[i].marker.setStyle(wStyle);
+    }
+  });
 
   function setWellFilters({ use, depth }) {
     if (use !== undefined) state.wellUse = use;
@@ -741,6 +862,14 @@ export function createWaterMap({ containerId, inspector, onCountsChange, onPlume
     if (state.wellMaxPriorityYear === next) return;
     state.wellMaxPriorityYear = next;
     renderWells();
+  }
+
+  function getWellStats() {
+    return { ...state.wellStats };
+  }
+
+  function getWellYearMap() {
+    return state.wellYearMap;
   }
 
   // ---- USGS Groundwater Level Wells (72019) ----
@@ -1009,6 +1138,8 @@ export function createWaterMap({ containerId, inspector, onCountsChange, onPlume
     setWellsData,
     setWellFilters,
     setWellPriorityYearFilter,
+    getWellStats,
+    getWellYearMap,
     setGwLevelsData,
     setSpringsData,
     setLayerVisible,

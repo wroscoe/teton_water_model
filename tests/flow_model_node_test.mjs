@@ -328,13 +328,18 @@ test("Synthetic contaminant physics: E. coli decays, Phosphorus retards, Benzene
   const fN = simN.getFrameAtDay(365);
   const fE = simE.getFrameAtDay(365);
   const fP = simP.getFrameAtDay(365);
+  const fB30 = simB.getFrameAtDay(30);
   const fB = simB.getFrameAtDay(365);
 
   assert.ok(fE.stats.meanMass < fN.stats.meanMass * 0.05, `E. coli (${fE.stats.meanMass}) should decay strongly vs Nitrate (${fN.stats.meanMass})`);
   assert.ok(fP.stats.meanTravelM < fN.stats.meanTravelM * 0.45, `Phosphorus (${fP.stats.meanTravelM}m) should be strongly retarded vs Nitrate (${fN.stats.meanTravelM}m)`);
-  assert.ok(fB.stats.meanMass < 0.6 && fB.stats.meanMass > 0.05, `Benzene (${fB.stats.meanMass}) should show moderate biodegradation`);
+  assert.ok(fB.stats.meanMass < 0.05, `Benzene Day-365 (${fB.stats.meanMass}) should decay rapidly with t1/2=12d oxic gravel decay`);
+  assert.ok(
+    fB30.stats.meanMass > 0.15 && fB30.stats.meanMass < 0.55,
+    `Benzene Day-30 (${fB30.stats.meanMass}) should show moderate biodegradation (0.15 < meanMass < 0.55)`
+  );
 
-  // Check benzene upper-aquifer bound (wt - 45 ft <= z <= wt - 0.2 ft)
+  // Check benzene upper-aquifer LNAPL smear cap (wt - 10 ft <= z <= wt - 0.2 ft)
   for (let i = 0; i < fB.count; i++) {
     const off = i * 5;
     if (fB.particles[off + 4] !== 1) continue;
@@ -342,7 +347,7 @@ test("Synthetic contaminant physics: E. coli decays, Phosphorus retards, Benzene
     if (!s.active) continue;
     const z = fB.particles[off + 2];
     assert.ok(z <= s.wtFt + 0.5, `benzene z=${z} exceeded wt=${s.wtFt}`);
-    assert.ok(z >= s.wtFt - 46.5, `benzene z=${z} sank below wt-45 (${s.wtFt - 45})`);
+    assert.ok(z >= s.wtFt - 11.5, `benzene z=${z} sank below wt-10 smear cap (${s.wtFt - 10})`);
   }
 });
 

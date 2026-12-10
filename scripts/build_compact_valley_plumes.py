@@ -284,6 +284,104 @@ def build_vph2_step_schedule(n_steps_full: int) -> list[tuple[int, float, int, i
     return schedule
 
 
+def _rel_manifest_path(path: Path) -> str:
+    try:
+        return str(path.resolve().relative_to(ROOT_DIR))
+    except ValueError:
+        return str(path)
+
+
+def write_empty_vph2_stub(
+    path: Path,
+    cinfo: dict[str, Any],
+    n_steps_full: int = 134,
+) -> dict[str, Any]:
+    """
+    Write a valid zero-run VPH2-L1WS stub binary (e.g. for benzene, which is rendered
+    at site-scale from data/benzene_plumes_site.json rather than coarse 142 m / 284 m grids).
+    Preserves exact VPH2 header, schedule, TOC, and anchored u4_to_u8 LUT with 0 payload bytes.
+    """
+    cid = int(cinfo["cid"])
+    c_min = float(cinfo["c_min"])
+    c_max = float(cinfo["c_max"])
+    c_adv = float(cinfo["c_adv"])
+    c_mcl = float(cinfo["c_mcl"])
+
+    _, u4_to_u8, _, _ = build_anchored_u4_tables(c_min, c_max, c_adv, c_mcl)
+    schedule = build_vph2_step_schedule(n_steps_full)
+    n_steps = len(schedule)
+
+    step_meta_records: list[tuple[float, int, int, int, int]] = []
+    toc_base = 0
+    for _, yr, qtr, tag, h_mask in schedule:
+        step_meta_records.append((yr, qtr, tag, h_mask, toc_base))
+        toc_base += popcount4(h_mask) * 2
+    total_planes = toc_base
+
+    steps_meta_off = 80
+    toc_off = align4(steps_meta_off + n_steps * 12)
+    payload_off = align4(toc_off + total_planes * 12)
+
+    steps_meta_bytes = b"".join(
+        struct.pack(VPH2_STEP_FMT, yr, qtr, tag, h_mask, 0, t_base)
+        for yr, qtr, tag, h_mask, t_base in step_meta_records
+    )
+    toc_bytes = b"\x00" * (total_planes * 12)
+
+    header = struct.pack(
+        VPH2_HEADER_FMT,
+        b"VPH2",
+        2,
+        cid,
+        4,
+        2,
+        4,
+        n_steps,
+        VPH2_T_FORK_IDX,
+        NX_VPH2,
+        NY_VPH2,
+        Q_ADV_BIN,
+        Q_MCL_BIN,
+        b"\x00\x00",
+        c_min,
+        c_max,
+        c_adv,
+        c_mcl,
+        steps_meta_off,
+        toc_off,
+        payload_off,
+        u4_to_u8.tobytes(),
+        b"\x00" * 10,
+    )
+    assert len(header) == 80
+
+    buf = bytearray()
+    buf += header
+    buf += steps_meta_bytes
+    buf += b"\x00" * (toc_off - len(buf))
+    buf += toc_bytes
+    buf += b"\x00" * (payload_off - len(buf))
+
+    path.parent.mkdir(parents=True, exist_ok=True)
+    raw = bytes(buf)
+    path.write_bytes(raw)
+    gz_len = len(gzip.compress(raw, compresslevel=6))
+
+    return {
+        "path": _rel_manifest_path(path),
+        "format": "VPH2",
+        "n_steps": n_steps,
+        "t_fork_idx": VPH2_T_FORK_IDX,
+        "nx": NX_VPH2,
+        "ny": NY_VPH2,
+        "quant_bits": 4,
+        "stored_planes": total_planes,
+        "raw_bytes": len(raw),
+        "gzip_bytes": gz_len,
+        "total_runs": 0,
+    }
+
+
 def write_tier2_vph2(
     path: Path,
     cinfo: dict[str, Any],
@@ -388,7 +486,7 @@ def write_tier2_vph2(
     gz_len = len(gzip.compress(raw, compresslevel=6))
 
     return {
-        "path": str(path),
+        "path": _rel_manifest_path(path),
         "format": "VPH2",
         "n_steps": n_steps,
         "t_fork_idx": VPH2_T_FORK_IDX,
@@ -549,8 +647,16 @@ def main(argv: list[str] | None = None) -> int:
     for name in CONTAMINANT_NAMES:
         src_vph1 = args.archive_dir / f"hist_{name}.bin"
         dst_vph2 = args.plumes_dir / f"hist_{name}.bin"
-        cinfo, q_hist, raw1, gz1 = load_vph1_to_array(src_vph1)
-        meta = write_tier2_vph2(dst_vph2, cinfo, q_hist)
+        if name == "benzene":
+            # Benzene is rendered at site-scale from data/benzene_plumes_site.json;
+            # write a valid zero-run VPH2 stub with c_min=0.5, c_adv=1.0, c_mcl=5.0, c_max=2500.0.
+            bz_cinfo = {"cid": 3, "c_min": 0.5, "c_max": 2500.0, "c_adv": 1.0, "c_mcl": 5.0}
+            raw1 = src_vph1.stat().st_size if src_vph1.is_file() else 0
+            gz1 = len(gzip.compress(src_vph1.read_bytes(), compresslevel=6)) if src_vph1.is_file() else 0
+            meta = write_empty_vph2_stub(dst_vph2, bz_cinfo, n_steps_full=134)
+        else:
+            cinfo, q_hist, raw1, gz1 = load_vph1_to_array(src_vph1)
+            meta = write_tier2_vph2(dst_vph2, cinfo, q_hist)
         tier2_meta[name] = meta
         vph1_raw_total += raw1
         vph1_gz_total += gz1
@@ -560,7 +666,7 @@ def main(argv: list[str] | None = None) -> int:
             f"  {name:11s}: VPH1 {raw1/1024:7.1f} KB raw ({gz1/1024:7.1f} KB gz) -> "
             f"VPH2 {meta['raw_bytes']/1024:6.1f} KB raw ({meta['gzip_bytes']/1024:6.1f} KB gz) | "
             f"steps={meta['n_steps']} planes={meta['stored_planes']} runs={meta['total_runs']:,} | "
-            f"{raw1/meta['raw_bytes']:.2f}x raw / {gz1/meta['gzip_bytes']:.2f}x gz"
+            f"{raw1/max(1, meta['raw_bytes']):.2f}x raw / {gz1/max(1, meta['gzip_bytes']):.2f}x gz"
         )
 
     if not args.no_update_summary:

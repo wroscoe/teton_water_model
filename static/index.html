@@ -47,18 +47,141 @@
     </section>
 
     <!-- 2. UNIFIED 112-YEAR EXPLORER VIEW -->
-    <section id="view-explore" class="view-map is-hidden" aria-label="Interactive 112-year groundwater and geology explorer">
+    <section id="view-explore" class="view-map explore-layout is-hidden" data-mode="timeline" aria-label="Interactive 112-year groundwater and geology explorer">
       <div id="rail-backdrop" class="drawer-backdrop is-hidden" aria-hidden="true"></div>
 
-      <aside id="layer-rail" class="layer-rail" aria-label="Map layers and 112-year plume controls">
+      <aside id="layer-rail" class="layer-rail" aria-label="Map layers and explorer mode controls">
         <div class="rail-mobile-header mobile-only">
-          <span class="rail-mobile-title">Plumes &amp; Layers</span>
+          <span class="rail-mobile-title">Explorer Controls</span>
           <button type="button" id="btn-close-rail" class="btn-text">Close</button>
         </div>
 
-        <!-- Section 1: 112-Year Contaminant Plumes (Always Open) -->
-        <div class="rail-section rail-section-plumes">
-          <h2 class="rail-heading">112-Year Contaminant Plumes (1915–2026)</h2>
+        <!-- 3-Mode Explorer Bar -->
+        <div class="rail-section rail-section-mode">
+          <div id="explore-mode-bar" class="segmented explore-mode-bar" role="tablist" aria-label="Explorer mode">
+            <button type="button" id="btn-mode-timeline" class="segmented-btn is-active" role="tab" aria-selected="true" data-explore-mode="timeline">Timeline</button>
+            <button type="button" id="btn-mode-flow3d" class="segmented-btn" role="tab" aria-selected="false" data-explore-mode="flow3d">Current &amp; 3D Flow</button>
+            <button type="button" id="btn-mode-lab" class="segmented-btn" role="tab" aria-selected="false" data-explore-mode="lab">Point-Source Lab</button>
+          </div>
+          <p id="explore-mode-caption" class="micro-note explore-mode-caption">112-year historical reconstruction (1915–2026) with drilled-by-year wells &amp; source lifecycles.</p>
+        </div>
+
+        <!-- Mode Panel: Point-Source Lab (visible in lab mode) -->
+        <div id="rail-panel-lab" class="rail-section rail-panel-lab">
+          <h2 class="rail-heading">Point-Source Lab</h2>
+          <p class="lab-instruction-banner">Click anywhere on the valley floor to release a contaminant plume and track 0–5 yr downgradient transport.</p>
+
+          <label class="layer-row">
+            <input type="checkbox" id="toggle-flow-plume">
+            <span class="swatch swatch-dot swatch-terracotta" aria-hidden="true"></span>
+            <span class="layer-label">Active Particle Plume</span>
+            <span class="layer-count num" id="count-flow-plume">Ready</span>
+          </label>
+
+          <div id="flow-plume-controls" class="flow-panel">
+            <div class="flow-field">
+              <div class="flow-field-head">
+                <label class="subcontrol-label" for="select-flow-scenario">Release scenario</label>
+                <div class="lab-btn-row">
+                  <button type="button" id="btn-flow-drop" class="btn-action btn-action-sm flow-drop-btn" aria-pressed="false">Drop on Map</button>
+                  <button type="button" id="btn-lab-reset" class="btn-text btn-lab-reset" title="Reset particle simulation">Reset</button>
+                </div>
+              </div>
+              <select id="select-flow-scenario" class="select-full">
+                <option value="wilson_septic">Wilson Residential Septic (4 ft)</option>
+                <option value="tvwsd_uic">Teton Village Class V UIC (20 ft)</option>
+                <option value="hoback_septic">Hoback Junction Septic (4 ft)</option>
+                <option value="pub_place">Pub Place / S. Hwy 89 (4 ft)</option>
+                <option value="mogul_benzene">Mogul / N. Cache St. (Benzene)</option>
+                <option value="jac_pfas">JAC Airport PFAS (4 ft)</option>
+                <option value="custom">Custom (Click Map to Drop)</option>
+              </select>
+            </div>
+
+            <div class="flow-grid-2">
+              <div>
+                <label class="subcontrol-label" for="select-flow-contaminant">Contaminant</label>
+                <select id="select-flow-contaminant" class="select-full">
+                  <option value="nitrate">Nitrate (NO₃-N)</option>
+                  <option value="ecoli">E. coli / Pathogens</option>
+                  <option value="phosphorus">Phosphorus (PO₄-P)</option>
+                  <option value="benzene">Benzene / Hydrocarbons</option>
+                  <option value="pfas">PFAS (PFOA/PFOS)</option>
+                </select>
+              </div>
+              <div>
+                <label class="subcontrol-label" for="select-flow-level">Release level</label>
+                <select id="select-flow-level" class="select-full">
+                  <option value="surface_4ft">Surface / Leachfield (4 ft)</option>
+                  <option value="water_table">Water Table (top of aquifer)</option>
+                  <option value="deep_custom">Deep Injection / Screen</option>
+                </select>
+              </div>
+            </div>
+
+            <div id="flow-depth-wrap" class="flow-depth-row is-hidden">
+              <label class="subcontrol-label" for="input-flow-depth">Injection / screen depth</label>
+              <div class="flow-depth-input-wrap">
+                <input type="number" id="input-flow-depth" class="flow-depth-input num" min="4" max="500" step="1" value="20">
+                <span class="flow-depth-unit">ft bgs</span>
+              </div>
+            </div>
+
+            <div id="flow-timeline-slot" class="flow-timeline-slot"></div>
+
+            <div id="flow-readout" class="flow-readout">
+              <p class="micro-note">Click anywhere on the valley floor or pick a preset scenario to screen downgradient transport and impacted wells.</p>
+            </div>
+          </div>
+        </div>
+
+        <!-- Mode Panel: 3-Level Groundwater Flow (visible in flow3d and lab modes) -->
+        <div id="rail-panel-flow3d" class="rail-section rail-panel-flow3d">
+          <div class="rail-heading-row">
+            <h2 class="rail-heading">3-Level Groundwater Flow</h2>
+            <span id="flow-3d-status" class="rail-status-tag num">2026</span>
+          </div>
+
+          <div id="flow-depth-bar" class="flow-depth-bar" role="group" aria-label="3-level groundwater flow depth">
+            <button type="button" class="flow-depth-btn is-active" data-flow-depth="all3" aria-pressed="true">All 3 Layered</button>
+            <button type="button" class="flow-depth-btn" data-flow-depth="shallow" aria-pressed="false">25 ft Shallow</button>
+            <button type="button" class="flow-depth-btn" data-flow-depth="mid" aria-pressed="false">95 ft Well Zone</button>
+            <button type="button" class="flow-depth-btn" data-flow-depth="deep" aria-pressed="false">320 ft Deep</button>
+            <button type="button" class="flow-depth-btn" data-flow-depth="off" aria-pressed="false">Off</button>
+          </div>
+
+          <div id="flow-depth-legend" class="flow-depth-legend" aria-label="Groundwater flow depth color key">
+            <div class="flow-depth-legend-item">
+              <span class="flow-depth-swatch" data-flow-level-swatch="0" style="background:#c97a00;" aria-hidden="true"></span>
+              <span class="flow-depth-label num">25 ft</span>
+              <span class="flow-depth-role">Shallow</span>
+            </div>
+            <div class="flow-depth-legend-item">
+              <span class="flow-depth-swatch" data-flow-level-swatch="1" style="background:#1472a4;" aria-hidden="true"></span>
+              <span class="flow-depth-label num">95 ft</span>
+              <span class="flow-depth-role">Well Zone</span>
+            </div>
+            <div class="flow-depth-legend-item">
+              <span class="flow-depth-swatch" data-flow-level-swatch="2" style="background:#a62c6f;" aria-hidden="true"></span>
+              <span class="flow-depth-label num">320 ft</span>
+              <span class="flow-depth-role">Deep</span>
+            </div>
+          </div>
+          <p class="micro-note">Shallow vadose/water table · Domestic well screen zone · Deep confined basin flow</p>
+        </div>
+
+        <!-- Section 1: Contaminant Plumes (visible in timeline and flow3d) -->
+        <div id="rail-panel-plumes" class="rail-section rail-section-plumes">
+          <h2 id="plumes-section-heading" class="rail-heading">112-Year Contaminant Plumes (1915–2026)</h2>
+
+          <div class="plume-control-block plume-control-block-first">
+            <span class="subcontrol-label">Plume Style</span>
+            <div id="plume-style-bar" class="segmented plume-seg-full" role="group" aria-label="Plume rendering style">
+              <button type="button" id="btn-style-multilayer" class="segmented-btn is-active" data-plume-style="multilayer" aria-pressed="true">Multi-Layer</button>
+              <button type="button" id="btn-style-hazard" class="segmented-btn" data-plume-style="hazard" aria-pressed="false">Hazard Bands (Post)</button>
+            </div>
+            <div id="hazard-band-legend" class="hazard-band-legend is-hidden" aria-live="polite"></div>
+          </div>
 
           <div class="plume-check-list" role="group" aria-label="Contaminant plume layers">
             <label class="layer-row plume-check-row">
@@ -123,7 +246,7 @@
             </div>
           </div>
 
-          <div class="plume-control-block">
+          <div id="valley-scenario-block" class="plume-control-block">
             <label class="subcontrol-label" for="select-valley-scenario">Scenario</label>
             <select id="select-valley-scenario" class="select-full">
               <option value="historical">1915–2026 Historical &amp; Today</option>
@@ -143,36 +266,68 @@
           </div>
         </div>
 
-        <!-- Section 2: Verified Source Pins -->
-        <div class="rail-section">
-          <h2 class="rail-heading">Verified Source Pins</h2>
+        <!-- Section 2: Wells & Source Lifecycles -->
+        <div id="rail-panel-sources" class="rail-section rail-panel-sources">
+          <h2 class="rail-heading">Wells &amp; Developments</h2>
 
           <label class="layer-row">
+            <input type="checkbox" id="toggle-wells" checked>
+            <span class="swatch swatch-dot swatch-slate" aria-hidden="true"></span>
+            <span class="layer-label">Show wells (WSEO)</span>
+            <span class="layer-count num" id="count-wells">—</span>
+          </label>
+
+          <label class="layer-row layer-row-sub" id="sync-wells-year-row">
+            <input type="checkbox" id="toggle-sync-wells-year" checked>
+            <span class="layer-label" id="sync-wells-year-label">Wells drilled ≤ 2026</span>
+          </label>
+          <div id="wells-year-readout" class="rail-readout num">Loading wells…</div>
+
+          <label class="layer-row" style="margin-top:6px;">
             <input type="checkbox" id="toggle-verified-sources" checked>
             <span class="swatch swatch-dot" style="background:#8c2d52;" aria-hidden="true"></span>
-            <span class="layer-label">WDEQ / EPA Source Sites</span>
+            <span class="layer-label">Developments &amp; incidents</span>
             <span class="layer-count num" id="count-verified-sources">—</span>
           </label>
 
-          <div class="subcontrol">
-            <label class="subcontrol-label" for="filter-source-status">Regulatory status</label>
-            <select id="filter-source-status" class="select-full">
-              <option value="all">All</option>
-              <option value="active">Active / Open</option>
-              <option value="resolved">Closed / Resolved</option>
-            </select>
-          </div>
-
-          <label class="layer-row">
-            <input type="checkbox" id="toggle-sync-wells-year">
-            <span class="swatch swatch-dot swatch-slate" aria-hidden="true"></span>
-            <span class="layer-label">Sync wells to ≤ scrubbed year</span>
+          <label class="layer-row layer-row-sub">
+            <input type="checkbox" id="toggle-show-mitigated">
+            <span class="layer-label">Show mitigated / historical sites</span>
           </label>
+          <div id="sources-lifecycle-readout" class="rail-readout num">Loading source sites…</div>
+
+          <details class="rail-details" id="source-status-details">
+            <summary>Filter regulatory status</summary>
+            <div class="details-body">
+              <label class="subcontrol-label" for="filter-source-status">Regulatory status</label>
+              <select id="filter-source-status" class="select-full">
+                <option value="all">All</option>
+                <option value="active">Active / Open</option>
+                <option value="resolved">Closed / Resolved</option>
+              </select>
+            </div>
+          </details>
+        </div>
+
+        <!-- Section 2b: Cross-Section Transect Launcher (Desktop & Tablet >= 760px) -->
+        <div id="rail-panel-transect" class="rail-section rail-panel-transect valley-transect-btn">
+          <h2 class="rail-heading">Cross-Section Transect</h2>
+          <div class="rail-transect-actions">
+            <button type="button" id="btn-rail-draw-transect" class="btn-action btn-action-sm" aria-pressed="false">Draw Cross-Section</button>
+            <button type="button" id="btn-rail-open-presets" class="btn-icon btn-rail-preset-open">Open Profile</button>
+          </div>
+          <div id="rail-transect-presets" class="rail-transect-presets" role="group" aria-label="Quick cross-section presets">
+            <button type="button" class="transect-preset-chip" data-transect-preset="wilson_teton_pass">Teton Pass → Wilson</button>
+            <button type="button" class="transect-preset-chip" data-transect-preset="fish_creek_tvwsd">Teton Village → Fish Creek</button>
+            <button type="button" class="transect-preset-chip" data-transect-preset="jackson_flat_creek">Gros Ventre Butte → Jackson</button>
+            <button type="button" class="transect-preset-chip" data-transect-preset="south_park_hoback">South Park → Hoback</button>
+            <button type="button" class="transect-preset-chip" data-transect-preset="fall_creek_corridor">Wilson → Fall Creek</button>
+          </div>
         </div>
 
         <!-- Section 3: Water Quality, Wells & Geology (Collapsible Groups) -->
         <div class="rail-section">
-          <h2 class="rail-heading">Water Quality, Wells &amp; Geology</h2>
+          <h2 class="rail-heading">Water Quality, Well Filters &amp; Geology</h2>
 
           <details class="rail-details rail-group-details" id="group-wq-details">
             <summary>Water Quality &amp; Streams</summary>
@@ -217,16 +372,9 @@
           </details>
 
           <details class="rail-details rail-group-details" id="group-wells-details">
-            <summary>Wells &amp; Groundwater</summary>
+            <summary>Well Filters &amp; USGS Groundwater</summary>
             <div class="details-body">
-              <label class="layer-row">
-                <input type="checkbox" id="toggle-wells" checked>
-                <span class="swatch swatch-dot swatch-slate" aria-hidden="true"></span>
-                <span class="layer-label">WSEO Wells</span>
-                <span class="layer-count num" id="count-wells">—</span>
-              </label>
-
-              <div class="subcontrol subcontrol-grid">
+              <div class="subcontrol-grid" style="margin-bottom:8px;">
                 <div>
                   <label class="subcontrol-label" for="filter-well-use">Use</label>
                   <select id="filter-well-use" class="select-full">
@@ -351,78 +499,6 @@
               </details>
             </div>
           </details>
-
-          <details id="flow-model-details" class="rail-details rail-group-details">
-            <summary>Custom Particle Drop</summary>
-            <div class="details-body">
-              <label class="layer-row">
-                <input type="checkbox" id="toggle-flow-streamlines">
-                <span class="swatch swatch-flow-stream" aria-hidden="true"></span>
-                <span class="layer-label">Animated Groundwater Flow</span>
-                <span class="layer-count num" id="count-flow-streamlines">Off</span>
-              </label>
-
-              <label class="layer-row">
-                <input type="checkbox" id="toggle-flow-plume">
-                <span class="swatch swatch-dot swatch-terracotta" aria-hidden="true"></span>
-                <span class="layer-label">Particle Drop Simulator</span>
-                <span class="layer-count num" id="count-flow-plume">Off</span>
-              </label>
-
-              <div id="flow-plume-controls" class="flow-panel">
-                <div class="flow-field">
-                  <div class="flow-field-head">
-                    <label class="subcontrol-label" for="select-flow-scenario">Release scenario</label>
-                    <button type="button" id="btn-flow-drop" class="btn-action btn-action-sm flow-drop-btn" aria-pressed="false">Drop on Map</button>
-                  </div>
-                  <select id="select-flow-scenario" class="select-full">
-                    <option value="wilson_septic">Wilson Residential Septic (4 ft)</option>
-                    <option value="tvwsd_uic">Teton Village Class V UIC (20 ft)</option>
-                    <option value="hoback_septic">Hoback Junction Septic (4 ft)</option>
-                    <option value="pub_place">Pub Place / S. Hwy 89 (4 ft)</option>
-                    <option value="mogul_benzene">Mogul / N. Cache St. (Benzene)</option>
-                    <option value="jac_pfas">JAC Airport PFAS (4 ft)</option>
-                    <option value="custom">Custom (Click Map to Drop)</option>
-                  </select>
-                </div>
-
-                <div class="flow-grid-2">
-                  <div>
-                    <label class="subcontrol-label" for="select-flow-contaminant">Contaminant</label>
-                    <select id="select-flow-contaminant" class="select-full">
-                      <option value="nitrate">Nitrate (NO₃-N)</option>
-                      <option value="ecoli">E. coli / Pathogens</option>
-                      <option value="phosphorus">Phosphorus (PO₄-P)</option>
-                      <option value="benzene">Benzene / Hydrocarbons</option>
-                      <option value="pfas">PFAS (PFOA/PFOS)</option>
-                    </select>
-                  </div>
-                  <div>
-                    <label class="subcontrol-label" for="select-flow-level">Release level</label>
-                    <select id="select-flow-level" class="select-full">
-                      <option value="surface_4ft">Surface / Leachfield (4 ft)</option>
-                      <option value="water_table">Water Table (top of aquifer)</option>
-                      <option value="deep_custom">Deep Injection / Screen</option>
-                    </select>
-                  </div>
-                </div>
-
-                <div id="flow-depth-wrap" class="flow-depth-row is-hidden">
-                  <label class="subcontrol-label" for="input-flow-depth">Injection / screen depth</label>
-                  <div class="flow-depth-input-wrap">
-                    <input type="number" id="input-flow-depth" class="flow-depth-input num" min="4" max="500" step="1" value="20">
-                    <span class="flow-depth-unit">ft bgs</span>
-                  </div>
-                </div>
-
-                <div id="flow-timeline-slot" class="flow-timeline-slot"></div>
-
-                <div id="flow-readout" class="flow-readout">
-                  <p class="micro-note">Enable the particle simulator or click <strong>Drop on Map</strong> to screen downgradient transport.</p>
-                </div>
-              </div>
-            </div>
-          </details>
         </div>
 
         <!-- Section 4: Basemap -->
@@ -445,55 +521,59 @@
         </div>
       </aside>
 
-      <div id="map-stage" class="map-stage">
-        <div id="map" class="map-canvas" aria-label="Teton County interactive water map"></div>
+      <div class="explore-main">
+        <div id="map-stage" class="map-stage">
+          <div id="map" class="map-canvas" aria-label="Teton County interactive water map"></div>
 
-        <!-- Top-Right Action Controls (Transect tools strictly hidden < 760px) -->
-        <div class="valley-transect-tools" role="toolbar" aria-label="Map &amp; transect tools">
-          <button type="button" id="btn-toggle-geology" class="btn-map-tool" aria-pressed="false" title="Show or hide geology &amp; fault overlays">Geology: Off</button>
-          <button type="button" id="btn-draw-transect" class="btn-map-tool valley-transect-btn" aria-pressed="false">Draw Transect</button>
-          <button type="button" id="btn-open-presets" class="btn-map-tool valley-transect-btn">Presets ▾</button>
-          <button type="button" id="btn-open-3d-modal" class="btn-map-tool">3D Wells</button>
-        </div>
-
-        <!-- Cursor / Tap Concentration Readout Pill -->
-        <div id="plume-cursor-pill" class="plume-cursor-pill is-hidden num" role="status" aria-live="polite"></div>
-
-        <!-- Bottom 112-Year Time Scrubber Pill -->
-        <div id="valley-scrubber" class="valley-scrubber" role="region" aria-label="112-year groundwater timeline">
-          <div class="valley-scrubber-top">
-            <button type="button" id="btn-scrubber-play" class="scrubber-play-btn" aria-label="Play 112-year timeline" aria-pressed="false">▶</button>
-            <span id="valley-year-label" class="valley-year-label num">2026 Today</span>
-            <input type="range" id="valley-year-slider" class="valley-year-slider" min="1915" max="2026" step="1" value="2026" aria-label="Simulation year">
-            <div class="valley-year-chips" id="valley-year-chips" role="group" aria-label="Quick year jumps">
-              <button type="button" class="year-chip" data-year="1915">1915</button>
-              <button type="button" class="year-chip" data-year="1959">1959</button>
-              <button type="button" class="year-chip" data-year="1979">1979</button>
-              <button type="button" class="year-chip" data-year="1996">1996</button>
-              <button type="button" class="year-chip is-active" data-year="2026">2026</button>
-            </div>
+          <!-- Top-Right Action Controls (Transect tools strictly hidden < 760px) -->
+          <div class="valley-transect-tools" role="toolbar" aria-label="Map &amp; transect tools">
+            <button type="button" id="btn-toggle-geology" class="btn-map-tool" aria-pressed="false" title="Show or hide geology &amp; fault overlays">Geology: Off</button>
+            <button type="button" id="btn-draw-transect" class="btn-map-tool valley-transect-btn" aria-pressed="false">Draw Cross-Section</button>
+            <button type="button" id="btn-open-presets" class="btn-map-tool valley-transect-btn">Presets ▾</button>
+            <button type="button" id="btn-open-3d-modal" class="btn-map-tool">3D Wells</button>
           </div>
-          <div id="valley-year-stats" class="valley-year-stats num">Loading 112-year groundwater stats…</div>
-        </div>
 
-        <div id="map-toast" class="map-toast is-hidden" role="status" aria-live="polite"></div>
-        <div id="transect-modal" class="transect-modal is-hidden" role="dialog" aria-label="Valley cross-section transect"></div>
+          <!-- Cursor / Tap Concentration Readout Pill -->
+          <div id="plume-cursor-pill" class="plume-cursor-pill is-hidden num" role="status" aria-live="polite"></div>
 
-        <!-- Lazy-loaded Three.js 3D Subsurface Viewer Modal -->
-        <div id="subsurface-3d-modal" class="s3d-modal is-hidden" role="dialog" aria-modal="true" aria-label="3D Subsurface Well Viewer">
-          <div class="s3d-modal-card">
-            <div class="s3d-modal-head">
-              <div>
-                <h2 class="s3d-modal-title">3D Subsurface Well &amp; Terrain Viewer</h2>
-                <p class="s3d-modal-sub num">Vertical datum: NAVD88 ft · 5,847 WSEO wells + 177 USGS GW sites + USGS 10m 3DEP DEM</p>
+          <!-- Bottom 112-Year Time Scrubber Pill -->
+          <div id="valley-scrubber" class="valley-scrubber" role="region" aria-label="112-year groundwater timeline">
+            <div class="valley-scrubber-top">
+              <button type="button" id="btn-scrubber-play" class="scrubber-play-btn" aria-label="Play 112-year timeline" aria-pressed="false">▶</button>
+              <span id="valley-year-label" class="valley-year-label num">2026 Today</span>
+              <input type="range" id="valley-year-slider" class="valley-year-slider" min="1915" max="2026" step="1" value="2026" aria-label="Simulation year">
+              <div class="valley-year-chips" id="valley-year-chips" role="group" aria-label="Quick year jumps">
+                <button type="button" class="year-chip" data-year="1915">1915</button>
+                <button type="button" class="year-chip" data-year="1959">1959</button>
+                <button type="button" class="year-chip" data-year="1979">1979</button>
+                <button type="button" class="year-chip" data-year="1996">1996</button>
+                <button type="button" class="year-chip is-active" data-year="2026">2026</button>
               </div>
-              <button type="button" id="btn-close-3d-modal" class="btn-action btn-action-sm" aria-label="Close 3D subsurface viewer">Close ×</button>
             </div>
-            <div id="subsurface-3d-root" class="s3d-modal-root">
-              <p class="micro-note">Loading 3D subsurface viewer…</p>
+            <div id="valley-year-stats" class="valley-year-stats num">Loading 112-year groundwater stats…</div>
+          </div>
+
+          <div id="map-toast" class="map-toast is-hidden" role="status" aria-live="polite"></div>
+
+          <!-- Lazy-loaded Three.js 3D Subsurface Viewer Modal -->
+          <div id="subsurface-3d-modal" class="s3d-modal is-hidden" role="dialog" aria-modal="true" aria-label="3D Subsurface Well Viewer">
+            <div class="s3d-modal-card">
+              <div class="s3d-modal-head">
+                <div>
+                  <h2 class="s3d-modal-title">3D Subsurface Well &amp; Terrain Viewer</h2>
+                  <p class="s3d-modal-sub num">Vertical datum: NAVD88 ft · 5,847 WSEO wells + 177 USGS GW sites + USGS 10m 3DEP DEM</p>
+                </div>
+                <button type="button" id="btn-close-3d-modal" class="btn-action btn-action-sm" aria-label="Close 3D subsurface viewer">Close ×</button>
+              </div>
+              <div id="subsurface-3d-root" class="s3d-modal-root">
+                <p class="micro-note">Loading 3D subsurface viewer…</p>
+              </div>
             </div>
           </div>
         </div>
+
+        <!-- Docked Below-Map Transect Split-Pane (Desktop & Tablet >= 760px) -->
+        <div id="transect-dock" class="transect-dock is-hidden" aria-label="Cross-section transect dock"></div>
       </div>
 
       <aside id="inspector" class="inspector is-hidden" aria-label="Feature inspector">

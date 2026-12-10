@@ -93,8 +93,8 @@ export const CONTAMINANT_DEFS = Object.freeze([
     color: "#8c2d52",
     contourColor: "#571430",
     weaveOffset: 3,
-    defaultMin: 0.1,
-    defaultMax: 500.0,
+    defaultMin: 0.5,
+    defaultMax: 2500.0,
     defaultAdv: 1.0,
     defaultMcl: 5.0,
     mclLabel: "5 µg/L EPA MCL",
@@ -138,7 +138,166 @@ export const HORIZON_DEFS = Object.freeze([
   Object.freeze({ idx: 3, id: "WS", label: "Well-Screen Max (L1–L3)", depthNote: "Composite peak" }),
 ]);
 
+export const HAZARD_BAND_TIERS = Object.freeze([
+  Object.freeze({
+    tier: 1,
+    id: "trace",
+    label: "Trace (< Advisory)",
+    shortLabel: "Trace",
+    color: "#6e93b5",
+    rgb: Object.freeze([110, 147, 181]),
+    alphaSolid: 122,
+    alphaEstHi: 104,
+    alphaEstLo: 56,
+    opacity: 0.48,
+  }),
+  Object.freeze({
+    tier: 2,
+    id: "advisory",
+    label: "Advisory (Adv – MCL)",
+    shortLabel: "Advisory",
+    color: "#e39d25",
+    rgb: Object.freeze([227, 157, 37]),
+    alphaSolid: 199,
+    alphaEstHi: 178,
+    alphaEstLo: 112,
+    opacity: 0.78,
+  }),
+  Object.freeze({
+    tier: 3,
+    id: "mcl",
+    label: "Exceeds MCL (1× – 3×)",
+    shortLabel: "Exceeds MCL",
+    color: "#c93b2b",
+    rgb: Object.freeze([201, 59, 43]),
+    alphaSolid: 219,
+    alphaEstHi: 200,
+    alphaEstLo: 138,
+    opacity: 0.86,
+  }),
+  Object.freeze({
+    tier: 4,
+    id: "severe",
+    label: "Severe Core (≥ 3× MCL)",
+    shortLabel: "Severe Core",
+    color: "#7a1638",
+    rgb: Object.freeze([122, 22, 56]),
+    alphaSolid: 235,
+    alphaEstHi: 218,
+    alphaEstLo: 160,
+    opacity: 0.92,
+  }),
+]);
+
 const CID_BY_NAME = new Map(CONTAMINANT_DEFS.map((d) => [d.id, d.cid]));
+
+function formatThresholdVal(v) {
+  const num = Number(v);
+  if (!Number.isFinite(num)) return "—";
+  if (Math.abs(num - Math.round(num)) < 1e-3) {
+    return Math.round(num).toLocaleString("en-US");
+  }
+  const rounded = Number(num.toPrecision(3));
+  return String(rounded);
+}
+
+export function getHazardBandSpecs(contaminantIds = null, metaList = null) {
+  const sourceList =
+    Array.isArray(metaList) && metaList.length
+      ? metaList
+      : CONTAMINANT_DEFS.map((d) => ({
+          ...d,
+          cMin: d.defaultMin,
+          cMax: d.defaultMax,
+          cAdv: d.defaultAdv,
+          cMcl: d.defaultMcl,
+        }));
+  const byId = new Map(sourceList.map((m) => [m.id, m]));
+  const ids =
+    contaminantIds === null || contaminantIds === undefined
+      ? CONTAMINANT_NAMES.slice()
+      : normalizeContaminantList(contaminantIds);
+
+  const items = [];
+  for (const id of ids) {
+    const m = byId.get(id);
+    if (!m) continue;
+    const cMin = Number(m.cMin ?? m.defaultMin);
+    const cAdv = Number(m.cAdv ?? m.defaultAdv);
+    const cMcl = Number(m.cMcl ?? m.defaultMcl);
+    const c3Mcl = 3.0 * cMcl;
+    const unit = m.unit || "";
+    const fmtMin = formatThresholdVal(cMin);
+    const fmtAdv = formatThresholdVal(cAdv);
+    const fmtMcl = formatThresholdVal(cMcl);
+    const fmt3Mcl = formatThresholdVal(c3Mcl);
+    items.push({
+      cid: m.cid,
+      id: m.id,
+      label: m.shortLabel || m.name || m.id,
+      name: m.name || m.shortLabel || m.id,
+      unit,
+      color: m.color,
+      cMin,
+      cAdv,
+      cMcl,
+      c3Mcl,
+      formatted: {
+        cMin: `${fmtMin} ${unit}`.trim(),
+        cAdv: `${fmtAdv} ${unit}`.trim(),
+        cMcl: `${fmtMcl} ${unit}`.trim(),
+        c3Mcl: `${fmt3Mcl} ${unit}`.trim(),
+      },
+      cAdvText: `${fmtAdv} ${unit}`.trim(),
+      cMclText: `${fmtMcl} ${unit}`.trim(),
+      c3MclText: `${fmt3Mcl} ${unit}`.trim(),
+    });
+  }
+
+  const single = items.length === 1 ? items[0] : null;
+  const bands = HAZARD_BAND_TIERS.map((t) => {
+    let rangeLabel = "";
+    if (single) {
+      const fAdv = formatThresholdVal(single.cAdv);
+      const fMcl = formatThresholdVal(single.cMcl);
+      const f3 = formatThresholdVal(single.c3Mcl);
+      const u = single.unit ? ` ${single.unit}` : "";
+      if (t.tier === 1) rangeLabel = `< ${fAdv}${u}`;
+      else if (t.tier === 2) rangeLabel = `${fAdv}–${fMcl}${u}`;
+      else if (t.tier === 3) rangeLabel = `${fMcl}–${f3}${u}`;
+      else rangeLabel = `≥ ${f3}${u}`;
+    } else {
+      if (t.tier === 1) rangeLabel = "< Advisory";
+      else if (t.tier === 2) rangeLabel = "Advisory – 1× MCL";
+      else if (t.tier === 3) rangeLabel = "1× – 3× MCL";
+      else rangeLabel = "≥ 3× MCL";
+    }
+    return {
+      tier: t.tier,
+      id: t.id,
+      label: t.label,
+      shortLabel: t.shortLabel,
+      color: t.color,
+      rgb: t.rgb,
+      opacity: t.opacity,
+      rangeLabel,
+    };
+  });
+
+  return {
+    mode: single ? "single" : "multi",
+    label: single ? single.label : items.length > 1 ? "Max-Hazard Composite" : "None",
+    unit: single ? single.unit : "× MCL",
+    cAdv: single ? single.cAdv : null,
+    cMcl: single ? single.cMcl : null,
+    c3Mcl: single ? single.c3Mcl : null,
+    cAdvText: single ? single.cAdvText : "Advisory",
+    cMclText: single ? single.cMclText : "1× MCL",
+    c3MclText: single ? single.c3MclText : "3× MCL",
+    contaminants: items,
+    bands,
+  };
+}
 
 export function lonLatToMerc3857(lon, lat) {
   const clampedLat = Math.max(-85.05112878, Math.min(85.05112878, Number(lat)));
@@ -151,6 +310,615 @@ export function merc3857ToLonLat(x, y) {
   const lon = (Number(x) / MERC_R) * RAD2DEG;
   const lat = (2 * Math.atan(Math.exp(Number(y) / MERC_R)) - Math.PI * 0.5) * RAD2DEG;
   return [lon, lat];
+}
+
+// ---- Exact WGS84 / GRS80 <-> UTM Zone 12N (EPSG:26912) & Site-Scale Benzene Domenico Math ----
+
+const UTM12_A = 6378137.0;
+const UTM12_F = 1.0 / 298.257222101;
+const UTM12_E2 = UTM12_F * (2.0 - UTM12_F);
+const UTM12_EP2 = UTM12_E2 / (1.0 - UTM12_E2);
+const UTM12_K0 = 0.9996;
+const UTM12_LON0 = -111.0 * DEG2RAD;
+const UTM12_M0 = 1.0 - UTM12_E2 / 4.0 - (3.0 * UTM12_E2 * UTM12_E2) / 64.0 - (5.0 * UTM12_E2 * UTM12_E2 * UTM12_E2) / 256.0;
+const UTM12_M2 = (3.0 * UTM12_E2) / 8.0 + (3.0 * UTM12_E2 * UTM12_E2) / 32.0 + (45.0 * UTM12_E2 * UTM12_E2 * UTM12_E2) / 1024.0;
+const UTM12_M4 = (15.0 * UTM12_E2 * UTM12_E2) / 256.0 + (45.0 * UTM12_E2 * UTM12_E2 * UTM12_E2) / 1024.0;
+const UTM12_M6 = (35.0 * UTM12_E2 * UTM12_E2 * UTM12_E2) / 3072.0;
+const UTM12_E1 = (1.0 - Math.sqrt(1.0 - UTM12_E2)) / (1.0 + Math.sqrt(1.0 - UTM12_E2));
+
+const M_TO_FT = 3.28084;
+
+export const BENZENE_SITE_DEFAULTS = Object.freeze({
+  formula: "dual_regime_3d_domenico_bioscreen",
+  b_mix_m: 2.5,
+  aL_m: 4.0,
+  aT_m: 0.5,
+  aV_m: 0.02,
+  c_thresh_ugL: 250.0,
+  x_core_max_m: 45.0,
+  collar_min_dx_m: -14.0,
+  collar_x0_m: 0.25,
+  collar_sigma_m: 4.5,
+  riv_decay_m: 14.0,
+  c_min_ugL: 0.5,
+  c_adv_ugL: 1.0,
+  c_mcl_ugL: 5.0,
+  c_max_ugL: 2500.0,
+});
+
+const PREPARED_SITE_DATA_CACHE = new WeakMap();
+let defaultBenzeneSiteData = null;
+
+/**
+ * Exact WGS84/NAD83 -> UTM Zone 12N (EPSG:26912) Transverse Mercator (< 0.01 m error in Jackson Hole).
+ * Returns [ux, uy] in meters.
+ */
+export function latLngToUtm12n(lat, lon) {
+  const phi = Number(lat) * DEG2RAD;
+  const lam = Number(lon) * DEG2RAD;
+  const sinPhi = Math.sin(phi);
+  const cosPhi = Math.cos(phi);
+  const tanPhi = Math.tan(phi);
+  const N = UTM12_A / Math.sqrt(1.0 - UTM12_E2 * sinPhi * sinPhi);
+  const T = tanPhi * tanPhi;
+  const C = UTM12_EP2 * cosPhi * cosPhi;
+  const A = cosPhi * (lam - UTM12_LON0);
+  const A2 = A * A;
+  const M =
+    UTM12_A *
+    (UTM12_M0 * phi -
+      UTM12_M2 * Math.sin(2.0 * phi) +
+      UTM12_M4 * Math.sin(4.0 * phi) -
+      UTM12_M6 * Math.sin(6.0 * phi));
+  const ux =
+    500000.0 +
+    UTM12_K0 *
+      N *
+      (A +
+        ((1.0 - T + C) * A2 * A) / 6.0 +
+        ((5.0 - 18.0 * T + T * T + 72.0 * C - 58.0 * UTM12_EP2) * A2 * A2 * A) / 120.0);
+  const uy =
+    UTM12_K0 *
+    (M +
+      N *
+        tanPhi *
+        (A2 / 2.0 +
+          ((5.0 - T + 9.0 * C + 4.0 * C * C) * A2 * A2) / 24.0 +
+          ((61.0 - 58.0 * T + T * T + 600.0 * C - 330.0 * UTM12_EP2) * A2 * A2 * A2) / 720.0));
+  return [ux, uy];
+}
+
+/**
+ * Inverse UTM Zone 12N (EPSG:26912) -> [lat, lon] in degrees (< 0.001 m round-trip error).
+ */
+export function utm12nToLatLng(ux, uy) {
+  const x = Number(ux) - 500000.0;
+  const y = Number(uy);
+  const mu = y / (UTM12_K0 * UTM12_A * UTM12_M0);
+  const e1 = UTM12_E1;
+  const e1_2 = e1 * e1;
+  const e1_3 = e1_2 * e1;
+  const e1_4 = e1_2 * e1_2;
+  const phi1 =
+    mu +
+    ((3.0 * e1) / 2.0 - (27.0 * e1_3) / 32.0) * Math.sin(2.0 * mu) +
+    ((21.0 * e1_2) / 16.0 - (55.0 * e1_4) / 32.0) * Math.sin(4.0 * mu) +
+    ((151.0 * e1_3) / 96.0) * Math.sin(6.0 * mu) +
+    ((1097.0 * e1_4) / 512.0) * Math.sin(8.0 * mu);
+  const sin1 = Math.sin(phi1);
+  const cos1 = Math.cos(phi1);
+  const tan1 = Math.tan(phi1);
+  const s2 = 1.0 - UTM12_E2 * sin1 * sin1;
+  const N1 = UTM12_A / Math.sqrt(s2);
+  const T1 = tan1 * tan1;
+  const C1 = UTM12_EP2 * cos1 * cos1;
+  const R1 = (UTM12_A * (1.0 - UTM12_E2)) / (s2 * Math.sqrt(s2));
+  const D = x / (N1 * UTM12_K0);
+  const D2 = D * D;
+  const lat =
+    (phi1 -
+      ((N1 * tan1) / R1) *
+        (D2 / 2.0 -
+          ((5.0 + 3.0 * T1 + 10.0 * C1 - 4.0 * C1 * C1 - 9.0 * UTM12_EP2) * D2 * D2) / 24.0 +
+          ((61.0 + 90.0 * T1 + 298.0 * C1 + 45.0 * T1 * T1 - 252.0 * UTM12_EP2 - 3.0 * C1 * C1) * D2 * D2 * D2) /
+            720.0)) *
+    RAD2DEG;
+  const lon =
+    (UTM12_LON0 +
+      (D -
+        ((1.0 + 2.0 * T1 + C1) * D2 * D) / 6.0 +
+        ((5.0 - 2.0 * C1 + 28.0 * T1 - 3.0 * C1 * C1 + 8.0 * UTM12_EP2 + 24.0 * T1 * T1) * D2 * D2 * D) / 120.0) /
+        cos1) *
+    RAD2DEG;
+  return [lat, lon];
+}
+
+/**
+ * Abramowitz & Stegun (7.1.26) erf(x) approximation (max absolute error <= 1.5e-7).
+ */
+export function erfApprox(x) {
+  if (x === 0) return 0.0;
+  const sign = x < 0 ? -1.0 : 1.0;
+  const ax = Math.abs(x);
+  const t = 1.0 / (1.0 + 0.3275911 * ax);
+  const y =
+    1.0 -
+    ((((1.061405429 * t - 1.453152027) * t + 1.421413741) * t - 0.284496736) * t + 0.254829592) *
+      t *
+      Math.exp(-ax * ax);
+  return sign * y;
+}
+
+/**
+ * Piecewise-linear site source C0(year) matching scripts/build_benzene_site_plumes.py.
+ * Strictly 0 if year < start_year, year >= resolved_year (when non-null), or c0 < cMin.
+ */
+export function evalSiteC0AtYear(site, year, scenario = "historical", cMin = 0.5) {
+  if (!site) return 0.0;
+  const yr = Number(year);
+  if (!Number.isFinite(yr)) return 0.0;
+  if (site.start_year != null && yr < Number(site.start_year)) return 0.0;
+  if (site.resolved_year !== null && site.resolved_year !== undefined && yr >= Number(site.resolved_year)) {
+    return 0.0;
+  }
+  const years = site.years;
+  const sc = normalizeScenario(scenario);
+  const useMit = sc === "mitigated" && yr > 2026.0;
+  const vals = useMit && Array.isArray(site.c0_mit) && site.c0_mit.length ? site.c0_mit : site.c0_base;
+  if (!Array.isArray(years) || !years.length || !Array.isArray(vals) || !vals.length) return 0.0;
+
+  let c0 = 0.0;
+  if (yr <= years[0]) {
+    c0 = yr === years[0] ? Number(vals[0]) : 0.0;
+  } else if (yr >= years[years.length - 1]) {
+    c0 = Number(vals[vals.length - 1]);
+  } else {
+    for (let i = 0; i < years.length - 1; i++) {
+      const y0 = years[i];
+      const y1 = years[i + 1];
+      if (yr >= y0 && yr <= y1) {
+        if (y1 === y0) {
+          c0 = Number(vals[i + 1]);
+        } else {
+          const t = (yr - y0) / (y1 - y0);
+          c0 = Number(vals[i]) + t * (Number(vals[i + 1]) - Number(vals[i]));
+        }
+        break;
+      }
+    }
+  }
+  return c0 >= cMin ? c0 : 0.0;
+}
+
+function buildDomenicoSiteEval(site, c0, params = BENZENE_SITE_DEFAULTS) {
+  const cMin = Number(params?.c_min_ugL ?? BENZENE_SITE_DEFAULTS.c_min_ugL);
+  const aL = Number(params?.aL_m ?? BENZENE_SITE_DEFAULTS.aL_m);
+  const aT = Number(params?.aT_m ?? BENZENE_SITE_DEFAULTS.aT_m);
+  const aV = Number(params?.aV_m ?? BENZENE_SITE_DEFAULTS.aV_m);
+  const bMix = Number(params?.b_mix_m ?? BENZENE_SITE_DEFAULTS.b_mix_m);
+  const cThresh = Number(params?.c_thresh_ugL ?? BENZENE_SITE_DEFAULTS.c_thresh_ugL);
+  const xCoreMax = Number(params?.x_core_max_m ?? BENZENE_SITE_DEFAULTS.x_core_max_m);
+  const x0 = Number(params?.collar_x0_m ?? BENZENE_SITE_DEFAULTS.collar_x0_m);
+  const minDx = Number(params?.collar_min_dx_m ?? BENZENE_SITE_DEFAULTS.collar_min_dx_m);
+  const sigCol = Number(params?.collar_sigma_m ?? BENZENE_SITE_DEFAULTS.collar_sigma_m);
+  const rivDec = Number(params?.riv_decay_m ?? BENZENE_SITE_DEFAULTS.riv_decay_m);
+
+  const vbz = Number(site.vbz_md);
+  const wSrc = Number(site.w_src_m);
+  const tOx = Number(site.t_half_ox_d);
+  const tCore = Number(site.t_half_core_d);
+  const xCut = site.x_cut_m !== null && site.x_cut_m !== undefined ? Number(site.x_cut_m) : null;
+
+  const lamOx = Math.LN2 / tOx;
+  const lamCore = Math.LN2 / tCore;
+  const gOx = (Math.sqrt(1.0 + (4.0 * lamOx * aL) / vbz) - 1.0) / (2.0 * aL);
+  const gCore = (Math.sqrt(1.0 + (4.0 * lamCore * aL) / vbz) - 1.0) / (2.0 * aL);
+  const xCore = c0 > cThresh ? Math.min(xCoreMax, Math.log(c0 / cThresh) / Math.max(gCore, 1e-9)) : 0.0;
+
+  return {
+    site,
+    c0,
+    cMin,
+    aT,
+    aV,
+    halfW: 0.5 * wSrc,
+    halfB: 0.5 * bMix,
+    x0,
+    minDx,
+    inv2Sig2: 1.0 / (2.0 * sigCol * sigCol),
+    rivDec,
+    gOx,
+    gCore,
+    xCore,
+    xCut,
+    ux: Number(site.ux),
+    uy: Number(site.uy),
+    fx: site._fx !== undefined ? site._fx : Math.sin(Number(site.az_rad)),
+    fy: site._fy !== undefined ? site._fy : Math.cos(Number(site.az_rad)),
+    maxRad: Number(site.max_rad_m) || 120,
+    maxRadSq: (Number(site.max_rad_m) || 120) * (Number(site.max_rad_m) || 120),
+    isVerified: site.track === "verified",
+  };
+}
+
+function evalDomenicoPrecompPos(xp, yp, p) {
+  const aFac =
+    xp <= p.xCore
+      ? Math.exp(-p.gCore * xp)
+      : Math.exp(-p.gCore * p.xCore - p.gOx * (xp - p.xCore));
+  const denY = 2.0 * Math.sqrt(p.aT * xp);
+  const fy = 0.5 * (erfApprox((yp + p.halfW) / denY) - erfApprox((yp - p.halfW) / denY));
+  const fz = erfApprox(p.halfB / (2.0 * Math.sqrt(p.aV * xp)));
+  let c = p.c0 * aFac * fy * fz;
+  if (p.xCut !== null && xp > p.xCut) {
+    c *= Math.exp(-(xp - p.xCut) / p.rivDec);
+  }
+  return c;
+}
+
+function evalDomenicoPrecomp(dx, dy, p) {
+  if (dx < p.minDx) return 0.0;
+  let out;
+  if (dx >= p.x0) {
+    out = evalDomenicoPrecompPos(dx, dy, p);
+  } else {
+    const cEdge = evalDomenicoPrecompPos(p.x0, dy, p);
+    const d = p.x0 - dx;
+    out = cEdge * Math.exp(-d * d * p.inv2Sig2);
+  }
+  return out >= p.cMin ? out : 0.0;
+}
+
+/**
+ * Exact Dual-Regime 3D Domenico (BIOSCREEN-style) concentration (µg/L) at local plume
+ * coordinates (dx = downgradient m, dy = transverse m, z = 0 smear centerline),
+ * matching scripts/build_benzene_site_plumes.py identically.
+ */
+export function evalSiteDomenico(dx, dy, c0, site, params = BENZENE_SITE_DEFAULTS) {
+  const cMin = Number(params?.c_min_ugL ?? BENZENE_SITE_DEFAULTS.c_min_ugL);
+  if (!(Number(c0) >= cMin) || !site) return 0.0;
+  const p = buildDomenicoSiteEval(site, Number(c0), params);
+  return evalDomenicoPrecomp(Number(dx), Number(dy), p);
+}
+
+/**
+ * Decode a compact 10 m sparse dewatering grid from data/benzene_plumes_site.json
+ * into dense Float32Array (l1, l2) once on load.
+ */
+export function decodeBenzeneDewateringGrid(rawGrid) {
+  if (!rawGrid || typeof rawGrid !== "object") return null;
+  if (rawGrid._decoded && rawGrid.l1 instanceof Float32Array && rawGrid.l2 instanceof Float32Array) {
+    return rawGrid;
+  }
+  const nx = Number(rawGrid.nx) || 0;
+  const ny = Number(rawGrid.ny) || 0;
+  const dxM = Number(rawGrid.dx_m) || 10.0;
+  const nCells = nx * ny;
+  const l1 = new Float32Array(nCells);
+  const l2 = new Float32Array(nCells);
+
+  const cMinQ = Number(rawGrid.quant_c_min) > 0 ? Number(rawGrid.quant_c_min) : 0.5;
+  const cMaxQ = Number(rawGrid.quant_c_max) > cMinQ ? Number(rawGrid.quant_c_max) : 1000.0;
+  const lmin = Math.log10(cMinQ);
+  const lspan = Math.log10(cMaxQ) - lmin;
+
+  const decodeSparse = (pairs, outArr) => {
+    let count = 0;
+    if (!Array.isArray(pairs)) return 0;
+    for (let i = 0; i < pairs.length; i++) {
+      const pair = pairs[i];
+      if (!pair || pair.length < 2) continue;
+      const idx = pair[0] | 0;
+      const q = pair[1] | 0;
+      if (idx < 0 || idx >= nCells || q < 1) continue;
+      outArr[idx] = Math.pow(10.0, lmin + ((Math.min(255, q) - 1) / 254.0) * lspan);
+      count++;
+    }
+    return count;
+  };
+
+  const nL1 = decodeSparse(rawGrid.l1_sparse, l1);
+  const nL2 = decodeSparse(rawGrid.l2_sparse, l2);
+  const xMinUtm = Number(rawGrid.x_min_utm);
+  const yMaxUtm = Number(rawGrid.y_max_utm);
+  const xMaxUtm = xMinUtm + nx * dxM;
+  const yMinUtm = yMaxUtm - ny * dxM;
+
+  return {
+    ...rawGrid,
+    _decoded: true,
+    nx,
+    ny,
+    dx_m: dxM,
+    x_min_utm: xMinUtm,
+    x_max_utm: xMaxUtm,
+    y_min_utm: yMinUtm,
+    y_max_utm: yMaxUtm,
+    l1,
+    l2,
+    hasL1: nL1 > 0,
+    hasL2: nL2 > 0,
+    byteLength: l1.byteLength + l2.byteLength,
+  };
+}
+
+/**
+ * Prepare and cache parsed benzene_plumes_site.json (precomputes site trig & decodes dewatering grids once).
+ */
+export function prepareBenzeneSiteData(rawData) {
+  if (!rawData || typeof rawData !== "object") return null;
+  if (rawData._prepared) return rawData;
+  const cached = PREPARED_SITE_DATA_CACHE.get(rawData);
+  if (cached) return cached;
+
+  const model = Object.freeze({
+    ...BENZENE_SITE_DEFAULTS,
+    ...(rawData.model && typeof rawData.model === "object" ? rawData.model : {}),
+  });
+  const bMixM = Number(model.b_mix_m) || BENZENE_SITE_DEFAULTS.b_mix_m;
+  const smearThicknessFt = +(bMixM * M_TO_FT).toFixed(1);
+
+  const sites = Array.isArray(rawData.sites)
+    ? rawData.sites.map((s) => {
+        const az = Number(s.az_rad) || 0;
+        const maxRad = Number(s.max_rad_m) || 120;
+        const lat = Number(s.lat);
+        const cosLat = Math.max(0.1, Math.cos(lat * DEG2RAD));
+        return {
+          ...s,
+          _fx: Math.sin(az),
+          _fy: Math.cos(az),
+          _maxRadSq: maxRad * maxRad,
+          _dLatDeg: (maxRad + 15.0) / 111320.0,
+          _dLonDeg: (maxRad + 15.0) / (111320.0 * cosLat),
+        };
+      })
+    : [];
+
+  const rawDwMap = rawData.dewatering_grids || rawData.dewatering?.scenarios || {};
+  const dewateringDecoded = {};
+  let dewateringBytes = 0;
+  for (const [k, rawGrid] of Object.entries(rawDwMap)) {
+    const dec = decodeBenzeneDewateringGrid(rawGrid);
+    if (dec) {
+      dewateringDecoded[k] = dec;
+      dewateringBytes += dec.byteLength;
+    }
+  }
+
+  const prepared = {
+    ...rawData,
+    _prepared: true,
+    model,
+    smearThicknessM: bMixM,
+    smearThicknessFt,
+    sites,
+    dewateringDecoded,
+    dewateringBytes,
+  };
+  PREPARED_SITE_DATA_CACHE.set(rawData, prepared);
+  return prepared;
+}
+
+export function setBenzeneSiteData(data) {
+  defaultBenzeneSiteData = data ? prepareBenzeneSiteData(data) : null;
+  return defaultBenzeneSiteData;
+}
+
+export function getBenzeneSiteData() {
+  return defaultBenzeneSiteData;
+}
+
+function resolveActiveDewateringKey(year, scenario, dewateringGpm) {
+  const yr = year === undefined || year === null ? 2026 : Number(year);
+  if (Math.round(yr) !== 2026) return null;
+  const sc = normalizeScenario(scenario);
+  const gpm = Number(dewateringGpm) || 0;
+  if (sc === "dewatering_400" || gpm === 400) return "dewatering_400";
+  if (sc === "dewatering_150" || gpm === 150) return "dewatering_150";
+  return null;
+}
+
+function bilinearSampleDwArray(arr, nx, ny, cf, rf) {
+  const c0 = Math.floor(cf);
+  const r0 = Math.floor(rf);
+  const c1 = c0 + 1;
+  const r1 = r0 + 1;
+  const wx = cf - c0;
+  const wy = rf - r0;
+  const v00 = r0 >= 0 && r0 < ny && c0 >= 0 && c0 < nx ? arr[r0 * nx + c0] : 0.0;
+  const v10 = r0 >= 0 && r0 < ny && c1 >= 0 && c1 < nx ? arr[r0 * nx + c1] : 0.0;
+  const v01 = r1 >= 0 && r1 < ny && c0 >= 0 && c0 < nx ? arr[r1 * nx + c0] : 0.0;
+  const v11 = r1 >= 0 && r1 < ny && c1 >= 0 && c1 < nx ? arr[r1 * nx + c1] : 0.0;
+  if (v00 === 0 && v10 === 0 && v01 === 0 && v11 === 0) return 0.0;
+  return (1.0 - wy) * ((1.0 - wx) * v00 + wx * v10) + wy * ((1.0 - wx) * v01 + wx * v11);
+}
+
+/**
+ * Sample a decoded 10 m dewatering grid at UTM 12N (ux, uy) for horizon (0=L1, 1=L2, 2=L3, 3=WS).
+ */
+export function sampleDewateringGridAtUtm(dwGrid, ux, uy, horizon = 0, cMin = 0.5) {
+  if (!dwGrid || !dwGrid._decoded) return 0.0;
+  const h = normalizeHorizon(horizon);
+  if (h === 2) return 0.0; // L3 strictly 0
+  if (ux < dwGrid.x_min_utm || ux > dwGrid.x_max_utm || uy < dwGrid.y_min_utm || uy > dwGrid.y_max_utm) {
+    return 0.0;
+  }
+  const cf = (ux - dwGrid.x_min_utm) / dwGrid.dx_m - 0.5;
+  const rf = (dwGrid.y_max_utm - uy) / dwGrid.dx_m - 0.5;
+  let val = 0.0;
+  if (h === 0) {
+    if (dwGrid.hasL1) val = bilinearSampleDwArray(dwGrid.l1, dwGrid.nx, dwGrid.ny, cf, rf);
+  } else if (h === 1) {
+    if (dwGrid.hasL2) val = bilinearSampleDwArray(dwGrid.l2, dwGrid.nx, dwGrid.ny, cf, rf);
+  } else {
+    const v1 = dwGrid.hasL1 ? bilinearSampleDwArray(dwGrid.l1, dwGrid.nx, dwGrid.ny, cf, rf) : 0.0;
+    const v2 = dwGrid.hasL2 ? bilinearSampleDwArray(dwGrid.l2, dwGrid.nx, dwGrid.ny, cf, rf) : 0.0;
+    val = v1 >= v2 ? v1 : v2;
+  }
+  return val >= cMin ? val : 0.0;
+}
+
+/**
+ * Evaluate exact site-scale benzene concentration at WGS84 (lat, lon) across all active
+ * eligible sites (and active 10 m dewatering grid when 150/400 GPM at 2026).
+ */
+export function sampleBenzeneSitesAtLatLng(lat, lon, opts = {}) {
+  const isRawSiteData = opts && typeof opts === "object" && Array.isArray(opts.sites);
+  const cfg = isRawSiteData ? { siteData: opts } : opts || {};
+  const rawSiteData = cfg.siteData || defaultBenzeneSiteData;
+  const siteData = rawSiteData ? prepareBenzeneSiteData(rawSiteData) : null;
+
+  const model = siteData ? siteData.model : BENZENE_SITE_DEFAULTS;
+  const cMin = Number(model.c_min_ugL ?? 0.5);
+  const cMax = Number(model.c_max_ugL ?? 2500.0);
+  const smearThicknessM = siteData ? siteData.smearThicknessM : BENZENE_SITE_DEFAULTS.b_mix_m;
+  const smearThicknessFt = siteData ? siteData.smearThicknessFt : +(BENZENE_SITE_DEFAULTS.b_mix_m * M_TO_FT).toFixed(1);
+
+  const empty = {
+    ver: 0.0,
+    est: 0.0,
+    tot: 0.0,
+    conc: 0.0,
+    estOnly: false,
+    dewateringKey: null,
+    smearThicknessM,
+    smearThicknessFt,
+    dominantSiteId: null,
+    dominantSiteName: null,
+    sitesHit: [],
+  };
+
+  if (!siteData || !Number.isFinite(Number(lat)) || !Number.isFinite(Number(lon))) {
+    return empty;
+  }
+
+  const year = cfg.year === undefined || cfg.year === null ? 2026 : Number(cfg.year);
+  const scenario = normalizeScenario(cfg.scenario ?? "historical");
+  const horizon = normalizeHorizon(cfg.horizon ?? 0);
+  const confidence = normalizeConfidence(cfg.confidence ?? "verified");
+  const isHolistic = confidence === "holistic";
+  const dewateringGpm = Number(cfg.dewateringGpm) || 0;
+
+  // L3 strictly 0 everywhere
+  if (horizon === 2) {
+    return empty;
+  }
+
+  const dwKey = resolveActiveDewateringKey(year, scenario, dewateringGpm);
+  const dwGrid = dwKey ? siteData.dewateringDecoded[dwKey] || null : null;
+  const replacesId = dwGrid ? dwGrid.replaces_site_id || "0-003436" : null;
+
+  const [ux, uy] = latLngToUtm12n(lat, lon);
+
+  // L2 strictly 0 everywhere EXCEPT dewatering_400 / dewatering_150 L2 grid if non-zero
+  if (horizon === 1) {
+    if (!dwGrid || !dwGrid.hasL2) {
+      return { ...empty, dewateringKey: dwKey };
+    }
+    const cDwL2 = sampleDewateringGridAtUtm(dwGrid, ux, uy, 1, cMin);
+    if (cDwL2 < cMin) {
+      return { ...empty, dewateringKey: dwKey };
+    }
+    const capped = Math.min(cMax, cDwL2);
+    return {
+      ver: capped,
+      est: 0.0,
+      tot: capped,
+      conc: capped,
+      estOnly: false,
+      dewateringKey: dwKey,
+      smearThicknessM,
+      smearThicknessFt,
+      dominantSiteId: replacesId,
+      dominantSiteName: `${replacesId} (${dwGrid.pump_gpm} GPM Dewatering L2)`,
+      sitesHit: [{ id: replacesId, name: `${replacesId} (${dwGrid.pump_gpm} GPM Dewatering L2)`, track: "verified", conc: capped }],
+    };
+  }
+
+  let ver = 0.0;
+  let est = 0.0;
+  let dominantSiteId = null;
+  let dominantSiteName = null;
+  let dominantConc = 0.0;
+  const sitesHit = [];
+
+  // 1) Active 10 m dewatering grid (replaces 0-003436 at 2026)
+  if (dwGrid) {
+    const cDw = sampleDewateringGridAtUtm(dwGrid, ux, uy, horizon, cMin);
+    if (cDw >= cMin) {
+      ver += cDw;
+      const dwLabel = `Teton Texaco / Cache St (${dwGrid.pump_gpm} GPM Dewatering)`;
+      sitesHit.push({ id: replacesId, name: dwLabel, track: "verified", conc: cDw });
+      if (cDw > dominantConc) {
+        dominantConc = cDw;
+        dominantSiteId = replacesId;
+        dominantSiteName = dwLabel;
+      }
+    }
+  }
+
+  // 2) Eligible Domenico sites
+  const sites = siteData.sites;
+  for (let i = 0; i < sites.length; i++) {
+    const s = sites[i];
+    if (replacesId && s.id === replacesId) continue;
+    const isVer = s.track === "verified";
+    if (!isHolistic && !isVer) continue;
+
+    const east = ux - s.ux;
+    const north = uy - s.uy;
+    if (east * east + north * north > s._maxRadSq) continue;
+
+    const c0 = evalSiteC0AtYear(s, year, scenario, cMin);
+    if (c0 < cMin) continue;
+
+    const dx = east * s._fx + north * s._fy;
+    const dy = east * s._fy - north * s._fx;
+    const p = buildDomenicoSiteEval(s, c0, model);
+    const c = evalDomenicoPrecomp(dx, dy, p);
+    if (c < cMin) continue;
+
+    if (isVer) {
+      ver += c;
+    } else {
+      est += c;
+    }
+    sitesHit.push({ id: s.id, name: s.name, track: s.track, conc: c });
+    if (c > dominantConc) {
+      dominantConc = c;
+      dominantSiteId = s.id;
+      dominantSiteName = s.name;
+    }
+  }
+
+  ver = ver >= cMin ? Math.min(cMax, ver) : 0.0;
+  est = est >= cMin ? Math.min(cMax, est) : 0.0;
+  const totRaw = ver + est;
+  const tot = totRaw >= cMin ? Math.min(cMax, totRaw) : 0.0;
+  const conc = isHolistic ? tot : ver;
+  const estOnly = isHolistic && tot >= cMin && ver < cMin;
+
+  return {
+    ver,
+    est,
+    tot,
+    conc,
+    estOnly,
+    dewateringKey: dwKey,
+    smearThicknessM,
+    smearThicknessFt,
+    dominantSiteId,
+    dominantSiteName,
+    sitesHit,
+  };
+}
+
+/**
+ * Convenience numeric concentration evaluator for site-scale benzene (µg/L).
+ */
+export function evalBenzeneSiteConcentration(lat, lon, opts = {}) {
+  return sampleBenzeneSitesAtLatLng(lat, lon, opts).conc;
 }
 
 function resolveAssetUrl(relPath, basePath = "") {
@@ -186,6 +954,12 @@ function normalizeConfidence(c) {
   if (c === 0 || c === "0" || c === "verified" || c === "verified_only") return "verified";
   if (c === 1 || c === "1" || c === "holistic" || c === "total" || c === "holistic_total") return "holistic";
   return "verified";
+}
+
+function normalizeRenderStyle(rs) {
+  const s = String(rs ?? "multilayer").trim().toLowerCase();
+  if (s === "hazard" || s === "hazard_bands" || s === "bands" || s === "post") return "hazard";
+  return "multilayer";
 }
 
 function normalizeScenario(sc) {
@@ -436,7 +1210,7 @@ export function upsampleCoarseToFull(coarse, nxC, nyC, outFull, nxF, nyF, active
   }
 }
 
-function buildContaminantTables(meta) {
+export function buildContaminantTables(meta) {
   const cMin = Number(meta.cMin) > 0 ? Number(meta.cMin) : 0.01;
   const cMax = Number(meta.cMax) > cMin ? Number(meta.cMax) : cMin * 1000;
   const cAdv = Number(meta.cAdv) > 0 ? Number(meta.cAdv) : cMin * 5;
@@ -463,17 +1237,52 @@ function buildContaminantTables(meta) {
 
   const qAdv = concToQ(cAdv);
   const qMcl = concToQ(cMcl);
+  const q3Mcl = Math.min(254, Math.max(qMcl + 1, concToQ(3.0 * cMcl)));
   const qDisp = 1; // Every nonzero quantized cell is >= c_min display floor
 
-  const [r, g, b] = hexToRgb(meta.color);
+  const [r, g, b] = hexToRgb(meta.color || "#2b5c8f");
   // Subtle tint lift for low-level plumes, deepening toward MCL/max
   const lutSolid = new Uint32Array(256);
   const lutEstHi = new Uint32Array(256);
   const lutEstLo = new Uint32Array(256);
 
+  // Hazard Bands tables ("Post Style" high-opacity 4-tier classification)
+  const qToHazardTier = new Uint8Array(256);
+  const qToRiskScore = new Float32Array(256);
+  const lutHazardSolid = new Uint32Array(256);
+  const lutHazardEstHi = new Uint32Array(256);
+  const lutHazardEstLo = new Uint32Array(256);
+
+  const tierSolidPacked = [
+    0,
+    packRgba(110, 147, 181, 122),
+    packRgba(227, 157, 37, 199),
+    packRgba(201, 59, 43, 219),
+    packRgba(122, 22, 56, 235),
+  ];
+  const tierEstHiPacked = [
+    0,
+    packRgba(110, 147, 181, 104),
+    packRgba(227, 157, 37, 178),
+    packRgba(201, 59, 43, 200),
+    packRgba(122, 22, 56, 218),
+  ];
+  const tierEstLoPacked = [
+    0,
+    packRgba(110, 147, 181, 56),
+    packRgba(227, 157, 37, 112),
+    packRgba(201, 59, 43, 138),
+    packRgba(122, 22, 56, 160),
+  ];
+
   lutSolid[0] = 0;
   lutEstHi[0] = 0;
   lutEstLo[0] = 0;
+  qToHazardTier[0] = 0;
+  qToRiskScore[0] = 0;
+  lutHazardSolid[0] = 0;
+  lutHazardEstHi[0] = 0;
+  lutHazardEstLo[0] = 0;
 
   for (let q = 1; q < 256; q++) {
     const t = (q - 1) / 254;
@@ -494,6 +1303,28 @@ function buildContaminantTables(meta) {
     const alphaEstLo = Math.max(6, Math.min(54, Math.round(alphaSolid * 0.24)));
     lutEstHi[q] = packRgba(rr, gg, bb, alphaEstHi);
     lutEstLo[q] = packRgba(rr, gg, bb, alphaEstLo);
+
+    // Hazard tier + strictly monotonic risk score
+    let tier = 1;
+    let frac = 0;
+    if (q < qAdv) {
+      tier = 1;
+      frac = (q - 1) / Math.max(1, qAdv - 1);
+    } else if (q < qMcl) {
+      tier = 2;
+      frac = (q - qAdv) / Math.max(1, qMcl - qAdv);
+    } else if (q < q3Mcl) {
+      tier = 3;
+      frac = (q - qMcl) / Math.max(1, q3Mcl - qMcl);
+    } else {
+      tier = 4;
+      frac = (q - q3Mcl) / Math.max(1, 255 - q3Mcl);
+    }
+    qToHazardTier[q] = tier;
+    qToRiskScore[q] = tier + 0.99 * frac;
+    lutHazardSolid[q] = tierSolidPacked[tier];
+    lutHazardEstHi[q] = tierEstHiPacked[tier];
+    lutHazardEstLo[q] = tierEstLoPacked[tier];
   }
 
   return {
@@ -501,11 +1332,126 @@ function buildContaminantTables(meta) {
     qToNormAdv,
     qAdv,
     qMcl,
+    q3Mcl,
     qDisp,
     lutSolid,
     lutEstHi,
     lutEstLo,
+    qToHazardTier,
+    qToRiskScore,
+    lutHazardSolid,
+    lutHazardEstHi,
+    lutHazardEstLo,
   };
+}
+
+/**
+ * Pure multi-contaminant Hazard Bands compositor.
+ * Picks the checked contaminant with maximum qToRiskScore[qDisp] per pixel, writes hazardTierGrid[p],
+ * and outputs prepacked ABGR pixels (solid when verified-backed, checkerboard stipple when estimated-boosted).
+ */
+export function compositeHazardBands({ nx, ny, planes, isHolistic, outImg32, outTierGrid }) {
+  const k = planes ? planes.length : 0;
+  const nPix = nx * ny;
+  if (k === 0) {
+    outImg32.fill(0);
+    outTierGrid.fill(0);
+    return;
+  }
+
+  if (k === 1) {
+    const pl = planes[0];
+    const verBuf = pl.verBuf;
+    const dispBuf = isHolistic ? pl.totBuf : verBuf;
+    const tierArr = pl.tables.qToHazardTier;
+    const lutSolid = pl.tables.lutHazardSolid;
+    const lutEstHi = pl.tables.lutHazardEstHi;
+    const lutEstLo = pl.tables.lutHazardEstLo;
+
+    if (!isHolistic) {
+      for (let p = 0; p < nPix; p++) {
+        const q = dispBuf[p];
+        if (!q) {
+          outTierGrid[p] = 0;
+          outImg32[p] = 0;
+        } else {
+          outTierGrid[p] = tierArr[q];
+          outImg32[p] = lutSolid[q];
+        }
+      }
+    } else {
+      let p = 0;
+      for (let r = 0; r < ny; r++) {
+        for (let c = 0; c < nx; c++, p++) {
+          const qDisp = dispBuf[p];
+          if (!qDisp) {
+            outTierGrid[p] = 0;
+            outImg32[p] = 0;
+            continue;
+          }
+          outTierGrid[p] = tierArr[qDisp];
+          if (verBuf[p] >= qDisp) {
+            outImg32[p] = lutSolid[qDisp];
+          } else {
+            outImg32[p] = ((r + c) & 1) === 0 ? lutEstHi[qDisp] : lutEstLo[qDisp];
+          }
+        }
+      }
+    }
+    return;
+  }
+
+  const verBufs = new Array(k);
+  const dispBufs = new Array(k);
+  const riskArrs = new Array(k);
+  const tierArrs = new Array(k);
+  const solidLuts = new Array(k);
+  const estHiLuts = new Array(k);
+  const estLoLuts = new Array(k);
+
+  for (let i = 0; i < k; i++) {
+    const pl = planes[i];
+    verBufs[i] = pl.verBuf;
+    dispBufs[i] = isHolistic ? pl.totBuf : pl.verBuf;
+    riskArrs[i] = pl.tables.qToRiskScore;
+    tierArrs[i] = pl.tables.qToHazardTier;
+    solidLuts[i] = pl.tables.lutHazardSolid;
+    estHiLuts[i] = pl.tables.lutHazardEstHi;
+    estLoLuts[i] = pl.tables.lutHazardEstLo;
+  }
+
+  let p = 0;
+  for (let r = 0; r < ny; r++) {
+    for (let c = 0; c < nx; c++, p++) {
+      let bestIdx = -1;
+      let bestRisk = 0;
+      let bestQ = 0;
+
+      for (let i = 0; i < k; i++) {
+        const q = dispBufs[i][p];
+        if (q === 0) continue;
+        const risk = riskArrs[i][q];
+        if (risk > bestRisk) {
+          bestRisk = risk;
+          bestIdx = i;
+          bestQ = q;
+        }
+      }
+
+      if (bestIdx < 0) {
+        outTierGrid[p] = 0;
+        outImg32[p] = 0;
+        continue;
+      }
+
+      outTierGrid[p] = tierArrs[bestIdx][bestQ];
+      if (!isHolistic || verBufs[bestIdx][p] >= bestQ) {
+        outImg32[p] = solidLuts[bestIdx][bestQ];
+      } else {
+        outImg32[p] = ((r + c) & 1) === 0 ? estHiLuts[bestIdx][bestQ] : estLoLuts[bestIdx][bestQ];
+      }
+    }
+  }
 }
 
 export function parseTier1Buffer(arrayBuffer) {
@@ -934,6 +1880,18 @@ export function createValleyPlumesController({ basePath = "" } = {}) {
   const tier2Map = new Map(); // name -> parsedTier2
   const inflightMap = new Map(); // name -> { promise, controller }
 
+  // On-demand high-resolution site-scale benzene dataset (data/benzene_plumes_site.json)
+  let benzeneSiteData = null;
+  let benzeneSiteInflight = null; // { promise, controller }
+  let benzeneSiteFetchAttempted = false;
+
+  // Reusable small offscreen canvas & contour scratch for site-scale benzene overlay
+  let siteTmpCanvas = null;
+  let siteTmpCtx = null;
+  let siteTmpImageData = null;
+  let siteTmpImg32 = null;
+  let siteContourGrid = null;
+
   // Reusable scratch buffers for compositing (allocated on init)
   // 2 tracks x 6 contaminants max, lazily allocated only as needed
   let scratchVer = null; // Array<Uint8Array>(6)
@@ -941,6 +1899,7 @@ export function createValleyPlumesController({ basePath = "" } = {}) {
   let activeDecodedTrack = null; // Uint8Array(6) tracks which buffers were decoded for current frame
   let vph2CoarseLo = null; // Reusable Uint8Array(nx*ny) for VPH2 coarse plane decode
   let vph2CoarseHi = null; // Reusable Uint8Array(nx*ny) for VPH2 keyframe linear blend
+  let hazardTierGrid = null; // Reusable Uint8Array(nPix) for Hazard Bands compositing & contours
 
   // Reusable 3-horizon vertical column cache for fast transect slicing
   let colCacheKey = "";
@@ -973,6 +1932,7 @@ export function createValleyPlumesController({ basePath = "" } = {}) {
     scenario: "historical",
     horizon: 0, // 0=L1, 1=L2, 2=L3, 3=WS
     confidence: "verified", // "verified" | "holistic"
+    renderStyle: "multilayer", // "multilayer" | "hazard"
     dewateringGpm: 0, // 0 | 150 | 400
     scrubbing: false,
     visible: true,
@@ -1024,12 +1984,75 @@ export function createValleyPlumesController({ basePath = "" } = {}) {
     return { ver: scratchVer[cid], tot: scratchTot[cid] };
   }
 
+  function getActiveBenzeneSiteData() {
+    return benzeneSiteData || defaultBenzeneSiteData;
+  }
+
+  function setControllerBenzeneSiteData(rawData) {
+    benzeneSiteData = rawData ? prepareBenzeneSiteData(rawData) : null;
+    if (benzeneSiteData) {
+      benzeneSiteFetchAttempted = true;
+    }
+    colCacheKey = "";
+    compositeDirty = true;
+    scheduleDraw();
+    notify();
+    return benzeneSiteData;
+  }
+
+  function loadBenzeneSiteData({ force = false } = {}) {
+    const active = getActiveBenzeneSiteData();
+    if (active && !force) {
+      if (!benzeneSiteData) benzeneSiteData = active;
+      return Promise.resolve(active);
+    }
+    if (benzeneSiteInflight) return benzeneSiteInflight.promise;
+    if (benzeneSiteFetchAttempted && !force) return Promise.resolve(null);
+
+    benzeneSiteFetchAttempted = true;
+    const controller = typeof AbortController !== "undefined" ? new AbortController() : null;
+    const url = resolveAssetUrl("data/benzene_plumes_site.json", basePath);
+    const promise = fetch(url, {
+      headers: { Accept: "application/json" },
+      signal: controller ? controller.signal : undefined,
+    })
+      .then((resp) => {
+        if (!resp.ok) throw new Error(`HTTP ${resp.status} for ${url}`);
+        return resp.json();
+      })
+      .then((json) => {
+        const prepared = prepareBenzeneSiteData(json);
+        benzeneSiteData = prepared;
+        benzeneSiteInflight = null;
+        colCacheKey = "";
+        compositeDirty = true;
+        scheduleDraw();
+        notify();
+        return prepared;
+      })
+      .catch((err) => {
+        benzeneSiteInflight = null;
+        if (err && err.name === "AbortError") {
+          benzeneSiteFetchAttempted = false;
+          return null;
+        }
+        console.warn("[valley_plumes] Site-scale benzene load failed:", err);
+        notify();
+        return null;
+      });
+
+    benzeneSiteInflight = { promise, controller };
+    notify();
+    return promise;
+  }
+
   function needsTier2For(name) {
+    // Benzene uses on-demand high-resolution site-scale Domenico + 10 m dewatering grids
+    if (name === "benzene") return false;
     if (state.year !== 2026) return true;
     if (state.scenario === "mitigated" || state.scenario === "dewatering_150" || state.scenario === "dewatering_400") {
       return true;
     }
-    if (name === "benzene" && Number(state.dewateringGpm) > 0) return true;
     return false;
   }
 
@@ -1142,6 +2165,12 @@ export function createValleyPlumesController({ basePath = "" } = {}) {
 
   function triggerNeededTier2Fetches() {
     for (const name of state.contaminants) {
+      if (name === "benzene") {
+        if (!getActiveBenzeneSiteData() && !benzeneSiteInflight && !benzeneSiteFetchAttempted) {
+          loadBenzeneSiteData();
+        }
+        continue;
+      }
       if (needsTier2For(name) && !tier2Map.has(name)) {
         loadTier2(name);
       }
@@ -1247,6 +2276,7 @@ export function createValleyPlumesController({ basePath = "" } = {}) {
 
     if (checkedCids.length === 0) {
       offImg32.fill(0);
+      if (hazardTierGrid) hazardTierGrid.fill(0);
       offCtx.putImageData(offImageData, 0, 0);
       return;
     }
@@ -1260,6 +2290,33 @@ export function createValleyPlumesController({ basePath = "" } = {}) {
         decodeContaminantPlane(cid, horizon, 1, sc.tot);
       }
       activeDecodedTrack[cid] = isHolistic ? 2 : 1;
+    }
+
+    // High-opacity "Post Style" 4-tier Hazard Bands mode
+    if (state.renderStyle === "hazard") {
+      if (!hazardTierGrid || hazardTierGrid.length !== nPix) {
+        hazardTierGrid = new Uint8Array(nPix);
+      }
+      const planes = new Array(checkedCids.length);
+      const useHolistic = isHolistic && tier1.nTracks > 1;
+      for (let i = 0; i < checkedCids.length; i++) {
+        const cid = checkedCids[i];
+        planes[i] = {
+          verBuf: scratchVer[cid],
+          totBuf: useHolistic ? scratchTot[cid] : scratchVer[cid],
+          tables: tier1.contamMeta[cid].tables,
+        };
+      }
+      compositeHazardBands({
+        nx,
+        ny: tier1.ny,
+        planes,
+        isHolistic: useHolistic,
+        outImg32: offImg32,
+        outTierGrid: hazardTierGrid,
+      });
+      offCtx.putImageData(offImageData, 0, 0);
+      return;
     }
 
     // Fast path: single contaminant selected
@@ -1410,6 +2467,70 @@ export function createValleyPlumesController({ basePath = "" } = {}) {
     visCtx.lineCap = "round";
     visCtx.lineJoin = "round";
 
+    if (state.renderStyle === "hazard") {
+      if (hazardTierGrid && hazardTierGrid.length === nx * ny) {
+        const hazardLevels = [
+          { thr: 2, iso: 1.5, color: "#9e640c", width: 1.1, dash: [4, 3], halo: false },
+          { thr: 3, iso: 2.5, color: "#7c1d13", width: 1.65, dash: null, halo: true },
+          { thr: 4, iso: 3.5, color: "#47091e", width: 1.85, dash: null, halo: false },
+        ];
+        for (let lv = 0; lv < hazardLevels.length; lv++) {
+          const spec = hazardLevels[lv];
+          const thr = spec.thr;
+          const iso = spec.iso;
+          const segs = [];
+          for (let r = rStart; r <= rEnd; r++) {
+            const rowOff = r * nx;
+            const nextRowOff = rowOff + nx;
+            for (let c = cStart; c <= cEnd; c++) {
+              const v00 = hazardTierGrid[rowOff + c];
+              const v10 = hazardTierGrid[rowOff + c + 1];
+              const v11 = hazardTierGrid[nextRowOff + c + 1];
+              const v01 = hazardTierGrid[nextRowOff + c];
+
+              const mask =
+                (v00 >= thr ? 8 : 0) |
+                (v10 >= thr ? 4 : 0) |
+                (v11 >= thr ? 2 : 0) |
+                (v01 >= thr ? 1 : 0);
+              if (mask === 0 || mask === 15) continue;
+
+              const edges = MS_EDGES[mask];
+              for (let e = 0; e < edges.length; e += 2) {
+                const pA = interpEdge(edges[e], c, r, v00, v10, v11, v01, iso);
+                const pB = interpEdge(edges[e + 1], c, r, v00, v10, v11, v01, iso);
+                segs.push(
+                  ox + pA[0] * scaleX,
+                  oy + pA[1] * scaleY,
+                  ox + pB[0] * scaleX,
+                  oy + pB[1] * scaleY
+                );
+              }
+            }
+          }
+          if (!segs.length) continue;
+
+          visCtx.beginPath();
+          for (let s = 0; s < segs.length; s += 4) {
+            visCtx.moveTo(segs[s], segs[s + 1]);
+            visCtx.lineTo(segs[s + 2], segs[s + 3]);
+          }
+          visCtx.setLineDash(spec.dash || []);
+          if (spec.halo) {
+            visCtx.strokeStyle = "rgba(255, 255, 255, 0.72)";
+            visCtx.lineWidth = 2.8;
+            visCtx.stroke();
+          }
+          visCtx.strokeStyle = spec.color;
+          visCtx.lineWidth = spec.width;
+          visCtx.stroke();
+        }
+        visCtx.setLineDash([]);
+      }
+      visCtx.restore();
+      return;
+    }
+
     for (let i = 0; i < checkedCids.length; i++) {
       const cid = checkedCids[i];
       const meta = tier1.contamMeta[cid];
@@ -1492,6 +2613,531 @@ export function createValleyPlumesController({ basePath = "" } = {}) {
     visCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
   }
 
+  const BZ_HAZARD_SOLID = [
+    0,
+    packRgba(110, 147, 181, 122),
+    packRgba(227, 157, 37, 199),
+    packRgba(201, 59, 43, 219),
+    packRgba(122, 22, 56, 235),
+  ];
+  const BZ_HAZARD_EST_HI = [
+    0,
+    packRgba(110, 147, 181, 104),
+    packRgba(227, 157, 37, 178),
+    packRgba(201, 59, 43, 200),
+    packRgba(122, 22, 56, 218),
+  ];
+  const BZ_HAZARD_EST_LO = [
+    0,
+    packRgba(110, 147, 181, 56),
+    packRgba(227, 157, 37, 112),
+    packRgba(201, 59, 43, 138),
+    packRgba(122, 22, 56, 160),
+  ];
+
+  function ensureSiteTmpCanvas(minW, minH) {
+    if (typeof document === "undefined") return false;
+    const reqW = Math.max(1, Math.min(cssW || 1024, minW));
+    const reqH = Math.max(1, Math.min(cssH || 1024, minH));
+    if (!siteTmpCanvas) {
+      siteTmpCanvas = document.createElement("canvas");
+      siteTmpCanvas.width = reqW;
+      siteTmpCanvas.height = reqH;
+      siteTmpCtx = siteTmpCanvas.getContext("2d");
+      siteTmpImageData = siteTmpCtx.createImageData(reqW, reqH);
+      siteTmpImg32 = new Uint32Array(siteTmpImageData.data.buffer);
+    } else if (siteTmpCanvas.width < reqW || siteTmpCanvas.height < reqH) {
+      const nextW = Math.max(siteTmpCanvas.width, reqW);
+      const nextH = Math.max(siteTmpCanvas.height, reqH);
+      siteTmpCanvas.width = nextW;
+      siteTmpCanvas.height = nextH;
+      siteTmpImageData = siteTmpCtx.createImageData(nextW, nextH);
+      siteTmpImg32 = new Uint32Array(siteTmpImageData.data.buffer);
+    }
+    return true;
+  }
+
+  function ensureSiteContourGrid(n) {
+    if (!siteContourGrid || siteContourGrid.length < n) {
+      siteContourGrid = new Float32Array(n);
+    }
+    return siteContourGrid;
+  }
+
+  function getBenzeneMeta() {
+    if (tier1 && tier1.contamMeta && tier1.contamMeta[3]) {
+      return tier1.contamMeta[3];
+    }
+    const def = CONTAMINANT_DEFS[3];
+    const merged = {
+      ...def,
+      cMin: def.defaultMin,
+      cMax: def.defaultMax,
+      cAdv: def.defaultAdv,
+      cMcl: def.defaultMcl,
+      unitScale: 1.0,
+    };
+    return { ...merged, tables: buildContaminantTables(merged) };
+  }
+
+  function collectVisibleBenzeneItems() {
+    const siteData = getActiveBenzeneSiteData();
+    if (!siteData || !map || !state.contaminants.includes("benzene")) return null;
+
+    const horizon = state.horizon;
+    if (horizon === 2) return null; // L3 strictly 0 everywhere
+
+    const model = siteData.model || BENZENE_SITE_DEFAULTS;
+    const cMin = Number(model.c_min_ugL ?? 0.5);
+    const cMax = Number(model.c_max_ugL ?? 2500.0);
+    const isHolistic = state.confidence === "holistic";
+    const dwKey = resolveActiveDewateringKey(state.year, state.scenario, state.dewateringGpm);
+    const dwGrid = dwKey ? siteData.dewateringDecoded[dwKey] || null : null;
+    const replacesId = dwGrid ? dwGrid.replaces_site_id || "0-003436" : null;
+
+    // L2 strictly 0 everywhere except dewatering L2 grid if non-zero
+    if (horizon === 1 && (!dwGrid || !dwGrid.hasL2)) {
+      return null;
+    }
+
+    const items = [];
+    const padPx = 4;
+
+    if (dwGrid && (horizon === 1 ? dwGrid.hasL2 : dwGrid.hasL1 || dwGrid.hasL2)) {
+      const b = dwGrid.bounds_wgs84;
+      const pNW = map.latLngToContainerPoint([b[1][0], b[0][1]]);
+      const pSE = map.latLngToContainerPoint([b[0][0], b[1][1]]);
+      const x0 = Math.floor(Math.min(pNW.x, pSE.x)) - padPx;
+      const x1 = Math.ceil(Math.max(pNW.x, pSE.x)) + padPx;
+      const y0 = Math.floor(Math.min(pNW.y, pSE.y)) - padPx;
+      const y1 = Math.ceil(Math.max(pNW.y, pSE.y)) + padPx;
+      if (x1 >= 0 && x0 <= cssW && y1 >= 0 && y0 <= cssH) {
+        items.push({
+          kind: "dewatering",
+          dwGrid,
+          isVerified: true,
+          bx0: Math.max(0, x0),
+          by0: Math.max(0, y0),
+          bx1: Math.min(cssW, x1),
+          by1: Math.min(cssH, y1),
+        });
+      }
+    }
+
+    if (horizon !== 1) {
+      const sites = siteData.sites;
+      for (let i = 0; i < sites.length; i++) {
+        const s = sites[i];
+        if (replacesId && s.id === replacesId) continue;
+        if (!isHolistic && s.track !== "verified") continue;
+
+        const c0 = evalSiteC0AtYear(s, state.year, state.scenario, cMin);
+        if (c0 < cMin) continue;
+
+        const pNW = map.latLngToContainerPoint([s.lat + s._dLatDeg, s.lon - s._dLonDeg]);
+        const pSE = map.latLngToContainerPoint([s.lat - s._dLatDeg, s.lon + s._dLonDeg]);
+        const x0 = Math.floor(Math.min(pNW.x, pSE.x)) - padPx;
+        const x1 = Math.ceil(Math.max(pNW.x, pSE.x)) + padPx;
+        const y0 = Math.floor(Math.min(pNW.y, pSE.y)) - padPx;
+        const y1 = Math.ceil(Math.max(pNW.y, pSE.y)) + padPx;
+        if (x1 < 0 || x0 > cssW || y1 < 0 || y0 > cssH) continue;
+
+        items.push({
+          kind: "domenico",
+          site: s,
+          evalParams: buildDomenicoSiteEval(s, c0, model),
+          isVerified: s.track === "verified",
+          bx0: Math.max(0, x0),
+          by0: Math.max(0, y0),
+          bx1: Math.min(cssW, x1),
+          by1: Math.min(cssH, y1),
+        });
+      }
+    }
+
+    if (!items.length) return null;
+    return { items, model, cMin, cMax, isHolistic, horizon };
+  }
+
+  function mergeOverlappingItemBoxes(items) {
+    const clusters = items.map((it) => ({
+      bx0: it.bx0,
+      by0: it.by0,
+      bx1: it.bx1,
+      by1: it.by1,
+      items: [it],
+    }));
+    let merged = true;
+    while (merged) {
+      merged = false;
+      for (let i = 0; i < clusters.length; i++) {
+        const a = clusters[i];
+        for (let j = i + 1; j < clusters.length; j++) {
+          const b = clusters[j];
+          if (a.bx0 <= b.bx1 && a.bx1 >= b.bx0 && a.by0 <= b.by1 && a.by1 >= b.by0) {
+            a.bx0 = Math.min(a.bx0, b.bx0);
+            a.by0 = Math.min(a.by0, b.by0);
+            a.bx1 = Math.max(a.bx1, b.bx1);
+            a.by1 = Math.max(a.by1, b.by1);
+            for (let k = 0; k < b.items.length; k++) a.items.push(b.items[k]);
+            clusters.splice(j, 1);
+            merged = true;
+            break;
+          }
+        }
+        if (merged) break;
+      }
+    }
+    return clusters;
+  }
+
+  function drawBenzeneSitesFill(bundle) {
+    if (!bundle || !visCtx || !map) return;
+    const { items, cMin, cMax, isHolistic, horizon } = bundle;
+    const zoom = typeof map.getZoom === "function" ? map.getZoom() : 14;
+    const isHazard = state.renderStyle === "hazard";
+    const meta = getBenzeneMeta();
+    const tables = meta.tables;
+    const cAdv = Number(meta.cAdv) || 1.0;
+    const cMcl = Number(meta.cMcl) || 5.0;
+    const c3Mcl = 3.0 * cMcl;
+    const logMin = Math.log10(meta.cMin > 0 ? meta.cMin : 0.5);
+    const logSpan = Math.log10((meta.cMax > meta.cMin ? meta.cMax : 2500.0)) - logMin;
+    const invLogSpan254 = 254.0 / logSpan;
+
+    // Native screen resolution: 1 CSS px at street zoom (>= 15) and valley-wide zoom (<= 12,
+    // with 2x2 subpixel peak inside exact pixel cell so thin 20-35 m plumes stay crisp without
+    // fake inflation), 2 CSS px at intermediate zoom (13-14).
+    const step = zoom >= 15 || zoom <= 12 ? 1 : 2;
+    const subSample2x2 = zoom <= 12;
+
+    const clusters = mergeOverlappingItemBoxes(items);
+
+    const evalClusterAtUtm = (clItems, ux, uy) => {
+      let ver = 0.0;
+      let est = 0.0;
+      for (let i = 0; i < clItems.length; i++) {
+        const it = clItems[i];
+        let c = 0.0;
+        if (it.kind === "dewatering") {
+          c = sampleDewateringGridAtUtm(it.dwGrid, ux, uy, horizon, cMin);
+        } else {
+          const p = it.evalParams;
+          const east = ux - p.ux;
+          const north = uy - p.uy;
+          if (east * east + north * north <= p.maxRadSq) {
+            const dx = east * p.fx + north * p.fy;
+            const dy = east * p.fy - north * p.fx;
+            c = evalDomenicoPrecomp(dx, dy, p);
+          }
+        }
+        if (c >= cMin) {
+          if (it.isVerified) ver += c;
+          else est += c;
+        }
+      }
+      if (ver > cMax) ver = cMax;
+      if (est > cMax) est = cMax;
+      const tot = ver + est > cMax ? cMax : ver + est;
+      return [ver, tot];
+    };
+
+    const hazardTierOf = (c) => {
+      if (c < cMin) return 0;
+      if (c < cAdv) return 1;
+      if (c < cMcl) return 2;
+      if (c < c3Mcl) return 3;
+      return 4;
+    };
+
+    visCtx.save();
+    visCtx.imageSmoothingEnabled = step > 1;
+
+    for (let ci = 0; ci < clusters.length; ci++) {
+      const cl = clusters[ci];
+      const boxW = cl.bx1 - cl.bx0;
+      const boxH = cl.by1 - cl.by0;
+      if (boxW <= 0 || boxH <= 0) continue;
+
+      const gw = Math.max(1, Math.ceil(boxW / step));
+      const gh = Math.max(1, Math.ceil(boxH / step));
+      if (!ensureSiteTmpCanvas(gw, gh)) continue;
+
+      // Exact local affine mapping from CSS px -> UTM 12N (< 2 cm accuracy over site box)
+      const ll00 = map.containerPointToLatLng([cl.bx0, cl.by0]);
+      const ll10 = map.containerPointToLatLng([cl.bx0 + boxW, cl.by0]);
+      const ll01 = map.containerPointToLatLng([cl.bx0, cl.by0 + boxH]);
+      const [ux00, uy00] = latLngToUtm12n(ll00.lat, ll00.lng);
+      const [ux10, uy10] = latLngToUtm12n(ll10.lat, ll10.lng);
+      const [ux01, uy01] = latLngToUtm12n(ll01.lat, ll01.lng);
+      const duxDpx = (ux10 - ux00) / boxW;
+      const duyDpx = (uy10 - uy00) / boxW;
+      const duxDpy = (ux01 - ux00) / boxH;
+      const duyDpy = (uy01 - uy00) / boxH;
+
+      const stride = siteTmpCanvas.width;
+      const img32 = siteTmpImg32;
+      const clItems = cl.items;
+      let anyDrawn = false;
+
+      for (let r = 0; r < gh; r++) {
+        const pyOff = (r + 0.5) * step;
+        const rowUx0 = ux00 + pyOff * duxDpy;
+        const rowUy0 = uy00 + pyOff * duyDpy;
+        const rowBase = r * stride;
+        for (let c = 0; c < gw; c++) {
+          const pxOff = (c + 0.5) * step;
+          let ver = 0.0;
+          let tot = 0.0;
+
+          if (!subSample2x2) {
+            const ux = rowUx0 + pxOff * duxDpx;
+            const uy = rowUy0 + pxOff * duyDpx;
+            [ver, tot] = evalClusterAtUtm(clItems, ux, uy);
+          } else {
+            // 2x2 subpixel peak strictly inside this 1x1 CSS pixel footprint
+            for (let sy = -0.25; sy <= 0.25; sy += 0.5) {
+              const sUx0 = rowUx0 + sy * duxDpy;
+              const sUy0 = rowUy0 + sy * duyDpy;
+              for (let sx = -0.25; sx <= 0.25; sx += 0.5) {
+                const ux = sUx0 + (pxOff + sx) * duxDpx;
+                const uy = sUy0 + (pxOff + sx) * duyDpx;
+                const [sv, st] = evalClusterAtUtm(clItems, ux, uy);
+                if (sv > ver) ver = sv;
+                if (st > tot) tot = st;
+              }
+            }
+          }
+
+          const disp = isHolistic ? tot : ver;
+          if (disp < cMin) {
+            img32[rowBase + c] = 0;
+            continue;
+          }
+
+          anyDrawn = true;
+          if (isHazard) {
+            const tier = hazardTierOf(disp);
+            const verTier = hazardTierOf(ver);
+            if (!isHolistic || verTier >= tier) {
+              img32[rowBase + c] = BZ_HAZARD_SOLID[tier];
+            } else {
+              img32[rowBase + c] = ((r + c) & 1) === 0 ? BZ_HAZARD_EST_HI[tier] : BZ_HAZARD_EST_LO[tier];
+            }
+          } else {
+            const qRaw = Math.round(1 + (Math.log10(disp) - logMin) * invLogSpan254);
+            const q = qRaw < 1 ? 1 : qRaw > 255 ? 255 : qRaw;
+            if (!isHolistic || ver >= cMin) {
+              img32[rowBase + c] = tables.lutSolid[q];
+            } else {
+              img32[rowBase + c] = ((r + c) & 1) === 0 ? tables.lutEstHi[q] : tables.lutEstLo[q];
+            }
+          }
+        }
+      }
+
+      if (anyDrawn) {
+        siteTmpCtx.putImageData(siteTmpImageData, 0, 0, 0, 0, gw, gh);
+        visCtx.drawImage(siteTmpCanvas, 0, 0, gw, gh, cl.bx0, cl.by0, gw * step, gh * step);
+      }
+    }
+
+    visCtx.restore();
+  }
+
+  function strokeContourSegments(segs, spec) {
+    if (!segs.length) return;
+    visCtx.beginPath();
+    for (let s = 0; s < segs.length; s += 4) {
+      visCtx.moveTo(segs[s], segs[s + 1]);
+      visCtx.lineTo(segs[s + 2], segs[s + 3]);
+    }
+    visCtx.setLineDash(spec.dash || []);
+    if (spec.halo) {
+      visCtx.strokeStyle = spec.haloColor || "rgba(255, 255, 255, 0.72)";
+      visCtx.lineWidth = spec.haloWidth || 2.6;
+      visCtx.stroke();
+    }
+    visCtx.strokeStyle = spec.color;
+    visCtx.lineWidth = spec.width;
+    visCtx.stroke();
+  }
+
+  function drawBenzeneSitesContours(bundle) {
+    if (!bundle || !visCtx || !map) return;
+    if (state.scrubbing || isZooming || isPanning) return;
+
+    const { items, model, cMin, horizon } = bundle;
+    const zoom = typeof map.getZoom === "function" ? map.getZoom() : 14;
+    const isHazard = state.renderStyle === "hazard";
+    const aT = Number(model.aT_m ?? 0.5);
+
+    const levels = isHazard
+      ? [
+          { thr: 1.0, color: "#9e640c", width: 1.1, dash: [4, 3], halo: false },
+          {
+            thr: 5.0,
+            color: "#7c1d13",
+            width: zoom <= 12 ? 1.2 : 1.55,
+            dash: null,
+            halo: true,
+            haloColor: "rgba(255, 255, 255, 0.72)",
+            haloWidth: zoom <= 12 ? 2.1 : 2.6,
+          },
+          { thr: 15.0, color: "#47091e", width: zoom <= 12 ? 1.25 : 1.75, dash: null, halo: false },
+        ]
+      : [
+          {
+            thr: 5.0,
+            color: "#571430",
+            width: zoom <= 12 ? 1.2 : 1.35,
+            dash: null,
+            halo: true,
+            haloColor: zoom <= 12 ? "rgba(255, 255, 255, 0.65)" : "rgba(255, 255, 255, 0.58)",
+            haloWidth: zoom <= 12 ? 2.0 : 2.4,
+          },
+        ];
+
+    const segsByLevel = levels.map(() => []);
+
+    for (let i = 0; i < items.length; i++) {
+      const it = items[i];
+
+      if (it.kind === "dewatering") {
+        const dw = it.dwGrid;
+        // 5 m bilinear grid padded by 1 ring of zeros for closed crisp contours
+        const gStep = 5.0;
+        const nCol = Math.ceil((dw.nx * dw.dx_m) / gStep) + 3;
+        const nRow = Math.ceil((dw.ny * dw.dx_m) / gStep) + 3;
+        const grid = ensureSiteContourGrid(nCol * nRow);
+        const ux0 = dw.x_min_utm - gStep;
+        const uy0 = dw.y_max_utm + gStep;
+        let maxVal = 0.0;
+        for (let r = 0; r < nRow; r++) {
+          const uy = uy0 - r * gStep;
+          const roff = r * nCol;
+          for (let c = 0; c < nCol; c++) {
+            const ux = ux0 + c * gStep;
+            const v = sampleDewateringGridAtUtm(dw, ux, uy, horizon, cMin);
+            grid[roff + c] = v;
+            if (v > maxVal) maxVal = v;
+          }
+        }
+        if (maxVal < levels[0].thr) continue;
+
+        for (let lv = 0; lv < levels.length; lv++) {
+          const thr = levels[lv].thr;
+          if (maxVal < thr) continue;
+          const segs = segsByLevel[lv];
+          for (let r = 0; r < nRow - 1; r++) {
+            const r0 = r * nCol;
+            const r1 = r0 + nCol;
+            for (let c = 0; c < nCol - 1; c++) {
+              const v00 = grid[r0 + c];
+              const v10 = grid[r0 + c + 1];
+              const v11 = grid[r1 + c + 1];
+              const v01 = grid[r1 + c];
+              const mask =
+                (v00 >= thr ? 8 : 0) |
+                (v10 >= thr ? 4 : 0) |
+                (v11 >= thr ? 2 : 0) |
+                (v01 >= thr ? 1 : 0);
+              if (mask === 0 || mask === 15) continue;
+              const edges = MS_EDGES[mask];
+              for (let e = 0; e < edges.length; e += 2) {
+                const pA = interpEdge(edges[e], c, r, v00, v10, v11, v01, thr);
+                const pB = interpEdge(edges[e + 1], c, r, v00, v10, v11, v01, thr);
+                const [latA, lonA] = utm12nToLatLng(ux0 + pA[0] * gStep, uy0 - pA[1] * gStep);
+                const [latB, lonB] = utm12nToLatLng(ux0 + pB[0] * gStep, uy0 - pB[1] * gStep);
+                const scA = map.latLngToContainerPoint([latA, lonA]);
+                const scB = map.latLngToContainerPoint([latB, lonB]);
+                segs.push(scA.x, scA.y, scB.x, scB.y);
+              }
+            }
+          }
+        }
+        continue;
+      }
+
+      // Domenico site: aligned local 5 m grid (2.5 m for very compact <= 80 m plumes)
+      const p = it.evalParams;
+      if (p.c0 < levels[0].thr) continue;
+      const gStep = p.maxRad <= 80 ? 2.5 : 5.0;
+      const dxMin = Math.floor((p.minDx - gStep) / gStep) * gStep;
+      const dxMax = Math.ceil((p.maxRad + gStep) / gStep) * gStep;
+      const halfY = Math.ceil(
+        (Math.max(25.0, p.halfW + 3.5 * Math.sqrt(2.0 * aT * Math.max(p.maxRad, 10.0))) + gStep) / gStep
+      ) * gStep;
+
+      const nCol = Math.floor((dxMax - dxMin) / gStep) + 1;
+      const nRow = Math.floor((2.0 * halfY) / gStep) + 1;
+      const grid = ensureSiteContourGrid(nCol * nRow);
+      let maxVal = 0.0;
+      for (let r = 0; r < nRow; r++) {
+        const dy = -halfY + r * gStep;
+        const roff = r * nCol;
+        for (let c = 0; c < nCol; c++) {
+          const dx = dxMin + c * gStep;
+          const v = evalDomenicoPrecomp(dx, dy, p);
+          grid[roff + c] = v;
+          if (v > maxVal) maxVal = v;
+        }
+      }
+      if (maxVal < levels[0].thr) continue;
+
+      for (let lv = 0; lv < levels.length; lv++) {
+        const thr = levels[lv].thr;
+        if (maxVal < thr) continue;
+        const segs = segsByLevel[lv];
+        for (let r = 0; r < nRow - 1; r++) {
+          const r0 = r * nCol;
+          const r1 = r0 + nCol;
+          for (let c = 0; c < nCol - 1; c++) {
+            const v00 = grid[r0 + c];
+            const v10 = grid[r0 + c + 1];
+            const v11 = grid[r1 + c + 1];
+            const v01 = grid[r1 + c];
+            const mask =
+              (v00 >= thr ? 8 : 0) |
+              (v10 >= thr ? 4 : 0) |
+              (v11 >= thr ? 2 : 0) |
+              (v01 >= thr ? 1 : 0);
+            if (mask === 0 || mask === 15) continue;
+            const edges = MS_EDGES[mask];
+            for (let e = 0; e < edges.length; e += 2) {
+              const pA = interpEdge(edges[e], c, r, v00, v10, v11, v01, thr);
+              const pB = interpEdge(edges[e + 1], c, r, v00, v10, v11, v01, thr);
+              const dxA = dxMin + pA[0] * gStep;
+              const dyA = -halfY + pA[1] * gStep;
+              const dxB = dxMin + pB[0] * gStep;
+              const dyB = -halfY + pB[1] * gStep;
+              const [latA, lonA] = utm12nToLatLng(
+                p.ux + dxA * p.fx + dyA * p.fy,
+                p.uy + dxA * p.fy - dyA * p.fx
+              );
+              const [latB, lonB] = utm12nToLatLng(
+                p.ux + dxB * p.fx + dyB * p.fy,
+                p.uy + dxB * p.fy - dyB * p.fx
+              );
+              const scA = map.latLngToContainerPoint([latA, lonA]);
+              const scB = map.latLngToContainerPoint([latB, lonB]);
+              segs.push(scA.x, scA.y, scB.x, scB.y);
+            }
+          }
+        }
+      }
+    }
+
+    visCtx.save();
+    visCtx.lineCap = "round";
+    visCtx.lineJoin = "round";
+    for (let lv = 0; lv < levels.length; lv++) {
+      strokeContourSegments(segsByLevel[lv], levels[lv]);
+    }
+    visCtx.setLineDash([]);
+    visCtx.restore();
+  }
+
   function renderViewportNow() {
     rafId = null;
     if (!map || !visCanvas || !visCtx) return;
@@ -1518,7 +3164,16 @@ export function createValleyPlumesController({ basePath = "" } = {}) {
     visCtx.drawImage(offCanvas, ptNW.x, ptNW.y, drawW, drawH);
     visCtx.restore();
 
+    const bzBundle = collectVisibleBenzeneItems();
+    if (bzBundle) {
+      drawBenzeneSitesFill(bzBundle);
+    }
+
     drawContoursViewport(ptNW, ptSE);
+
+    if (bzBundle) {
+      drawBenzeneSitesContours(bzBundle);
+    }
   }
 
   function scheduleDraw() {
@@ -1660,6 +3315,7 @@ export function createValleyPlumesController({ basePath = "" } = {}) {
       .filter((cid) => cid !== undefined && cid < tier1.nContam);
 
     for (const cid of checkedCids) {
+      if (cid === 3) continue; // Benzene uses analytical site-scale + 10 m dewatering sampler
       let entry = colCache.get(cid);
       if (!entry) {
         entry = {
@@ -1782,6 +3438,13 @@ export function createValleyPlumesController({ basePath = "" } = {}) {
         needsRecomposite = true;
       }
     }
+    if (patch.renderStyle !== undefined) {
+      const rs = normalizeRenderStyle(patch.renderStyle);
+      if (rs !== state.renderStyle) {
+        state.renderStyle = rs;
+        needsRecomposite = true;
+      }
+    }
     if (patch.dewateringGpm !== undefined) {
       const gpm = Number(patch.dewateringGpm) || 0;
       if (gpm !== state.dewateringGpm) {
@@ -1820,6 +3483,10 @@ export function createValleyPlumesController({ basePath = "" } = {}) {
   }
 
   function getState() {
+    const loadingList = Array.from(inflightMap.keys());
+    if (benzeneSiteInflight && !loadingList.includes("benzene")) {
+      loadingList.push("benzene");
+    }
     return {
       contaminants: state.contaminants.slice(),
       year: state.year,
@@ -1827,13 +3494,15 @@ export function createValleyPlumesController({ basePath = "" } = {}) {
       horizon: state.horizon,
       horizonId: HORIZON_DEFS[state.horizon]?.id || "L1",
       confidence: state.confidence,
+      renderStyle: state.renderStyle,
       dewateringGpm: state.dewateringGpm,
       scrubbing: state.scrubbing,
       visible: state.visible,
       initialized,
       error: initError ? String(initError.message || initError) : null,
-      loadingContaminants: Array.from(inflightMap.keys()),
+      loadingContaminants: loadingList,
       loadedTier2: Array.from(tier2Map.keys()),
+      benzeneSiteLoaded: Boolean(getActiveBenzeneSiteData()),
     };
   }
 
@@ -1843,9 +3512,99 @@ export function createValleyPlumesController({ basePath = "" } = {}) {
     return () => listeners.delete(fn);
   }
 
+  function concToQuantU8(conc, meta) {
+    const cMin = Number(meta.cMin) > 0 ? Number(meta.cMin) : 0.5;
+    const cMax = Number(meta.cMax) > cMin ? Number(meta.cMax) : 2500.0;
+    if (!(conc >= cMin)) return 0;
+    if (conc >= cMax) return 255;
+    const lmin = Math.log10(cMin);
+    const lspan = Math.log10(cMax) - lmin;
+    return Math.max(1, Math.min(255, Math.round(1 + (254 * (Math.log10(conc) - lmin)) / lspan)));
+  }
+
+  function hazardTierForConc(conc, meta) {
+    const cMin = Number(meta.cMin) > 0 ? Number(meta.cMin) : 0.5;
+    const cAdv = Number(meta.cAdv) > 0 ? Number(meta.cAdv) : 1.0;
+    const cMcl = Number(meta.cMcl) > 0 ? Number(meta.cMcl) : 5.0;
+    if (conc < cMin) return 0;
+    if (conc < cAdv) return 1;
+    if (conc < cMcl) return 2;
+    if (conc < 3.0 * cMcl) return 3;
+    return 4;
+  }
+
+  function buildBenzeneSampleRec(bz, meta, isHolistic) {
+    const verified = bz.ver;
+    const total = isHolistic ? bz.tot : bz.ver;
+    const displayValue = bz.conc;
+    const qVer = concToQuantU8(verified, meta);
+    const qTot = concToQuantU8(total, meta);
+    const mclMultiple = meta.cMcl > 0 ? displayValue / meta.cMcl : 0;
+    const normAdv = meta.cAdv > 0 ? displayValue / meta.cAdv : 0;
+    return {
+      cid: 3,
+      id: meta.id,
+      label: meta.shortLabel,
+      name: meta.name,
+      unit: meta.unit,
+      color: meta.color,
+      qVerified: qVer,
+      qTotal: qTot,
+      verified,
+      total,
+      displayValue,
+      ver: bz.ver,
+      tot: total,
+      conc: displayValue,
+      estOnly: bz.estOnly,
+      mcl: meta.cMcl,
+      adv: meta.cAdv,
+      mclMultiple,
+      normAdv,
+      hazardTier: hazardTierForConc(displayValue, meta),
+      exceedsMcl: displayValue >= meta.cMcl,
+      exceedsAdv: displayValue >= meta.cAdv,
+      isEstimatedOnly: bz.estOnly,
+      smearThicknessFt: bz.smearThicknessFt,
+      siteId: bz.dominantSiteId,
+      siteName: bz.dominantSiteName,
+      dewateringKey: bz.dewateringKey,
+    };
+  }
+
   function sampleAtLatLng(lat, lon) {
     const loc = latLngToGridPixel(lat, lon);
+    const activeSiteData = getActiveBenzeneSiteData();
+    const hasBenzeneChecked = state.contaminants.includes("benzene");
+
     if (!loc || !loc.active) {
+      if (hasBenzeneChecked && activeSiteData) {
+        const meta = getBenzeneMeta();
+        const isHolistic = state.confidence === "holistic";
+        const bz = sampleBenzeneSitesAtLatLng(lat, lon, {
+          siteData: activeSiteData,
+          year: state.year,
+          scenario: state.scenario,
+          horizon: state.horizon,
+          confidence: state.confidence,
+          dewateringGpm: state.dewateringGpm,
+        });
+        if (bz.conc > 0) {
+          const rec = buildBenzeneSampleRec(bz, meta, isHolistic);
+          return {
+            active: true,
+            row: loc ? loc.row : -1,
+            col: loc ? loc.col : -1,
+            l1BotmFt: null,
+            horizon: HORIZON_DEFS[state.horizon]?.id || "L1",
+            year: state.year,
+            scenario: state.scenario,
+            confidence: state.confidence,
+            values: { [meta.id]: rec },
+            activeContaminants: [rec],
+          };
+        }
+      }
       return {
         active: false,
         row: loc ? loc.row : -1,
@@ -1874,6 +3633,22 @@ export function createValleyPlumesController({ basePath = "" } = {}) {
       const cid = CID_BY_NAME.get(name);
       if (cid === undefined || cid >= tier1.nContam) continue;
       const meta = tier1.contamMeta[cid];
+
+      if (cid === 3) {
+        const bz = sampleBenzeneSitesAtLatLng(lat, lon, {
+          siteData: activeSiteData,
+          year: state.year,
+          scenario: state.scenario,
+          horizon: state.horizon,
+          confidence: state.confidence,
+          dewateringGpm: state.dewateringGpm,
+        });
+        const rec = buildBenzeneSampleRec(bz, meta, isHolistic);
+        values[meta.id] = rec;
+        if (rec.displayValue > 0) activeContaminants.push(rec);
+        continue;
+      }
+
       const sc = ensureScratchFor(cid);
       if (activeDecodedTrack[cid] < needTrackLevel) {
         decodeContaminantPlane(cid, state.horizon, 0, sc.ver);
@@ -1906,6 +3681,7 @@ export function createValleyPlumesController({ basePath = "" } = {}) {
         adv: meta.cAdv,
         mclMultiple,
         normAdv,
+        hazardTier: meta.tables.qToHazardTier[isHolistic ? qTot : qVer],
         exceedsMcl: displayValue >= meta.cMcl,
         exceedsAdv: displayValue >= meta.cAdv,
         isEstimatedOnly,
@@ -1932,7 +3708,66 @@ export function createValleyPlumesController({ basePath = "" } = {}) {
 
   function sampleVerticalColumn(lat, lon) {
     const loc = latLngToGridPixel(lat, lon);
+    const activeSiteData = getActiveBenzeneSiteData();
+    const hasBenzeneChecked = state.contaminants.includes("benzene");
+
     if (!loc || !loc.active) {
+      if (hasBenzeneChecked && activeSiteData) {
+        const meta = getBenzeneMeta();
+        const isHolistic = state.confidence === "holistic";
+        const bzL1 = sampleBenzeneSitesAtLatLng(lat, lon, {
+          siteData: activeSiteData,
+          year: state.year,
+          scenario: state.scenario,
+          horizon: 0,
+          confidence: state.confidence,
+          dewateringGpm: state.dewateringGpm,
+        });
+        const bzL2 = sampleBenzeneSitesAtLatLng(lat, lon, {
+          siteData: activeSiteData,
+          year: state.year,
+          scenario: state.scenario,
+          horizon: 1,
+          confidence: state.confidence,
+          dewateringGpm: state.dewateringGpm,
+        });
+        if (bzL1.conc > 0 || bzL2.conc > 0) {
+          const horizons = { L1: {}, L2: {}, L3: {} };
+          const bList = [bzL1, bzL2, { ver: 0, tot: 0, conc: 0, estOnly: false, smearThicknessFt: bzL1.smearThicknessFt }];
+          const hNames = ["L1", "L2", "L3"];
+          for (let h = 0; h < 3; h++) {
+            const bz = bList[h];
+            const verified = bz.ver;
+            const total = isHolistic ? bz.tot : bz.ver;
+            const conc = bz.conc;
+            const qVer = concToQuantU8(verified, meta);
+            const qTot = concToQuantU8(total, meta);
+            const rec = {
+              cid: 3,
+              id: meta.id,
+              label: meta.shortLabel,
+              unit: meta.unit,
+              color: meta.color,
+              q: isHolistic ? qTot : qVer,
+              qVerified: qVer,
+              qTotal: qTot,
+              conc,
+              verified,
+              total,
+              mcl: meta.cMcl,
+              adv: meta.cAdv,
+              mclMultiple: meta.cMcl > 0 ? conc / meta.cMcl : 0,
+              normAdv: meta.cAdv > 0 ? conc / meta.cAdv : 0,
+              exceedsMcl: conc >= meta.cMcl,
+              exceedsAdv: conc >= meta.cAdv,
+              isEstimatedOnly: bz.estOnly,
+            };
+            if (h === 0) rec.smearThicknessFt = bzL1.smearThicknessFt;
+            horizons[hNames[h]][meta.id] = rec;
+          }
+          return { active: true, l1BotmFt: null, horizons };
+        }
+      }
       return {
         active: false,
         l1BotmFt: null,
@@ -1950,6 +3785,62 @@ export function createValleyPlumesController({ basePath = "" } = {}) {
       const cid = CID_BY_NAME.get(name);
       if (cid === undefined || cid >= tier1.nContam) continue;
       const meta = tier1.contamMeta[cid];
+
+      if (cid === 3) {
+        const bzL1 = sampleBenzeneSitesAtLatLng(lat, lon, {
+          siteData: activeSiteData,
+          year: state.year,
+          scenario: state.scenario,
+          horizon: 0,
+          confidence: state.confidence,
+          dewateringGpm: state.dewateringGpm,
+        });
+        const bzL2 = sampleBenzeneSitesAtLatLng(lat, lon, {
+          siteData: activeSiteData,
+          year: state.year,
+          scenario: state.scenario,
+          horizon: 1,
+          confidence: state.confidence,
+          dewateringGpm: state.dewateringGpm,
+        });
+        const bList = [
+          bzL1,
+          bzL2,
+          { ver: 0, tot: 0, conc: 0, estOnly: false, smearThicknessFt: bzL1.smearThicknessFt },
+        ];
+        for (let h = 0; h < 3; h++) {
+          const bz = bList[h];
+          const verified = bz.ver;
+          const total = isHolistic ? bz.tot : bz.ver;
+          const conc = bz.conc;
+          const qVer = concToQuantU8(verified, meta);
+          const qTot = concToQuantU8(total, meta);
+          const rec = {
+            cid: 3,
+            id: meta.id,
+            label: meta.shortLabel,
+            unit: meta.unit,
+            color: meta.color,
+            q: isHolistic ? qTot : qVer,
+            qVerified: qVer,
+            qTotal: qTot,
+            conc,
+            verified,
+            total,
+            mcl: meta.cMcl,
+            adv: meta.cAdv,
+            mclMultiple: meta.cMcl > 0 ? conc / meta.cMcl : 0,
+            normAdv: meta.cAdv > 0 ? conc / meta.cAdv : 0,
+            exceedsMcl: conc >= meta.cMcl,
+            exceedsAdv: conc >= meta.cAdv,
+            isEstimatedOnly: bz.estOnly,
+          };
+          if (h === 0) rec.smearThicknessFt = bzL1.smearThicknessFt;
+          horizons[hNames[h]][meta.id] = rec;
+        }
+        continue;
+      }
+
       const entry = cache?.get(cid);
       if (!entry) continue;
 
@@ -2001,6 +3892,9 @@ export function createValleyPlumesController({ basePath = "" } = {}) {
     for (const t2 of tier2Map.values()) {
       total += t2.byteLength;
     }
+    if (benzeneSiteData && benzeneSiteData.dewateringBytes) {
+      total += benzeneSiteData.dewateringBytes;
+    }
     if (scratchVer) {
       for (const b of scratchVer) if (b) total += b.byteLength;
     }
@@ -2009,6 +3903,9 @@ export function createValleyPlumesController({ basePath = "" } = {}) {
     }
     if (vph2CoarseLo) total += vph2CoarseLo.byteLength;
     if (vph2CoarseHi) total += vph2CoarseHi.byteLength;
+    if (hazardTierGrid) total += hazardTierGrid.byteLength;
+    if (siteContourGrid) total += siteContourGrid.byteLength;
+    if (siteTmpImageData) total += siteTmpImageData.data.byteLength;
     if (colCache) {
       for (const entry of colCache.values()) {
         for (const b of entry.ver) total += b.byteLength;
@@ -2082,11 +3979,19 @@ export function createValleyPlumesController({ basePath = "" } = {}) {
     }));
   }
 
+  function getHazardBandSpecsForController(contaminantIds = state.contaminants) {
+    return getHazardBandSpecs(contaminantIds, tier1 ? tier1.contamMeta : null);
+  }
+
   function abortPendingDownloads() {
     for (const { controller } of inflightMap.values()) {
       if (controller) controller.abort();
     }
     inflightMap.clear();
+    if (benzeneSiteInflight && benzeneSiteInflight.controller) {
+      benzeneSiteInflight.controller.abort();
+    }
+    benzeneSiteInflight = null;
   }
 
   function destroy() {
@@ -2095,6 +4000,11 @@ export function createValleyPlumesController({ basePath = "" } = {}) {
     listeners.clear();
     colCache = null;
     colCacheKey = "";
+    siteTmpCanvas = null;
+    siteTmpCtx = null;
+    siteTmpImageData = null;
+    siteTmpImg32 = null;
+    siteContourGrid = null;
   }
 
   return {
@@ -2109,7 +4019,11 @@ export function createValleyPlumesController({ basePath = "" } = {}) {
     getMemoryUsageBytes,
     getMeta,
     getContaminantDefs,
+    getHazardBandSpecs: getHazardBandSpecsForController,
     loadTier2,
+    loadBenzeneSiteData,
+    setBenzeneSiteData: setControllerBenzeneSiteData,
+    getBenzeneSiteData: getActiveBenzeneSiteData,
     abortPendingDownloads,
     destroy,
   };

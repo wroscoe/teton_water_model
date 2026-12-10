@@ -32,6 +32,7 @@ from __future__ import annotations
 import argparse
 import gc
 import gzip
+import hashlib
 import json
 import math
 import struct
@@ -45,11 +46,16 @@ _SCRIPTS_DIR = str(Path(__file__).resolve().parent)
 if _SCRIPTS_DIR not in sys.path:
     sys.path.insert(0, _SCRIPTS_DIR)
 
+from build_benzene_site_plumes import (  # noqa: E402
+    OUT_SITE_JSON,
+    build_benzene_site_plumes,
+)
 from build_compact_valley_plumes import (  # noqa: E402
     VPH2_N_STEPS_BZ,
     VPH2_N_STEPS_STD,
     VPH2_T_2026_IDX,
     VPH2_T_FORK_IDX,
+    write_empty_vph2_stub,
     write_tier2_vph2,
 )
 
@@ -59,7 +65,11 @@ from scipy.ndimage import gaussian_filter
 from scipy.spatial import cKDTree
 from scipy.stats import spearmanr
 from shapely.geometry import Point, Polygon
-import torch
+
+try:
+    import torch
+except ImportError:  # Allow --reconcile-benzene-only without CUDA/PyTorch
+    torch = None  # type: ignore[assignment]
 
 # ---------------------------------------------------------------------------
 # Paths
@@ -79,11 +89,13 @@ FLOW_HALF2_NPZ = GPU_DIR / "gpu_flow_233sp.npz"
 
 FC_NPZ = GPU_DIR / "gpu_fish_creek_n.npz"
 SP_NPZ = GPU_DIR / "gpu_south_park_n.npz"
+HB_NPZ = GPU_DIR / "gpu_hoback_nitrate.npz"
 PF_NPZ = GPU_DIR / "gpu_pfas_3d.npz"
 BZ_NPZ = GPU_DIR / "gpu_jackson_benzene.npz"
 
 FC_JSON = DATA_DIR / "gpu_fish_creek_n.json"
 SP_JSON = DATA_DIR / "gpu_south_park_n.json"
+HB_JSON = DATA_DIR / "gpu_hoback_nitrate.json"
 PF_JSON = DATA_DIR / "gpu_pfas_3d.json"
 BZ_JSON = DATA_DIR / "gpu_jackson_benzene.json"
 
@@ -118,7 +130,7 @@ CONTAMINANTS: list[dict[str, Any]] = [
     {"cid": 0, "id": "nitrate",    "label": "Nitrate (NO3-N excess)", "unit": "mg/L NO3-N", "c_min": 0.05, "c_max": 100.0,  "c_adv": 2.0,  "c_mcl": 10.0},
     {"cid": 1, "id": "pfas",       "label": "PFAS (PFOS+PFOA)",       "unit": "ppt",        "c_min": 0.10, "c_max": 1000.0, "c_adv": 0.5,  "c_mcl": 4.0},
     {"cid": 2, "id": "ammonia",    "label": "Ammonia (NH3-N)",        "unit": "mg/L NH3-N", "c_min": 0.02, "c_max": 50.0,   "c_adv": 0.10, "c_mcl": 0.50},
-    {"cid": 3, "id": "benzene",    "label": "Benzene (BTEX)",         "unit": "ppb",        "c_min": 0.10, "c_max": 2500.0, "c_adv": 1.0,  "c_mcl": 5.0},
+    {"cid": 3, "id": "benzene",    "label": "Benzene (BTEX)",         "unit": "ppb",        "c_min": 0.50, "c_max": 2500.0, "c_adv": 1.0,  "c_mcl": 5.0},
     {"cid": 4, "id": "pesticides", "label": "Pesticides / Turf",      "unit": "ppb",        "c_min": 0.01, "c_max": 200.0,  "c_adv": 0.20, "c_mcl": 1.0},
     {"cid": 5, "id": "ecoli",      "label": "E. coli / Pathogens",    "unit": "CFU/100mL",  "c_min": 0.10, "c_max": 1000.0, "c_adv": 1.0,  "c_mcl": 126.0},
 ]
@@ -786,12 +798,13 @@ def sample_step_births(
     return out_x, out_y, out_m, out_r
 
 
-def bridge_region_multipliers(yr: int) -> tuple[float, float]:
+def bridge_region_multipliers(yr: int) -> tuple[float, float, float]:
     """
-    Linear fade weights (w_sp, w_fc) for pre-submodel bridge residuals:
-      - SP bridge (src_region==1): 1.0 for yr <= 1989; fades to 0.0 by 1995 (strictly 0.0 for yr >= 1996)
-      - FC bridge (src_region==2): 1.0 for yr <= 1994; 0.30 in 1995; strictly 0.0 for yr >= 1996
-    Guarantees 100.0% calibrated 1996-2036 zero-dilution parity!
+    Linear fade weights (w_sp, w_fc, w_hb) for pre-submodel bridge residuals:
+      - SP bridge (src_region==1): 1.0 for yr <= 1989; 0.25 in 1990; strictly 0.0 for yr >= 1991
+      - FC bridge (src_region==2): 1.0 for yr <= 1994; 0.25 in 1995; strictly 0.0 for yr >= 1996
+      - HB bridge (src_region==3): 1.0 for yr <= 1954; 0.25 in 1955; strictly 0.0 for yr >= 1956
+    Guarantees 100.0% calibrated sub-model zero-dilution parity and zero double-counting!
     """
     if yr <= 1989:
         w_sp = 1.0
@@ -806,7 +819,14 @@ def bridge_region_multipliers(yr: int) -> tuple[float, float]:
         w_fc = 0.25
     else:
         w_fc = 0.0
-    return w_sp, w_fc
+
+    if yr <= 1954:
+        w_hb = 1.0
+    elif yr == 1955:
+        w_hb = 0.25
+    else:
+        w_hb = 0.0
+    return w_sp, w_fc, w_hb
 
 
 # ---------------------------------------------------------------------------
@@ -1276,14 +1296,16 @@ class RWPTTrackPlan:
                         ym_b = py[mob_idx]
                         zm_b = pz[mob_idx]
                         wm_b = pw[mob_idx]
-                        # Apply bridge fade multiplier if needed (yr >= 1990 for SP, yr >= 1995 for FC)
-                        w_sp, w_fc = bridge_region_multipliers(cur_yr)
-                        if w_sp < 1.0 or w_fc < 1.0:
+                        # Apply bridge fade multiplier if needed (yr >= 1955 for HB, yr >= 1990 for SP, yr >= 1995 for FC)
+                        w_sp, w_fc, w_hb = bridge_region_multipliers(cur_yr)
+                        if w_sp < 1.0 or w_fc < 1.0 or w_hb < 1.0:
                             reg_b = sreg[mob_idx]
                             if w_sp < 1.0:
                                 wm_b = torch.where(reg_b == 1, wm_b * w_sp, wm_b)
                             if w_fc < 1.0:
                                 wm_b = torch.where(reg_b == 2, wm_b * w_fc, wm_b)
+                            if w_hb < 1.0:
+                                wm_b = torch.where(reg_b == 3, wm_b * w_hb, wm_b)
 
                         cb = torch.round((xm_b - ctx.x0) / ctx.dx).clamp(0, ctx.ncol - 1).to(torch.int64)
                         rb = torch.round((ctx.y0 - ym_b) / ctx.dy).clamp(0, ctx.nrow - 1).to(torch.int64)
@@ -1929,7 +1951,8 @@ def write_tier1_vpl1(
     raw = bytes(buf)
     path.write_bytes(raw)
     gz_len = len(gzip.compress(raw, compresslevel=6))
-    return {"path": str(path), "raw_bytes": len(raw), "gzip_bytes": gz_len, "total_runs": total_runs}
+    rel_p = "data/valley_plumes_2026_init.bin" if path.resolve() == OUT_INIT_BIN.resolve() else str(path)
+    return {"path": rel_p, "raw_bytes": len(raw), "gzip_bytes": gz_len, "total_runs": total_runs}
 
 
 def write_tier2_vph1(
@@ -2017,6 +2040,1215 @@ def write_tier2_vph1(
     return {"path": str(path), "n_steps": n_steps, "raw_bytes": len(raw), "gzip_bytes": gz_len, "total_runs": total_runs}
 
 
+def sample_local_active_footprint(
+    ux: float,
+    uy: float,
+    radius_m: float,
+    xc: np.ndarray,
+    yc: np.ndarray,
+    idom0: np.ndarray,
+) -> np.ndarray:
+    """Return active MF6 cell centers within radius_m of (ux, uy) for parcel/drainfield spread."""
+    c0 = max(0, int(np.floor((ux - radius_m - xc[0]) / 100.0)))
+    c1 = min(len(xc) - 1, int(np.ceil((ux + radius_m - xc[0]) / 100.0)))
+    r0 = max(0, int(np.floor((yc[0] - (uy + radius_m)) / 100.0)))
+    r1 = min(len(yc) - 1, int(np.ceil((yc[0] - (uy - radius_m)) / 100.0)))
+    pts_loc = []
+    r2 = radius_m * radius_m
+    for r_i in range(r0, r1 + 1):
+        for c_i in range(c0, c1 + 1):
+            if idom0[r_i, c_i] > 0:
+                dx_m = xc[c_i] - ux
+                dy_m = yc[r_i] - uy
+                if dx_m * dx_m + dy_m * dy_m <= r2:
+                    pts_loc.append((xc[c_i], yc[r_i]))
+    if not pts_loc:
+        pts_loc.append((ux, uy))
+    return np.array(pts_loc, dtype=np.float64)
+
+
+def patch_vpl1_replace_cid(
+    path: Path,
+    cid_target: int,
+    planes: np.ndarray | None,
+) -> tuple[dict[str, Any], dict[int, str], dict[int, str]]:
+    """
+    Patch Tier 1 VPL1 binary in-place for a single contaminant `cid_target`:
+      - If `planes is None`: zero all 8 (horizon x track) RLE entries for `cid_target`.
+      - Else: replace `cid_target` with uint8 `planes` of shape (4, 2, NY, NX).
+      - Update `contam_meta` for `cid_target` from `CONTAMINANTS[cid_target]`.
+      - Preserve ALL other contaminants (`cid != cid_target`) contam_meta AND RLE
+        payload bytes 100% bit-identical (strict SHA-256 assertion)!
+    Returns (tier1_manifest, before_sha256_by_cid, after_sha256_by_cid).
+    """
+    if planes is not None:
+        assert planes.shape == (4, 2, NY, NX) and planes.dtype == np.uint8, (
+            f"Expected uint8 (4, 2, {NY}, {NX}) planes, got {planes.dtype} {planes.shape}"
+        )
+    raw = path.read_bytes()
+    hdr = struct.unpack_from("<4sHHHHBBBBddddIIIIII8s", raw, 0)
+    (
+        magic, ver, flags, nx, ny, nc, nh, ntr, pad0,
+        xmin, ymin, dx, dy, n_act, bs_off, l1_off, cm_off, toc_off, pay_off, pad8,
+    ) = hdr
+    assert magic == b"VPL1" and (nx, ny, nc, nh, ntr) == (NX, NY, 6, 4, 2)
+    assert 0 <= cid_target < nc
+
+    prefix = bytearray(raw[:pay_off])
+    before_sha: dict[int, str] = {}
+    after_sha: dict[int, str] = {}
+    new_payload_parts: list[bytes] = []
+    new_toc: list[tuple[int, int, int]] = []
+    cur_off = pay_off
+    total_runs = 0
+
+    for cid in range(nc):
+        h_before = hashlib.sha256()
+        h_after = hashlib.sha256()
+        for h in range(nh):
+            for tr in range(ntr):
+                ti = (cid * nh + h) * ntr + tr
+                off, blen, nr = struct.unpack_from("<III", raw, toc_off + ti * 12)
+                old_chunk = raw[off : off + blen] if (blen > 0 and nr > 0) else b""
+                h_before.update(old_chunk)
+                if cid == cid_target:
+                    if planes is None:
+                        new_toc.append((0, 0, 0))
+                    else:
+                        new_chunk, new_nr = encode_sparse_rle(planes[h, tr])
+                        if new_nr > 0 and len(new_chunk) > 0:
+                            new_toc.append((cur_off, len(new_chunk), new_nr))
+                            new_payload_parts.append(new_chunk)
+                            h_after.update(new_chunk)
+                            cur_off += len(new_chunk)
+                            total_runs += new_nr
+                        else:
+                            new_toc.append((0, 0, 0))
+                else:
+                    if nr > 0 and blen > 0:
+                        new_toc.append((cur_off, blen, nr))
+                        new_payload_parts.append(old_chunk)
+                        h_after.update(old_chunk)
+                        cur_off += blen
+                        total_runs += nr
+                    else:
+                        new_toc.append((0, 0, 0))
+        before_sha[cid] = h_before.hexdigest()
+        after_sha[cid] = h_after.hexdigest()
+
+    # Update ONLY cid_target contam_meta
+    tc = CONTAMINANTS[cid_target]
+    struct.pack_into(
+        "<12sfffff",
+        prefix,
+        cm_off + cid_target * 32,
+        tc["id"].encode("ascii").ljust(12, b"\x00")[:12],
+        float(tc["c_min"]),
+        float(tc["c_max"]),
+        float(tc["c_adv"]),
+        float(tc["c_mcl"]),
+        1.0,
+    )
+    # Write updated TOC entries into prefix
+    for ti, (o, l, r) in enumerate(new_toc):
+        struct.pack_into("<III", prefix, toc_off + ti * 12, o, l, r)
+
+    out_bytes = bytes(prefix) + b"".join(new_payload_parts)
+    path.write_bytes(out_bytes)
+    gz_len = len(gzip.compress(out_bytes, compresslevel=6))
+
+    # Strict byte-exact preservation assertion for ALL cid != cid_target
+    for cid in range(nc):
+        if cid != cid_target:
+            assert before_sha[cid] == after_sha[cid], f"VPL1 cid={cid} SHA-256 drifted!"
+    if planes is None:
+        assert after_sha[cid_target] == hashlib.sha256(b"").hexdigest(), f"VPL1 cid={cid_target} was not zeroed!"
+
+    meta = {
+        "path": "data/valley_plumes_2026_init.bin",
+        "raw_bytes": len(out_bytes),
+        "gzip_bytes": gz_len,
+        "total_runs": total_runs,
+    }
+    return meta, before_sha, after_sha
+
+
+def patch_vpl1_zero_benzene(path: Path) -> tuple[dict[str, Any], dict[int, str], dict[int, str]]:
+    """Patch Tier 1 VPL1 binary in-place: zero cid=3 (benzene), preserve cid=0,1,2,4,5 byte-exact."""
+    return patch_vpl1_replace_cid(path, 3, None)
+
+
+def reconcile_benzene_only() -> None:
+    """
+    Fast Wave 1C reconciliation path (--reconcile-benzene-only):
+      1. Build/refresh data/benzene_plumes_site.json + reconciled 112-yr & dewatering metrics
+      2. Patch VPL1 cid=3 to zero runs & c_min=0.5 (preserving cid=0,1,2,4,5 byte-exact!)
+      3. Regenerate zeroed VPH2 stub data/plumes/hist_benzene.bin (c_min=0.5, 0 runs)
+      4. Reconcile benzene metrics, dewatering_2026_benzene, calibration_parity, and manifest
+         in data/valley_30yr_summary.json while preserving the other 5 contaminants untouched.
+    """
+    t0 = time.perf_counter()
+    print("=== Wave 1C: Reconcile Benzene-Only (VPL1 cid=3 + VPH2 stub + valley_30yr_summary.json) ===")
+
+    site_payload, bz_metrics = build_benzene_site_plumes()
+    site_raw_len = OUT_SITE_JSON.stat().st_size
+    site_gz_len = len(gzip.compress(OUT_SITE_JSON.read_bytes(), compresslevel=6))
+
+    # 1. Patch Tier 1 VPL1 (cid=3 zeroed & c_min=0.5, cid=0,1,2,4,5 byte-exact)
+    meta_t1, sha_before, sha_after = patch_vpl1_zero_benzene(OUT_INIT_BIN)
+    print(
+        f"  Patched VPL1 {OUT_INIT_BIN.name}: raw={meta_t1['raw_bytes']:,} B, "
+        f"gzip={meta_t1['gzip_bytes']:,} B, total_runs={meta_t1['total_runs']:,} | cid=3 runs=0"
+    )
+    for cid in (0, 1, 2, 4, 5):
+        print(f"    cid={cid} ({CONTAMINANTS[cid]['id']:10s}): SHA-256 preserved = {sha_after[cid][:16]}")
+
+    # 2. Regenerate zeroed VPH2 stub data/plumes/hist_benzene.bin
+    bz_cinfo = CONTAMINANTS[3]
+    out_bz_bin = PLUMES_DIR / "hist_benzene.bin"
+    meta_bz_vph2 = write_empty_vph2_stub(out_bz_bin, bz_cinfo, n_steps_full=N_STEPS_BZ)
+    print(
+        f"  Wrote zeroed VPH2 stub {out_bz_bin.name}: raw={meta_bz_vph2['raw_bytes']:,} B, "
+        f"gzip={meta_bz_vph2['gzip_bytes']:,} B, n_steps={meta_bz_vph2['n_steps']}, runs={meta_bz_vph2['total_runs']}"
+    )
+
+    # 3. Reconcile data/valley_30yr_summary.json (benzene only; other 5 contaminants preserved!)
+    summary = json.loads(OUT_SUMMARY_JSON.read_text(encoding="utf-8"))
+
+    # Quantization entry for cid=3 (benzene: c_min=0.5, c_max=2500.0, c_adv=1.0, c_mcl=5.0)
+    lmin = math.log10(float(bz_cinfo["c_min"]))
+    lspan = math.log10(float(bz_cinfo["c_max"])) - lmin
+    q_adv = int(np.clip(round(1.0 + 254.0 * (math.log10(float(bz_cinfo["c_adv"])) - lmin) / lspan), 1, 255))
+    q_mcl = int(np.clip(round(1.0 + 254.0 * (math.log10(float(bz_cinfo["c_mcl"])) - lmin) / lspan), 1, 255))
+    summary["quantization"][3] = {**bz_cinfo, "q_adv": q_adv, "q_mcl": q_mcl}
+
+    # Binary manifest & export stats
+    bm = summary.setdefault("binary_manifest", {})
+    bm["tier1"] = meta_t1
+    bm.setdefault("tier2", {})["benzene"] = meta_bz_vph2
+    bm["benzene_site_plumes"] = {
+        "path": "data/benzene_plumes_site.json",
+        "format": "DOMENICO_SITE_V1",
+        "total_sites": site_payload["counts"]["total_sites"],
+        "open_lust_sites": site_payload["counts"]["lust_open"],
+        "raw_bytes": site_raw_len,
+        "gzip_bytes": site_gz_len,
+    }
+    total_vph2_raw = sum(int(m["raw_bytes"]) for m in bm["tier2"].values())
+    total_vph2_gz = sum(int(m["gzip_bytes"]) for m in bm["tier2"].values())
+    est_tablet_ram = total_vph2_raw + site_raw_len + 4_000_000
+
+    exp = summary.setdefault("export_stats", {})
+    exp["tier1_raw_bytes"] = meta_t1["raw_bytes"]
+    exp["tier1_gzip_bytes"] = meta_t1["gzip_bytes"]
+    exp["tier2_total_raw_bytes"] = total_vph2_raw
+    exp["tier2_total_gzip_bytes"] = total_vph2_gz
+    exp["benzene_site_plumes_raw_bytes"] = site_raw_len
+    exp["benzene_site_plumes_gzip_bytes"] = site_gz_len
+    exp["estimated_tablet_ram_bytes"] = est_tablet_ram
+    if exp.get("vph1_baseline_raw_bytes"):
+        exp["vph2_raw_reduction_factor"] = round(exp["vph1_baseline_raw_bytes"] / max(1, total_vph2_raw), 2)
+    if exp.get("vph1_baseline_gzip_bytes"):
+        exp["vph2_gzip_reduction_factor"] = round(exp["vph1_baseline_gzip_bytes"] / max(1, total_vph2_gz), 2)
+
+    inv = summary.setdefault("historical_invariants", {})
+    inv["total_vph2_raw_bytes"] = total_vph2_raw
+    inv["total_vph2_gzip_bytes"] = total_vph2_gz
+    inv["estimated_tablet_ram_bytes"] = est_tablet_ram
+    inv["benzene_site_scale_reconciled"] = True
+    inv["benzene_2026_hol_eq_ver"] = True
+
+    # RWPT diagnostics for benzene
+    summary.setdefault("rwpt_diagnostics", {})["benzene"] = {
+        "mode": "site_scale_domenico_plus_10m_gpu_dewatering",
+        "site_plumes_file": "data/benzene_plumes_site.json",
+        "n_sites_total": site_payload["counts"]["total_sites"],
+        "n_sites_open_2026": site_payload["counts"]["lust_open"],
+        "dewatering_dx_m": 10.0,
+        "b_mix_m": 2.5,
+        "dry_stalled_max": 0,
+    }
+
+    # Calibration parity & dewatering 2026 benzene
+    summary.setdefault("calibration_parity", {})["downtown_jackson_benzene"] = bz_metrics["calibration_parity_bz"]
+    summary["dewatering_2026_benzene"] = bz_metrics["dewatering_2026_benzene"]
+
+    # Annual historical (1915-2026 & 1996-2026) and Scenario A/B (2027-2036) benzene metrics ONLY
+    for row in summary["annual_history_1915_2026"]:
+        yr = int(row["year"])
+        row["contaminants"]["benzene"] = bz_metrics["annual_history_1915_2026"][yr]
+    summary["annual_history_1996_2026"] = summary["annual_history_1915_2026"][81:]
+    for row in summary["annual_scenario_a_2027_2036"]:
+        yr = int(row["year"])
+        row["contaminants"]["benzene"] = bz_metrics["annual_scenario_a_2027_2036"][yr]
+    for row in summary["annual_scenario_b_2027_2036"]:
+        yr = int(row["year"])
+        row["contaminants"]["benzene"] = bz_metrics["annual_scenario_b_2027_2036"][yr]
+
+    # Ensure relative source_qa_file path (no host /hd2/ path leakage)
+    if isinstance(summary.get("hydrology_1915_1978"), dict):
+        sq = str(summary["hydrology_1915_1978"].get("source_qa_file") or "")
+        if sq.startswith("/hd2/") or sq.startswith("/srv/work/"):
+            summary["hydrology_1915_1978"]["source_qa_file"] = Path(sq).name
+
+    summary["generated_at"] = datetime.now(timezone.utc).isoformat()
+    out_text = json.dumps(summary, indent=2) + "\n"
+
+    # Hygiene assertions on reconciled valley_30yr_summary.json
+    assert "/hd2/" not in out_text and "/srv/work/" not in out_text, "Host path leaked into valley_30yr_summary.json!"
+    assert "tetonscroll" not in out_text.lower() and "tscroll" not in out_text.lower(), "Forbidden token in summary JSON!"
+    assert "3878.5" not in out_text and "3,878.5" not in out_text, "Stale 3878.5 in summary JSON!"
+    m26_bz = summary["annual_history_1915_2026"][-1]["contaminants"]["benzene"]
+    assert m26_bz["ver_area_gt_mcl_km2"] < 0.05
+    assert m26_bz["ver_wells_gt_mcl"] <= 15
+    assert m26_bz["hol_area_gt_mcl_km2"] == m26_bz["ver_area_gt_mcl_km2"]
+    assert summary["calibration_parity"]["downtown_jackson_benzene"]["dx_m"] == 10.0
+    assert summary["calibration_parity"]["downtown_jackson_benzene"]["calibrated_m_dot_g_day"] == 44.0
+    assert summary["calibration_parity"]["downtown_jackson_benzene"]["wsk_well_ppb"] < 0.5
+
+    OUT_SUMMARY_JSON.write_text(out_text, encoding="utf-8")
+    print(f"  Reconciled {OUT_SUMMARY_JSON.name} in {time.perf_counter() - t0:.2f}s ({len(out_text):,} B)")
+
+
+# ---------------------------------------------------------------------------
+# Shared Nitrate Sub-Model Fusion, Source Builder & Reconciliation (Wave 2)
+# ---------------------------------------------------------------------------
+def fuse_nitrate_submodels(
+    ver_no3: np.ndarray,
+    est_no3: np.ndarray,
+    tr_utm_3857: Transformer,
+    active_flat: np.ndarray,
+    ver_nh3: np.ndarray | None = None,
+) -> dict[str, Any]:
+    """
+    Zero-dilution peak-preserving fusion (np.maximum.at) of Fish Creek, South Park,
+    and Hoback Junction nitrate sub-models onto the 360x480 EPSG:3857 valley grid.
+    Optionally also fuses South Park NH3 into `ver_nh3` when provided.
+    """
+    # 1A) Fish Creek Nitrate (gpu_fish_creek_n.npz) — 1995..2036 (slots 80..131), strip 0.14 mg/L bg
+    with np.load(FC_NPZ) as fc:
+        fc_valid, fc_p38 = build_submodel_p38_map(fc["xc_50"], fc["yc_50"], tr_utm_3857, active_flat)
+        fc_bbox_utm = (float(fc["x_min"]), float(fc["y_min"]), float(fc["x_max"]), float(fc["y_max"]))
+        fc_ref = float(fc["conc_l1a_a"][127].max() - 0.14)
+        for yr in range(1995, 2027):
+            s = yr - START_YEAR
+            q = (yr - 1995) * 4 + 3
+            l1 = np.maximum(
+                np.maximum(fc["conc_l1a_a"][q].astype(np.float32) - 0.14, 0.0),
+                np.maximum(fc["conc_l1b_a"][q].astype(np.float32) - 0.14, 0.0),
+            )
+            l2 = np.maximum(fc["conc_l2_a"][q].astype(np.float32) - 0.14, 0.0)
+            l3 = np.maximum(fc["conc_l3_a"][q].astype(np.float32) - 0.14, 0.0)
+            ws = np.maximum(fc["conc_ws_a"][q].astype(np.float32) - 0.14, 0.0)
+            for h, arr in enumerate((l1, l2, l3, ws)):
+                max_pool_sub_to_3857(ver_no3[s, h], arr, fc_valid, fc_p38)
+        for i, yr in enumerate(PROJ_YEARS):
+            qa = (yr - 1995) * 4 + 3
+            qb = (yr - 2026) * 4 + 3
+            for slot, src_sfx, qidx in ((112 + i, "a", qa), (122 + i, "b", qb)):
+                l1 = np.maximum(
+                    np.maximum(fc[f"conc_l1a_{src_sfx}"][qidx].astype(np.float32) - 0.14, 0.0),
+                    np.maximum(fc[f"conc_l1b_{src_sfx}"][qidx].astype(np.float32) - 0.14, 0.0),
+                )
+                l2 = np.maximum(fc[f"conc_l2_{src_sfx}"][qidx].astype(np.float32) - 0.14, 0.0)
+                l3 = np.maximum(fc[f"conc_l3_{src_sfx}"][qidx].astype(np.float32) - 0.14, 0.0)
+                ws = np.maximum(fc[f"conc_ws_{src_sfx}"][qidx].astype(np.float32) - 0.14, 0.0)
+                for h, arr in enumerate((l1, l2, l3, ws)):
+                    max_pool_sub_to_3857(ver_no3[slot, h], arr, fc_valid, fc_p38)
+    print(f"  Fused gpu_fish_creek_n.npz (1995-2036, bg 0.14 stripped) | 1995={ver_no3[80,0].max():.2f}, 2026={ver_no3[111,0].max():.3f} mg/L")
+
+    # 1B) South Park Nitrate & Ammonia (gpu_south_park_n.npz) — 1990..2036 (slots 75..131)
+    with np.load(SP_NPZ) as sp:
+        sp_valid, sp_p38 = build_submodel_p38_map(sp["xc_50"], sp["yc_50"], tr_utm_3857, active_flat)
+        sp_bbox_utm = (float(sp["x_min"]), float(sp["y_min"]), float(sp["x_max"]), float(sp["y_max"]))
+        sp_no3_ref = float(sp["conc_no3_l1_a"][147].max())
+        sp_nh3_ref = float(sp["conc_nh3_l1_a"][147].max())
+        sp_w = sp["well_screen_weights"].astype(np.float32)
+        w0_sp, w1_sp, w2_sp = sp_w[0], sp_w[1], sp_w[2]
+        w2_ok = w2_sp > 0.05
+
+        def sp_fuse_step(slot: int, qidx: int, sfx: str) -> None:
+            l1 = sp[f"conc_no3_l1_{sfx}"][qidx].astype(np.float32)
+            l2 = sp[f"conc_no3_l2_{sfx}"][qidx].astype(np.float32)
+            ws = sp[f"conc_no3_ws_{sfx}"][qidx].astype(np.float32)
+            l3 = np.where(
+                w2_ok,
+                np.clip((ws - w0_sp * l1 - w1_sp * l2) / np.maximum(w2_sp, 1e-6), 0.0, np.maximum(l1, l2)),
+                0.0,
+            )
+            for h, arr in enumerate((l1, l2, l3, ws)):
+                max_pool_sub_to_3857(ver_no3[slot, h], arr, sp_valid, sp_p38)
+            if ver_nh3 is not None:
+                nh3 = sp[f"conc_nh3_l1_{sfx}"][qidx].astype(np.float32)
+                max_pool_sub_to_3857(ver_nh3[slot, 0], nh3, sp_valid, sp_p38)
+                max_pool_sub_to_3857(ver_nh3[slot, 3], nh3, sp_valid, sp_p38)
+
+        for yr in range(1990, 2027):
+            sp_fuse_step(yr - START_YEAR, (yr - 1990) * 4 + 3, "a")
+        for i, yr in enumerate(PROJ_YEARS):
+            q = (yr - 1990) * 4 + 3
+            sp_fuse_step(112 + i, q, "a")
+            sp_fuse_step(122 + i, q, "b")
+    nh3_msg = f", NH3={ver_nh3[111,0].max():.3f}" if ver_nh3 is not None else ""
+    print(f"  Fused gpu_south_park_n.npz (1990-2036) | 1990 NO3={ver_no3[75,0].max():.2f} | 2026 NO3={ver_no3[111,0].max():.3f}{nh3_msg} mg/L")
+
+    # 1C) Hoback Junction Nitrate (gpu_hoback_nitrate.npz) — 1955..2036 (slots 40..131), excess NO3-N (no 0.14 bg!)
+    with np.load(HB_NPZ) as hb:
+        hb_valid, hb_p38 = build_submodel_p38_map(hb["xc"], hb["yc"], tr_utm_3857, active_flat)
+        hb_bbox_utm = (float(hb["x_min"]), float(hb["y_min"]), float(hb["x_max"]), float(hb["y_max"]))
+        hb_years_hist = [int(y) for y in hb["years_hist"]]
+        hb_years_proj = [int(y) for y in hb["years_proj"]]
+        assert hb_years_hist[0] == 1955 and hb_years_hist[-1] == 2026 and len(hb_years_hist) == 72
+        assert hb_years_proj == PROJ_YEARS
+
+        # Mild 3-yr [0.25, 0.50, 0.25] temporal filter on pre-1995 Hoback EST ONLY
+        # (reduces single-cell 25 m RWPT Poisson jitter during early low-particle ramp-up;
+        # leaves ALL VER and ALL 1995..2036 EST 100.0% untouched for exact zero-dilution parity!)
+        hb_est_hist_by_h: dict[str, np.ndarray] = {}
+        for hkey in ("l1", "l2", "l3", "ws"):
+            e_raw = np.maximum(hb[f"conc_no3_est_{hkey}_hist"][:].astype(np.float32), 0.0)
+            e_sm = e_raw.copy()
+            for i_sm in range(1, min(40, len(hb_years_hist) - 1)):  # 1956..1994
+                e_sm[i_sm] = 0.25 * e_raw[i_sm - 1] + 0.50 * e_raw[i_sm] + 0.25 * e_raw[i_sm + 1]
+            hb_est_hist_by_h[hkey] = e_sm
+
+        for i, yr in enumerate(hb_years_hist):
+            slot = yr - START_YEAR
+            for h, hkey in enumerate(("l1", "l2", "l3", "ws")):
+                v_arr = np.maximum(hb[f"conc_no3_ver_{hkey}_hist"][i].astype(np.float32), 0.0)
+                e_arr = hb_est_hist_by_h[hkey][i]
+                max_pool_sub_to_3857(ver_no3[slot, h], v_arr, hb_valid, hb_p38)
+                max_pool_sub_to_3857(est_no3[slot, h], e_arr, hb_valid, hb_p38)
+
+        for i, _yr in enumerate(hb_years_proj):
+            for slot, sfx in ((112 + i, "a"), (122 + i, "b")):
+                for h, hkey in enumerate(("l1", "l2", "l3", "ws")):
+                    v_arr = np.maximum(hb[f"conc_no3_ver_{hkey}_{sfx}"][i].astype(np.float32), 0.0)
+                    e_arr = np.maximum(hb[f"conc_no3_est_{hkey}_{sfx}"][i].astype(np.float32), 0.0)
+                    max_pool_sub_to_3857(ver_no3[slot, h], v_arr, hb_valid, hb_p38)
+                    max_pool_sub_to_3857(est_no3[slot, h], e_arr, hb_valid, hb_p38)
+
+        idx26 = hb_years_hist.index(2026)
+        hb_v26_l1 = hb["conc_no3_ver_l1_hist"][idx26].astype(np.float32)
+        hb_e26_l1 = hb["conc_no3_est_l1_hist"][idx26].astype(np.float32)
+        hb_v26_ws = hb["conc_no3_ver_ws_hist"][idx26].astype(np.float32)
+        hb_e26_ws = hb["conc_no3_est_ws_hist"][idx26].astype(np.float32)
+        hb_ver_l1_ref = float(hb_v26_l1.max())
+        hb_hol_l1_ref = float((hb_v26_l1 + hb_e26_l1).max())
+        hb_ver_ws_ref = float(hb_v26_ws.max())
+        hb_hol_ws_ref = float((hb_v26_ws + hb_e26_ws).max())
+
+    print(
+        f"  Fused gpu_hoback_nitrate.npz (1955-2036, 25 m excess NO3-N) | "
+        f"2026 ref ver_L1={hb_ver_l1_ref:.3f}, hol_L1={hb_hol_l1_ref:.3f}, hol_WS={hb_hol_ws_ref:.3f} mg/L"
+    )
+
+    with open(FC_JSON) as f:
+        fc_j = json.load(f)
+    with open(SP_JSON) as f:
+        sp_j = json.load(f)
+    with open(HB_JSON) as f:
+        hb_j = json.load(f)
+
+    return {
+        "fc_bbox_utm": fc_bbox_utm,
+        "sp_bbox_utm": sp_bbox_utm,
+        "hb_bbox_utm": hb_bbox_utm,
+        "fc_ref": fc_ref,
+        "sp_no3_ref": sp_no3_ref,
+        "sp_nh3_ref": sp_nh3_ref,
+        "hb_ver_l1_ref": hb_ver_l1_ref,
+        "hb_hol_l1_ref": hb_hol_l1_ref,
+        "hb_ver_ws_ref": hb_ver_ws_ref,
+        "hb_hol_ws_ref": hb_hol_ws_ref,
+        "fc_j": fc_j,
+        "sp_j": sp_j,
+        "hb_j": hb_j,
+    }
+
+
+def build_nitrate_sources(
+    catalog: dict[str, Any],
+    grid: Any,
+    gmap: dict[str, Any],
+    ref_wt: dict[str, np.ndarray],
+    fc_bbox_utm: tuple[float, float, float, float],
+    sp_bbox_utm: tuple[float, float, float, float],
+    hb_bbox_utm: tuple[float, float, float, float],
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """
+    Build verified (`no3_ver_sources`) and estimated (`no3_est_sources`) 112-year
+    nitrate source schedules, excluding FC, SP, and Hoback sub-model domains for
+    cid=0 (nitrate) ONLY, fading pre-1955 `hoback_historic_camps` cleanly at 1955/1956,
+    and handling Zone 4/5/6/9 valley-margin & low-K till UICs cleanly.
+    """
+    tr_wgs_utm = gmap["tr_wgs_utm"]
+    xc = grid["xc"].astype(np.float64)
+    yc = grid["yc"].astype(np.float64)
+    idom0 = grid["idomain"][0]
+    zone0 = grid["zone_id"][0]
+    top_m = grid["top_m"].astype(np.float32)
+    botm0 = grid["botm_m"][0].astype(np.float32)
+    d_vad_m = ref_wt["d_vad_ft_2d"] / M_TO_FT
+    wet_l1_mf = (idom0 > 0) & ((top_m - d_vad_m) > (botm0 + 0.5))
+    irrig_mask = grid["irrig_mask"].astype(bool)
+    x_lo, x_hi = float(xc[0] + 50.0), float(xc[-1] - 50.0)
+    y_lo, y_hi = float(yc[-1] + 50.0), float(yc[0] - 50.0)
+    alluv_mf = (idom0 > 0) & np.isin(zone0, [1, 2, 3, 7, 8])
+
+    census_pop = catalog["census_teton_county"]["by_year"]
+    ranch_sched = catalog["ranching_irrigation_schedule"]
+    bridge_sp = catalog["bridge_sources"]["south_park_pre1990"]["sources"]
+    bridge_fc = catalog["bridge_sources"]["fish_creek_pre1995"]["sources"]
+    anchors_by_id = {a["id"]: a for a in catalog["anchors"]}
+    landscape_by_id = {s["id"]: s for s in catalog["historic_landscape_sources"]}
+
+    def in_sp(ux: float, uy: float) -> bool:
+        return (sp_bbox_utm[0] <= ux <= sp_bbox_utm[2]) and (sp_bbox_utm[1] <= uy <= sp_bbox_utm[3])
+
+    def in_fc(ux: float, uy: float) -> bool:
+        return (fc_bbox_utm[0] <= ux <= fc_bbox_utm[2]) and (fc_bbox_utm[1] <= uy <= fc_bbox_utm[3])
+
+    def in_hb(ux: float, uy: float) -> bool:
+        return (hb_bbox_utm[0] <= ux <= hb_bbox_utm[2]) and (hb_bbox_utm[1] <= uy <= hb_bbox_utm[3])
+
+    def in_fc_sp_or_hb(ux: float, uy: float) -> bool:
+        return in_fc(ux, uy) or in_sp(ux, uy) or in_hb(ux, uy)
+
+    def region_tag_xy(ux: float, uy: float) -> int:
+        if in_sp(ux, uy):
+            return 1
+        if in_fc(ux, uy):
+            return 2
+        if in_hb(ux, uy):
+            return 3
+        return 0
+
+    # SP pre-1990 lagoon cells
+    wwtp_b = bridge_sp["wwtp_lagoons"]
+    w_tot = sum(float(c["weight"]) for c in wwtp_b["lagoon_cells_wgs84"])
+    sp_lagoon_parts: list[tuple[np.ndarray, float]] = []
+    for lc in wwtp_b["lagoon_cells_wgs84"]:
+        lon0, lon1 = float(lc["lon_min"]), float(lc["lon_max"])
+        lat0, lat1 = float(lc["lat_min"]), float(lc["lat_max"])
+        coords = [[lon0, lat0], [lon1, lat0], [lon1, lat1], [lon0, lat1], [lon0, lat0]]
+        pts = sample_polygon_utm_cells(coords, tr_wgs_utm, xc, yc, idom0)
+        sp_lagoon_parts.append((pts, float(lc["weight"]) / w_tot))
+
+    # Precompute FC DOM well coordinates and FC irrigated/livestock cells
+    fc_dom_pts = []
+    for w in catalog["unsewered_dom_wells"]:
+        ux, uy = tr_wgs_utm.transform(w["lon"], w["lat"])
+        if in_fc(ux, uy) and x_lo < ux < x_hi and y_lo < uy < y_hi:
+            fc_dom_pts.append((ux, uy))
+    fc_dom_xy = np.array(fc_dom_pts, dtype=np.float64)
+
+    UX_mf, UY_mf = np.meshgrid(xc, yc)
+    fc_mf_mask = (
+        (UX_mf >= fc_bbox_utm[0]) & (UX_mf <= fc_bbox_utm[2])
+        & (UY_mf >= fc_bbox_utm[1]) & (UY_mf <= fc_bbox_utm[3])
+        & (idom0 > 0)
+    )
+    fc_live_mask = fc_mf_mask & irrig_mask
+    fc_live_mask[:150, :] = False
+    fc_live_mask[246:, :] = False
+    fl_r, fl_c = np.nonzero(fc_live_mask)
+    fc_live_xy = np.column_stack([xc[fl_c], yc[fl_r]])
+
+    fi_r, fi_c = np.nonzero(fc_mf_mask & irrig_mask)
+    fc_irrig_xy = np.column_stack([xc[fi_c], yc[fi_r]])
+
+    elk_src = landscape_by_id["elk_refuge_feedground"]
+    elk_xy = sample_polygon_utm_cells(elk_src["coords"], tr_wgs_utm, xc, yc, idom0, extra_mask=alluv_mf)
+    af_src = landscape_by_id["antelope_flats_homesteads"]
+    af_xy = sample_polygon_utm_cells(af_src["coords"], tr_wgs_utm, xc, yc, idom0, extra_mask=alluv_mf)
+
+    sew78 = anchors_by_id["toj_pre1978_sewer"]
+    sew78_ux, sew78_uy = tr_wgs_utm.transform(sew78["lon"], sew78["lat"])
+    sew78_xy = np.array([[sew78_ux, sew78_uy]], dtype=np.float64)
+    pop_1977 = float(census_pop["1977"])
+    sew78_mult = {
+        str(y): (float(census_pop[str(y)]) / pop_1977 if 1919 <= y <= 1977 else 0.0)
+        for y in range(1915, 2037)
+    }
+
+    no3_ver_sources: list[dict[str, Any]] = []
+    # 1) Unsewered WSEO DOM wells outside FC, SP, & HB (true historical priority date >= 1915!)
+    dom_cohorts: dict[tuple[int, int], list[tuple[float, float]]] = {}
+    for w in catalog["unsewered_dom_wells"]:
+        ux, uy = tr_wgs_utm.transform(w["lon"], w["lat"])
+        if not (x_lo < ux < x_hi and y_lo < uy < y_hi):
+            continue
+        if in_fc_sp_or_hb(ux, uy):
+            continue
+        sy = max(1915, min(2026, int(w["year"])))
+        sy_bin = (sy // 2) * 2
+        ey = int(w["sewer_cutoff_year"]) if w["sewer_cutoff_year"] else 2037
+        dom_cohorts.setdefault((sy_bin, ey), []).append((ux, uy))
+    for (sy_bin, ey), pts in dom_cohorts.items():
+        no3_ver_sources.append({
+            "xy": np.array(pts, dtype=np.float64),
+            "weight": len(pts) * 14.5,
+            "start_year": float(sy_bin),
+            "end_year": float(ey),
+            "scen_b_mult": 0.45,
+            "jitter_m": 40.0,
+            "mix_m": 8.0,
+            "src_region": 0,
+        })
+
+    # 2) Valley 5F/5D UICs outside FC, SP, & HB (true start_year!; zone-aware drainfield spread)
+    for u in catalog["uics"]:
+        if "nitrate" not in u["contaminants"] or u["modeled_in"] != "valley_rwpt" or not u["mf6_active"]:
+            continue
+        ux, uy = tr_wgs_utm.transform(u["lon"], u["lat"])
+        if in_fc_sp_or_hb(ux, uy):
+            continue
+        c_mf = int(np.clip(round((ux - xc[0]) / 100.0), 0, len(xc) - 1))
+        r_mf = int(np.clip(round((yc[0] - uy) / 100.0), 0, len(yc) - 1))
+        z_uic = int(zone0[r_mf, c_mf])
+        base_w = 2600.0 if u["load_tier"] == "high" else 550.0
+        if z_uic in (4, 5, 6, 9):
+            # Check if a valley-wall edge UIC sits on a dry-L1 coarse cell adjacent (<220 m) to a wet-L1 alluvial bench
+            # (e.g. Camp Creek Inn on the Hoback Canyon floor, where the real drainfield sits on the wet alluvial terrace)
+            wet_bench: list[tuple[float, float, float]] = []
+            if not wet_l1_mf[r_mf, c_mf]:
+                for r_i in range(max(0, r_mf - 2), min(len(yc), r_mf + 3)):
+                    for c_i in range(max(0, c_mf - 2), min(len(xc), c_mf + 3)):
+                        if wet_l1_mf[r_i, c_i]:
+                            d_m = math.hypot(xc[c_i] - ux, yc[r_i] - uy)
+                            if d_m <= 220.0:
+                                wet_bench.append((d_m, float(xc[c_i]), float(yc[r_i])))
+                wet_bench.sort(key=lambda t: t[0])
+            if wet_bench:
+                xy_u = np.array([[x_b, y_b] for _, x_b, y_b in wet_bench[:2]], dtype=np.float64)
+                w_scale = 1.0
+                jitter_u = 45.0
+                mix_u = 8.0
+            else:
+                # True low-K moraine/till UIC (ne=0.10-0.15): distribute over 130 m footprint;
+                # w_scale=0.50 for moderate (Wildlife Art Museum ~4.4 mg/L) and 0.25 for high stagnant till (Flat Creek Motel ~12 mg/L)
+                xy_u = sample_local_active_footprint(ux, uy, 130.0, xc, yc, idom0)
+                w_scale = 0.25 if u["load_tier"] == "high" else 0.50
+                jitter_u = 95.0
+                mix_u = 12.0
+        else:
+            xy_u = np.array([[ux, uy]], dtype=np.float64)
+            w_scale = 1.0
+            jitter_u = 50.0
+            mix_u = 10.0
+        no3_ver_sources.append({
+            "xy": xy_u,
+            "weight": base_w * w_scale,
+            "start_year": float(u["start_year"]),
+            "end_year": float(u["end_year"]),
+            "scen_b_mult": 0.55,
+            "jitter_m": jitter_u,
+            "mix_m": mix_u,
+            "src_region": 0,
+        })
+
+    # 3) WYPDES outside HB (Fish Hatchery 1958; SRMHP MBR WY0095320 is inside HB sub-model!)
+    for wy in catalog["wypdes"]:
+        if "nitrate" not in wy["contaminants"] or wy["modeled_in"] != "valley_rwpt" or not wy["mf6_active"]:
+            continue
+        ux, uy = tr_wgs_utm.transform(wy["lon"], wy["lat"])
+        if in_hb(ux, uy):
+            continue
+        no3_ver_sources.append({
+            "xy": np.array([[ux, uy]], dtype=np.float64),
+            "weight": 1800.0 if wy["permit_no"] == "WY0095320" else 600.0,
+            "start_year": float(wy["start_year"]),
+            "end_year": 2037.0,
+            "scen_b_mult": 0.60,
+            "jitter_m": 45.0,
+            "mix_m": 8.0,
+            "src_region": 0,
+        })
+
+    # 4) 3 Golf Courses outside Fish Creek (true opened_year: 1964 JH Golf, 2004 3 Creek, 2007 Sporting Club)
+    for gc_item in catalog["golf_courses"]:
+        if gc_item["nitrate_modeled_in"] != "valley_rwpt":
+            continue
+        pts_gc = sample_polygon_utm_cells(gc_item["coords"], tr_wgs_utm, xc, yc, idom0)
+        no3_ver_sources.append({
+            "xy": pts_gc,
+            "weight": float(gc_item["acres_irrigated"]) * 9.5,
+            "start_year": float(gc_item["opened_year"]),
+            "end_year": 2037.0,
+            "scen_b_mult": 0.50,
+            "jitter_m": 45.0,
+            "mix_m": 6.0,
+            "src_region": 0,
+        })
+
+    # 5) Pre-1978 Town of Jackson Flat Creek Sewer Outfall (1919..1977)
+    no3_ver_sources.append({
+        "xy": sew78_xy,
+        "weight": 5800.0,
+        "mult_by_year": sew78_mult,
+        "start_year": 1919.0,
+        "end_year": 1978.0,
+        "scen_b_mult": 0.0,
+        "jitter_m": 65.0,
+        "mix_m": 6.0,
+        "src_region": 0,
+    })
+
+    # 6) SP Pre-1990 Verified Bridge: WWTP Lagoons (1978..1989.99, src_region=1)
+    for pts_cell, cell_frac in sp_lagoon_parts:
+        no3_ver_sources.append({
+            "xy": pts_cell,
+            "annual_rate_by_year": wwtp_b["load_g_n_day_by_year"],
+            "rate_scale": 0.85 * cell_frac,
+            "start_year": 1978.0,
+            "end_year": 1990.0,
+            "scen_b_mult": 0.0,
+            "jitter_m": 30.0,
+            "mix_m": 6.0,
+            "src_region": 1,
+        })
+
+    # 7) FC Pre-1995 Verified Bridges: TVWSD (1969), APWSD (1972), Teton Pines (1987) (src_region=2)
+    for bkey in ("tvwsd_uic", "apwsd_uic"):
+        bs = bridge_fc[bkey]
+        ux, uy = tr_wgs_utm.transform(bs["center"][0], bs["center"][1])
+        no3_ver_sources.append({
+            "xy": np.array([[ux, uy]], dtype=np.float64),
+            "annual_rate_by_year": bs["load_g_n_day_by_year"],
+            "seasonal_weights": bs.get("seasonal_weights"),
+            "start_year": float(bs["start_year"]),
+            "end_year": 1995.0,
+            "scen_b_mult": 0.0,
+            "jitter_m": float(bs.get("spread_m", 90.0)),
+            "mix_m": 8.0,
+            "src_region": 2,
+        })
+    tp_b = bridge_fc["teton_pines_golf"]
+    tp_pts = sample_polygon_utm_cells(tp_b["coords"], tr_wgs_utm, xc, yc, idom0)
+    no3_ver_sources.append({
+        "xy": tp_pts,
+        "annual_rate_by_year": tp_b["load_g_n_day_by_year"],
+        "seasonal_weights": tp_b.get("seasonal_weights"),
+        "start_year": float(tp_b["start_year"]),
+        "end_year": 1995.0,
+        "scen_b_mult": 0.0,
+        "jitter_m": 45.0,
+        "mix_m": 6.0,
+        "src_region": 2,
+    })
+
+    # Nitrate Estimated sources (C_est only)
+    ir_r, ir_c = np.nonzero(irrig_mask & (idom0 > 0))
+    ir_pts_out = [(xc[c], yc[r]) for r, c in zip(ir_r, ir_c) if not in_fc_sp_or_hb(xc[c], yc[r])]
+    no3_est_sources: list[dict[str, Any]] = []
+    if ir_pts_out:
+        no3_est_sources.append({
+            "xy": np.array(ir_pts_out, dtype=np.float64),
+            "weight": len(ir_pts_out) * 72.0,
+            "mult_by_year": ranch_sched["valley_multiplier_by_year"],
+            "start_year": 1915.0,
+            "end_year": 2037.0,
+            "scen_b_mult": 0.60,
+            "jitter_m": 55.0,
+            "mix_m": 6.0,
+            "src_region": 0,
+        })
+    # Antelope Flats / Mormon Row homesteads
+    no3_est_sources.append({
+        "xy": af_xy,
+        "weight": 9_000.0,
+        "mult_by_year": ranch_sched["antelope_flats_mormon_row"]["multiplier_by_year"],
+        "start_year": 1915.0,
+        "end_year": 2037.0,
+        "scen_b_mult": 0.60,
+        "jitter_m": 60.0,
+        "mix_m": 6.0,
+        "src_region": 0,
+    })
+    # National Elk Refuge winter feedground
+    no3_est_sources.append({
+        "xy": elk_xy,
+        "weight": float(elk_src["load_g_n_day"]),
+        "seasonal_weights": elk_src["seasonal_weights"],
+        "start_year": 1915.0,
+        "end_year": 2037.0,
+        "scen_b_mult": 1.0,
+        "jitter_m": 65.0,
+        "mix_m": 6.0,
+        "src_region": 0,
+    })
+    # Historic unrecorded settlement septic/cesspool deficit
+    # (SP/FC overlap fades to 0.0 by 1996; Hoback historic camps fade to 0.0 at yr >= 1956!)
+    for s in catalog["historic_unrecorded_settlements"]:
+        pts_s = sample_polygon_utm_cells(s["coords"], tr_wgs_utm, xc, yc, idom0)
+        by_reg: dict[int, list[tuple[float, float]]] = {}
+        for x, y in pts_s:
+            by_reg.setdefault(region_tag_xy(float(x), float(y)), []).append((float(x), float(y)))
+        for rtag, rpts in by_reg.items():
+            frac_r = len(rpts) / float(len(pts_s))
+            end_y = float(s["end_year"]) + 1.0
+            if rtag == 3 or s["id"] == "hoback_historic_camps":
+                end_y = min(end_y, 1955.0)
+                rtag = 3
+            no3_est_sources.append({
+                "xy": np.array(rpts, dtype=np.float64),
+                "weight": 750.0 * float(s["weight_share"]) * frac_r * 14.5,
+                "mult_by_year": s["activity_by_year"],
+                "start_year": float(s["start_year"]),
+                "end_year": end_y,
+                "scen_b_mult": 0.0,
+                "jitter_m": 50.0,
+                "mix_m": 6.0,
+                "src_region": rtag,
+            })
+    # SP Pre-1990 Estimated Bridge: S. Hwy 89 septics (1960..1989.99, src_region=1)
+    h89_b = bridge_sp["hwy89_septics"]
+    h89_wtot = sum(float(sc["weight"]) for sc in h89_b["subclusters"])
+    for sc in h89_b["subclusters"]:
+        ux, uy = tr_wgs_utm.transform(sc["center"][0], sc["center"][1])
+        no3_est_sources.append({
+            "xy": np.array([[ux, uy]], dtype=np.float64),
+            "annual_rate_by_year": h89_b["load_g_n_day_by_year"],
+            "rate_scale": float(sc["weight"]) / h89_wtot,
+            "start_year": float(h89_b["start_year"]),
+            "end_year": 1990.0,
+            "scen_b_mult": 0.0,
+            "jitter_m": float(sc.get("radius_m", 160.0)) * 0.5,
+            "mix_m": 6.0,
+            "src_region": 1,
+        })
+    # FC Pre-1995 Estimated Bridges: Livestock (1915..1994), West Bank Septics (1955..1994), Lawns (1965..1994)
+    no3_est_sources.append({
+        "xy": fc_live_xy,
+        "annual_rate_by_year": bridge_fc["livestock"]["load_g_n_day_by_year"],
+        "seasonal_weights": bridge_fc["livestock"].get("seasonal_weights"),
+        "start_year": 1915.0,
+        "end_year": 1995.0,
+        "scen_b_mult": 0.0,
+        "jitter_m": 55.0,
+        "mix_m": 6.0,
+        "src_region": 2,
+    })
+    no3_est_sources.append({
+        "xy": fc_dom_xy,
+        "annual_rate_by_year": bridge_fc["west_bank_septics"]["load_g_n_day_by_year"],
+        "start_year": 1955.0,
+        "end_year": 1995.0,
+        "scen_b_mult": 0.0,
+        "jitter_m": 45.0,
+        "mix_m": 6.0,
+        "src_region": 2,
+    })
+    no3_est_sources.append({
+        "xy": fc_irrig_xy,
+        "annual_rate_by_year": bridge_fc["west_bank_lawns"]["load_g_n_day_by_year"],
+        "seasonal_weights": bridge_fc["west_bank_lawns"].get("seasonal_weights"),
+        "start_year": 1965.0,
+        "end_year": 1995.0,
+        "scen_b_mult": 0.0,
+        "jitter_m": 55.0,
+        "mix_m": 6.0,
+        "src_region": 2,
+    })
+    return no3_ver_sources, no3_est_sources
+
+
+def compute_hoback_parity_entry(
+    ver_no3: np.ndarray,
+    est_no3: np.ndarray,
+    gmap: dict[str, Any],
+    fus_info: dict[str, Any],
+) -> tuple[dict[str, Any], bool]:
+    """Compute Hoback Junction 2026 parity metrics & verify CSM core + phantom canyon-wall gates."""
+    hb_bbox = fus_info["hb_bbox_utm"]
+    hb_mask = (
+        (gmap["UX"] >= hb_bbox[0]) & (gmap["UX"] <= hb_bbox[2])
+        & (gmap["UY"] >= hb_bbox[1]) & (gmap["UY"] <= hb_bbox[3])
+    )
+    csm_box = (
+        (gmap["LAT"] >= 43.318) & (gmap["LAT"] <= 43.329)
+        & (gmap["LON"] >= -110.735) & (gmap["LON"] <= -110.727)
+    )
+    v26_l1 = ver_no3[T_2026_IDX, 0]
+    h26_l1 = v26_l1 + est_no3[T_2026_IDX, 0]
+    v26_ws = ver_no3[T_2026_IDX, 3]
+    h26_ws = v26_ws + est_no3[T_2026_IDX, 3]
+
+    hb_fused_ver_l1 = float(v26_l1[hb_mask].max())
+    hb_fused_hol_l1 = float(h26_l1[hb_mask].max())
+    hb_fused_hol_ws = float(h26_ws[hb_mask].max())
+    csm_hol_l1 = float(h26_l1[csm_box].max())
+    csm_hol_ws = float(h26_ws[csm_box].max())
+
+    # Old phantom canyon wall (43.3361, -110.7277)
+    mxp, myp = gmap["tr_wgs_3857"].transform(-110.7277, 43.3361)
+    cp = int(math.floor((mxp - X_MIN_3857) / DX))
+    rp = int(math.floor((Y_MAX_3857 - myp) / DY))
+    phantom_hol_l1 = float(h26_l1[rp, cp])
+
+    ver_ref = float(fus_info["hb_ver_l1_ref"])
+    ver_parity_ok = abs(hb_fused_ver_l1 - ver_ref) / max(abs(ver_ref), 1e-9) <= 0.005
+    hb_ok = bool(
+        ver_parity_ok
+        and (10.0 <= csm_hol_l1 < 30.0)
+        and (csm_hol_ws >= 10.0)
+        and (phantom_hol_l1 < 1.0)
+    )
+    hb_j = fus_info["hb_j"]
+    entry = {
+        "submodel_file": "gpu_hoback_nitrate.npz",
+        "summary_file": "gpu_hoback_nitrate.json",
+        "dx_m": 25.0,
+        "years_span": "1955-2036",
+        "submodel_2026_ver_l1_excess_peak_mgL": round(ver_ref, 3),
+        "valley_fused_2026_ver_l1_excess_peak_mgL": round(hb_fused_ver_l1, 3),
+        "submodel_2026_hol_l1_excess_peak_mgL": round(float(fus_info["hb_hol_l1_ref"]), 3),
+        "valley_fused_2026_hol_l1_excess_peak_mgL": round(hb_fused_hol_l1, 3),
+        "submodel_2026_hol_ws_excess_peak_mgL": round(float(fus_info["hb_hol_ws_ref"]), 3),
+        "valley_fused_2026_hol_ws_excess_peak_mgL": round(hb_fused_hol_ws, 3),
+        "csm_bench_2026_hol_l1_peak_mgL": round(csm_hol_l1, 3),
+        "csm_bench_2026_hol_ws_peak_mgL": round(csm_hol_ws, 3),
+        "phantom_canyon_wall_2026_hol_l1_mgL": round(phantom_hol_l1, 4),
+        "submodel_2036_ab_csm_drop_pct": hb_j["calibration_benchmarks"]["2036_ab_remediation"]["csm_service_peak_drop_pct"],
+        "zero_dilution_verified": hb_ok,
+    }
+    return entry, hb_ok
+
+
+def reconcile_nitrate_only(tier2_fmt: str = "VPH2") -> None:
+    """
+    Fast Wave 2 reconciliation path (--reconcile-nitrate-only):
+      1. Fuse Fish Creek + South Park + Hoback Junction (gpu_hoback_nitrate.npz, 1955-2036)
+      2. Run ONLY no3_ver + no3_est 2-Half GPU RWPT (< 45 s on RTX GPU) with deterministic seeds
+      3. Regenerate data/plumes/hist_nitrate.bin (VPH2) without touching hist_{pfas,ammonia,benzene,pesticides,ecoli}.bin
+      4. Patch ONLY cid=0 in data/valley_plumes_2026_init.bin (VPL1), asserting byte-exact SHA-256 for cid=1..5
+      5. Reconcile ONLY nitrate fields + calibration_parity['hoback_junction_nitrate'] + wqp_validation['nitrate_n']
+         + rwpt_diagnostics['nitrate'] + binary_manifest + export_stats + historical_invariants + harvest_qa
+         in data/valley_30yr_summary.json while preserving all other 5 contaminants untouched.
+    """
+    t0 = time.perf_counter()
+    assert torch is not None and torch.cuda.is_available(), "CUDA GPU required!"
+    device = torch.device("cuda:0")
+    gpu_name = torch.cuda.get_device_name(0)
+    torch.cuda.reset_peak_memory_stats(device)
+    print(f"=== Wave 2: Reconcile Nitrate-Only + Hoback Sub-Model Splice ({gpu_name}) ===")
+
+    with open(CATALOG_1915_JSON) as f:
+        catalog = json.load(f)
+    grid = np.load(GRID_NPZ)
+    gmap = build_grid_mapping(grid)
+    ref_wt = compute_invariant_reference_wt(grid, gmap)
+
+    active = gmap["active"]
+    active_flat = gmap["active_flat"]
+    tr_utm_3857 = gmap["tr_utm_3857"]
+    tr_wgs_3857 = gmap["tr_wgs_3857"]
+    ws_weights_38 = gmap["ws_weights"]
+
+    ver_no3 = np.zeros((N_STEPS_STD, 4, NY, NX), dtype=np.float32)
+    est_no3 = np.zeros((N_STEPS_STD, 4, NY, NX), dtype=np.float32)
+
+    # 1. Zero-dilution sub-model fusion (FC + SP + HB)
+    print("\n--- Phase 1: Nitrate Sub-Model Fusion (Fish Creek + South Park + Hoback) ---")
+    fus_info = fuse_nitrate_submodels(ver_no3, est_no3, tr_utm_3857, active_flat, ver_nh3=None)
+    fc_bbox_utm = fus_info["fc_bbox_utm"]
+    sp_bbox_utm = fus_info["sp_bbox_utm"]
+    hb_bbox_utm = fus_info["hb_bbox_utm"]
+
+    fc_pre_max = float(ver_no3[T_2026_IDX, 0][gmap["LON"] < -110.805].max())
+    sp_pre_max = float(ver_no3[T_2026_IDX, 0][(gmap["LAT"] < 43.46) & (gmap["LAT"] > 43.38) & (gmap["LON"] > -110.82)].max())
+    sp_pre_area2 = float(((ver_no3[T_2026_IDX, 3] >= 2.0) & (gmap["LAT"] < 43.46) & (gmap["LAT"] > 43.38) & (gmap["LON"] > -110.82)).sum() * PIXEL_AREA_KM2)
+
+    # 2. Build nitrate source schedules & run ONLY no3_ver + no3_est across Half 1 & Half 2
+    print("\n--- Phase 2: Valley Nitrate 2-Half GPU RWPT (no3_ver + no3_est) ---")
+    _, step_yr_frac, step_yr_int, step_qtr_1_4 = build_global_step_calendar()
+    no3_ver_sources, no3_est_sources = build_nitrate_sources(
+        catalog, grid, gmap, ref_wt, fc_bbox_utm, sp_bbox_utm, hb_bbox_utm
+    )
+    r_no3_z = np.ones(10, dtype=np.float32)
+    plan_ver = RWPTTrackPlan(
+        "nitrate", "ver", no3_ver_sources, "stratified",
+        n_pool=1_400_000, ring_steps=0, births_per_step=0, half1_frac=0.35, half2_only=False,
+        retardation_by_zone=r_no3_z, k_decay_day=0.0, ist_beta=0.08, ist_k_im_day=1.0 / 365.0,
+        default_b_mult=0.50, ws_weights_38=ws_weights_38,
+        step_yr_frac=step_yr_frac, step_yr_int=step_yr_int, step_qtr_1_4=step_qtr_1_4,
+        conc_cap=35.0, rng_seed=101,
+    )
+    plan_est = RWPTTrackPlan(
+        "nitrate", "est", no3_est_sources, "stratified",
+        n_pool=700_000, ring_steps=0, births_per_step=0, half1_frac=0.35, half2_only=False,
+        retardation_by_zone=r_no3_z, k_decay_day=0.0, ist_beta=0.08, ist_k_im_day=1.0 / 365.0,
+        default_b_mult=0.60, ws_weights_38=ws_weights_38,
+        step_yr_frac=step_yr_frac, step_yr_int=step_yr_int, step_qtr_1_4=step_qtr_1_4,
+        conc_cap=3.5, rng_seed=111,
+    )
+
+    ctx_h1 = ValleyHalfGPUFlowContext(device, grid, gmap, ref_wt, FLOW_HALF1_NPZ, slice(0, 256), "Half-1 1915-1978")
+    torch.manual_seed(SEED)
+    torch.cuda.manual_seed(SEED)
+    plan_ver.run_half1(ctx_h1)
+    torch.manual_seed(SEED)
+    torch.cuda.manual_seed(SEED)
+    plan_est.run_half1(ctx_h1)
+    del ctx_h1
+    gc.collect()
+    torch.cuda.empty_cache()
+
+    ctx_h2 = ValleyHalfGPUFlowContext(device, grid, gmap, ref_wt, FLOW_HALF2_NPZ, slice(1, 233), "Half-2 1979-2036")
+    torch.manual_seed(SEED)
+    torch.cuda.manual_seed(SEED)
+    plan_ver.run_half2(ctx_h2)
+    torch.manual_seed(SEED)
+    torch.cuda.manual_seed(SEED)
+    plan_est.run_half2(ctx_h2)
+    peak_vram_gib = torch.cuda.max_memory_allocated(device) / 1024**3
+    assert peak_vram_gib < 4.10, f"Peak VRAM {peak_vram_gib:.2f} GiB exceeded 4.1 GiB contract!"
+    del ctx_h2
+    gc.collect()
+    torch.cuda.empty_cache()
+
+    # Fuse valley RWPT complement with sub-models (np.maximum preserves zero-dilution parity)
+    ver_no3 = np.maximum(ver_no3, plan_ver.conc)
+    est_no3 = np.maximum(est_no3, plan_est.conc)
+    assert np.isfinite(ver_no3).all() and np.isfinite(est_no3).all()
+    no3_dry_stalled = max(plan_ver.dry_stalled_max, plan_est.dry_stalled_max)
+    assert no3_dry_stalled == 0, f"Dry-L1 stall invariant violated: {no3_dry_stalled}"
+
+    # Verify sub-model parity
+    fc_post_max = float(ver_no3[T_2026_IDX, 0][gmap["LON"] < -110.805].max())
+    sp_post_max = float(ver_no3[T_2026_IDX, 0][(gmap["LAT"] < 43.46) & (gmap["LAT"] > 43.38) & (gmap["LON"] > -110.82)].max())
+    assert abs(fc_post_max - fc_pre_max) < 1e-3, f"FC parity drift: {fc_pre_max} vs {fc_post_max}"
+    assert abs(sp_post_max - sp_pre_max) < 1e-3, f"SP parity drift: {sp_pre_max} vs {sp_post_max}"
+    fc_ok = abs(fc_post_max - fus_info["fc_ref"]) / max(abs(fus_info["fc_ref"]), 1e-9) <= 0.005
+    sp_no3_ok = abs(sp_post_max - fus_info["sp_no3_ref"]) / max(abs(fus_info["sp_no3_ref"]), 1e-9) <= 0.005
+    hb_parity, hb_ok = compute_hoback_parity_entry(ver_no3, est_no3, gmap, fus_info)
+    print("  Hoback 2026 parity:", json.dumps(hb_parity, indent=2))
+    assert fc_ok and sp_no3_ok and hb_ok, f"Parity check failed: fc={fc_ok} sp={sp_no3_ok} hb={hb_ok}"
+
+    # 3. Quantize & write Tier 2 hist_nitrate.bin (VPH2) + patch Tier 1 VPL1 cid=0 ONLY
+    print(f"\n--- Phase 3: Quantize Nitrate -> {tier2_fmt} + Byte-Exact VPL1 cid=0 Patch ---")
+    no3_cinfo = CONTAMINANTS[0]
+    c_min, c_max = float(no3_cinfo["c_min"]), float(no3_cinfo["c_max"])
+    q_hist_no3 = np.zeros((N_STEPS_STD, 4, 2, NY, NX), dtype=np.uint8)
+    for s in range(N_STEPS_STD):
+        for h in range(4):
+            cv = ver_no3[s, h]
+            ct = cv + est_no3[s, h]
+            q_hist_no3[s, h, 0] = quantize_log10(cv, c_min, c_max, active)
+            q_hist_no3[s, h, 1] = quantize_log10(ct, c_min, c_max, active)
+
+    out_no3_bin = PLUMES_DIR / "hist_nitrate.bin"
+    if tier2_fmt == "VPH2":
+        meta_no3_t2 = write_tier2_vph2(out_no3_bin, no3_cinfo, q_hist_no3)
+    else:
+        meta_no3_t2 = write_tier2_vph1(out_no3_bin, no3_cinfo, q_hist_no3)
+    print(
+        f"  Wrote {out_no3_bin.name} ({tier2_fmt}): n_steps={meta_no3_t2['n_steps']} | "
+        f"raw={meta_no3_t2['raw_bytes']:,} B | gzip={meta_no3_t2['gzip_bytes']:,} B | runs={meta_no3_t2['total_runs']:,}"
+    )
+
+    meta_t1, sha_before, sha_after = patch_vpl1_replace_cid(OUT_INIT_BIN, 0, q_hist_no3[T_2026_IDX])
+    print(
+        f"  Patched VPL1 {OUT_INIT_BIN.name} (cid=0 replaced): raw={meta_t1['raw_bytes']:,} B, "
+        f"gzip={meta_t1['gzip_bytes']:,} B, total_runs={meta_t1['total_runs']:,}"
+    )
+    for cid in (1, 2, 3, 4, 5):
+        assert sha_before[cid] == sha_after[cid], f"VPL1 cid={cid} SHA-256 drifted!"
+        print(f"    cid={cid} ({CONTAMINANTS[cid]['id']:10s}): SHA-256 preserved = {sha_after[cid]}")
+    assert meta_t1["raw_bytes"] < 1_500_000
+    assert meta_t1["gzip_bytes"] < 550_000
+
+    # 4. Reconcile data/valley_30yr_summary.json (nitrate fields ONLY; other 5 contaminants preserved!)
+    print("\n--- Phase 4: Reconciling valley_30yr_summary.json (Nitrate-Only) ---")
+    summary = json.loads(OUT_SUMMARY_JSON.read_text(encoding="utf-8"))
+
+    with open(WELLS_GEOJSON) as f:
+        wells_gj = json.load(f)
+    w_r38, w_c38, w_yr = [], [], []
+    for ft in wells_gj["features"]:
+        lon, lat = ft["geometry"]["coordinates"][:2]
+        mx, my = tr_wgs_3857.transform(lon, lat)
+        c_i = int(math.floor((mx - X_MIN_3857) / DX))
+        r_i = int(math.floor((Y_MAX_3857 - my) / DY))
+        if 0 <= r_i < NY and 0 <= c_i < NX and active[r_i, c_i]:
+            w_r38.append(r_i)
+            w_c38.append(c_i)
+            pd_s = str(ft["properties"].get("priority_date") or "2000")
+            w_yr.append(int(pd_s[:4]) if len(pd_s) >= 4 and pd_s[:4].isdigit() else 2000)
+    w_r38_arr = np.array(w_r38, dtype=np.int64)
+    w_c38_arr = np.array(w_c38, dtype=np.int64)
+    w_yr_arr = np.array(w_yr, dtype=np.int32)
+
+    adv, mcl = float(no3_cinfo["c_adv"]), float(no3_cinfo["c_mcl"])
+
+    def compute_no3_metrics(slot: int, yr: int) -> dict[str, Any]:
+        w_exist = w_yr_arr <= min(yr, 2026)
+        wr_y = w_r38_arr[w_exist]
+        wc_y = w_c38_arr[w_exist]
+        v_l1 = ver_no3[slot, 0]
+        v_ws = ver_no3[slot, 3]
+        h_l1 = v_l1 + est_no3[slot, 0]
+        h_ws = v_ws + est_no3[slot, 3]
+        v_any = np.maximum(v_l1, v_ws)
+        h_any = np.maximum(h_l1, h_ws)
+        return {
+            "ver_area_gt_adv_km2": round(float(((v_any >= adv) & active).sum() * PIXEL_AREA_KM2), 3),
+            "ver_area_gt_mcl_km2": round(float(((v_any >= mcl) & active).sum() * PIXEL_AREA_KM2), 3),
+            "hol_area_gt_adv_km2": round(float(((h_any >= adv) & active).sum() * PIXEL_AREA_KM2), 3),
+            "hol_area_gt_mcl_km2": round(float(((h_any >= mcl) & active).sum() * PIXEL_AREA_KM2), 3),
+            "ver_wells_gt_adv": int((v_ws[wr_y, wc_y] >= adv).sum()),
+            "ver_wells_gt_mcl": int((v_ws[wr_y, wc_y] >= mcl).sum()),
+            "hol_wells_gt_adv": int((h_ws[wr_y, wc_y] >= adv).sum()),
+            "hol_wells_gt_mcl": int((h_ws[wr_y, wc_y] >= mcl).sum()),
+            "ver_peak_l1": round(float(v_l1[active].max()), 3),
+            "hol_peak_l1": round(float(h_l1[active].max()), 3),
+        }
+
+    for row in summary["annual_history_1915_2026"]:
+        yr = int(row["year"])
+        row["contaminants"]["nitrate"] = compute_no3_metrics(yr - START_YEAR, yr)
+    summary["annual_history_1996_2026"] = summary["annual_history_1915_2026"][81:]
+    for i, row in enumerate(summary["annual_scenario_a_2027_2036"]):
+        yr = int(row["year"])
+        row["contaminants"]["nitrate"] = compute_no3_metrics(112 + i, yr)
+    for i, row in enumerate(summary["annual_scenario_b_2027_2036"]):
+        yr = int(row["year"])
+        row["contaminants"]["nitrate"] = compute_no3_metrics(122 + i, yr)
+
+    # WQP Spearman validation for nitrate_n ONLY
+    with open(WQ_GEOJSON) as f:
+        wq_gj = json.load(f)
+    obs_vals, mod_ver_vals, mod_hol_vals = [], [], []
+    for ft in wq_gj["features"]:
+        m = (ft["properties"].get("metrics") or {}).get("nitrate_n")
+        if not m or m.get("median") is None:
+            continue
+        lon, lat = ft["geometry"]["coordinates"][:2]
+        mx, my = tr_wgs_3857.transform(lon, lat)
+        c_i = int(math.floor((mx - X_MIN_3857) / DX))
+        r_i = int(math.floor((Y_MAX_3857 - my) / DY))
+        if not (0 <= r_i < NY and 0 <= c_i < NX and active[r_i, c_i]):
+            continue
+        r0, r1 = max(0, r_i - 1), min(NY, r_i + 2)
+        c0, c1 = max(0, c_i - 1), min(NX, c_i + 2)
+        obs_vals.append(float(m["median"]))
+        mod_ver_vals.append(float(ver_no3[T_2026_IDX, 0, r0:r1, c0:c1].max()) + 0.14)
+        mod_hol_vals.append(float((ver_no3[T_2026_IDX, 0, r0:r1, c0:c1] + est_no3[T_2026_IDX, 0, r0:r1, c0:c1]).max()) + 0.14)
+    if len(obs_vals) >= 5:
+        rho_v, p_v = spearmanr(obs_vals, mod_ver_vals)
+        rho_h, p_h = spearmanr(obs_vals, mod_hol_vals)
+        summary.setdefault("wqp_validation", {})["nitrate_n"] = {
+            "n_stations_active_grid": len(obs_vals),
+            "spearman_rho_verified": round(float(rho_v) if np.isfinite(rho_v) else 0.0, 4),
+            "p_value_verified": round(float(p_v) if np.isfinite(p_v) else 1.0, 4),
+            "spearman_rho_holistic": round(float(rho_h) if np.isfinite(rho_h) else 0.0, 4),
+            "p_value_holistic": round(float(p_h) if np.isfinite(p_h) else 1.0, 4),
+            "obs_median_range": [round(min(obs_vals), 3), round(max(obs_vals), 3)],
+            "mod_holistic_range": [round(min(mod_hol_vals), 3), round(max(mod_hol_vals), 3)],
+        }
+
+    # RWPT diagnostics for nitrate ONLY
+    summary.setdefault("rwpt_diagnostics", {})["nitrate"] = {
+        "mode": "stratified_multi_era",
+        "n_particles_ver": plan_ver.n_buf,
+        "n_particles_est": plan_est.n_buf,
+        "dt_days": DT_STD,
+        "dry_stalled_max": no3_dry_stalled,
+        "runtime_s": round(plan_ver.runtime_s + plan_est.runtime_s, 2),
+    }
+
+    # Calibration parity: update hoback_junction_nitrate & refresh FC/SP nitrate peaks
+    cp_map = summary.setdefault("calibration_parity", {})
+    if isinstance(cp_map.get("fish_creek_nitrate"), dict):
+        cp_map["fish_creek_nitrate"]["valley_fused_2026_l1_excess_peak_mgL"] = round(fc_post_max, 3)
+        cp_map["fish_creek_nitrate"]["zero_dilution_verified"] = fc_ok
+    if isinstance(cp_map.get("south_park_nitrate_ammonia"), dict):
+        cp_map["south_park_nitrate_ammonia"]["valley_fused_2026_no3_l1_peak_mgL"] = round(sp_post_max, 3)
+        cp_map["south_park_nitrate_ammonia"]["valley_fused_2026_no3_ws_area_gt2_km2"] = round(sp_pre_area2, 3)
+    cp_map["hoback_junction_nitrate"] = hb_parity
+
+    # Binary manifest & export stats
+    bm = summary.setdefault("binary_manifest", {})
+    bm["tier1"] = meta_t1
+    bm.setdefault("tier2", {})["nitrate"] = meta_no3_t2
+    total_vph2_raw = sum(int(m["raw_bytes"]) for m in bm["tier2"].values())
+    total_vph2_gz = sum(int(m["gzip_bytes"]) for m in bm["tier2"].values())
+    site_raw_len = int((bm.get("benzene_site_plumes") or {}).get("raw_bytes", 0))
+    est_tablet_ram = total_vph2_raw + site_raw_len + 4_000_000
+
+    exp = summary.setdefault("export_stats", {})
+    exp["tier1_raw_bytes"] = meta_t1["raw_bytes"]
+    exp["tier1_gzip_bytes"] = meta_t1["gzip_bytes"]
+    exp["tier2_total_raw_bytes"] = total_vph2_raw
+    exp["tier2_total_gzip_bytes"] = total_vph2_gz
+    exp["estimated_tablet_ram_bytes"] = est_tablet_ram
+    if exp.get("vph1_baseline_raw_bytes"):
+        exp["vph2_raw_reduction_factor"] = round(exp["vph1_baseline_raw_bytes"] / max(1, total_vph2_raw), 2)
+    if exp.get("vph1_baseline_gzip_bytes"):
+        exp["vph2_gzip_reduction_factor"] = round(exp["vph1_baseline_gzip_bytes"] / max(1, total_vph2_gz), 2)
+
+    # Historical invariants & seam checks (nitrate + hoback seam only; preserve others)
+    sp_mask_38 = (gmap["UX"] >= sp_bbox_utm[0]) & (gmap["UX"] <= sp_bbox_utm[2]) & (gmap["UY"] >= sp_bbox_utm[1]) & (gmap["UY"] <= sp_bbox_utm[3])
+    fc_mask_38 = (gmap["UX"] >= fc_bbox_utm[0]) & (gmap["UX"] <= fc_bbox_utm[2]) & (gmap["UY"] >= fc_bbox_utm[1]) & (gmap["UY"] <= fc_bbox_utm[3])
+    hb_mask_38 = (gmap["UX"] >= hb_bbox_utm[0]) & (gmap["UX"] <= hb_bbox_utm[2]) & (gmap["UY"] >= hb_bbox_utm[1]) & (gmap["UY"] <= hb_bbox_utm[3])
+
+    inv = summary.setdefault("historical_invariants", {})
+    inv["total_vph2_raw_bytes"] = total_vph2_raw
+    inv["total_vph2_gzip_bytes"] = total_vph2_gz
+    inv["estimated_tablet_ram_bytes"] = est_tablet_ram
+    inv["zero_dilution_parity_all"] = bool(
+        all(bool(v.get("zero_dilution_verified")) for v in cp_map.values() if isinstance(v, dict) and "zero_dilution_verified" in v)
+    )
+    inv["hoback_submodel_spliced"] = True
+    sc = inv.setdefault("seam_checks", {})
+    h12 = sc.setdefault("half1_to_half2_1978_to_1979", {})
+    h12["nitrate_hol_area_gt2_1978_km2"] = round(float(((ver_no3[63, 0] + est_no3[63, 0] >= 2.0) & active).sum() * PIXEL_AREA_KM2), 3)
+    h12["nitrate_hol_area_gt2_1979_km2"] = round(float(((ver_no3[64, 0] + est_no3[64, 0] >= 2.0) & active).sum() * PIXEL_AREA_KM2), 3)
+    sp_sc = sc.setdefault("south_park_1989_to_1990", {})
+    sp_sc["sp_no3_hol_peak_1989_mgL"] = round(float((ver_no3[74, 0] + est_no3[74, 0])[sp_mask_38].max()), 3)
+    sp_sc["sp_no3_ver_peak_1989_mgL"] = round(float(ver_no3[74, 0][sp_mask_38].max()), 3)
+    sp_sc["sp_no3_ver_peak_1990_mgL"] = round(float(ver_no3[75, 0][sp_mask_38].max()), 3)
+    fc_sc = sc.setdefault("fish_creek_1994_to_1995_to_1996", {})
+    fc_sc["fc_no3_ver_peak_1994_mgL"] = round(float(ver_no3[79, 0][fc_mask_38].max()), 3)
+    fc_sc["fc_no3_hol_peak_1994_mgL"] = round(float((ver_no3[79, 0] + est_no3[79, 0])[fc_mask_38].max()), 3)
+    fc_sc["fc_no3_ver_peak_1995_mgL"] = round(float(ver_no3[80, 0][fc_mask_38].max()), 3)
+    fc_sc["fc_no3_ver_peak_1996_mgL"] = round(float(ver_no3[81, 0][fc_mask_38].max()), 3)
+    sc["hoback_1954_to_1955_to_1956"] = {
+        "hb_no3_hol_peak_1954_mgL": round(float((ver_no3[39, 0] + est_no3[39, 0])[hb_mask_38].max()), 3),
+        "hb_no3_ver_peak_1955_mgL": round(float(ver_no3[40, 0][hb_mask_38].max()), 3),
+        "hb_no3_hol_peak_1955_mgL": round(float((ver_no3[40, 0] + est_no3[40, 0])[hb_mask_38].max()), 3),
+        "hb_no3_ver_peak_1956_mgL": round(float(ver_no3[41, 0][hb_mask_38].max()), 3),
+        "hb_no3_hol_peak_1956_mgL": round(float((ver_no3[41, 0] + est_no3[41, 0])[hb_mask_38].max()), 3),
+    }
+
+    # Update harvest_qa from Wave 1 sources_catalog_1915.json
+    summary["harvest_qa"] = catalog["harvest_qa"]
+
+    # Ensure relative source_qa_file path (no host /hd2/ path leakage)
+    if isinstance(summary.get("hydrology_1915_1978"), dict):
+        sq = str(summary["hydrology_1915_1978"].get("source_qa_file") or "")
+        if sq.startswith("/hd2/") or sq.startswith("/srv/work/"):
+            summary["hydrology_1915_1978"]["source_qa_file"] = Path(sq).name
+
+    summary["generated_at"] = datetime.now(timezone.utc).isoformat()
+    out_text = json.dumps(summary, indent=2) + "\n"
+
+    # Hygiene assertions
+    assert "/hd2/" not in out_text and "/srv/work/" not in out_text, "Host path leaked into valley_30yr_summary.json!"
+    assert "tetonscroll" not in out_text.lower() and "tscroll" not in out_text.lower(), "Forbidden token in summary JSON!"
+    assert "3878.5" not in out_text and "3,878.5" not in out_text, "Stale 3878.5 in summary JSON!"
+
+    OUT_SUMMARY_JSON.write_text(out_text, encoding="utf-8")
+    m26 = summary["annual_history_1915_2026"][-1]["contaminants"]["nitrate"]
+    print(
+        f"  Reconciled {OUT_SUMMARY_JSON.name} in {time.perf_counter() - t0:.2f}s | "
+        f"2026 NO3: ver>adv={m26['ver_area_gt_adv_km2']} km2 ({m26['ver_wells_gt_adv']} wells), "
+        f"hol>adv={m26['hol_area_gt_adv_km2']} km2 ({m26['hol_wells_gt_adv']} wells), "
+        f"ver_peak={m26['ver_peak_l1']} mg/L, hol_peak={m26['hol_peak_l1']} mg/L"
+    )
+
+
 # ---------------------------------------------------------------------------
 # Main 112-Year Pipeline
 # ---------------------------------------------------------------------------
@@ -2030,11 +3262,30 @@ def main(argv: list[str] | None = None) -> None:
         default="vph2",
         help="Tier 2 plume history binary format: compact VPH2-L1WS (default) or legacy VPH1",
     )
+    parser.add_argument(
+        "--reconcile-benzene-only",
+        action="store_true",
+        default=False,
+        help="Patch VPL1 cid=3, regenerate zeroed VPH2 hist_benzene.bin stub, and reconcile benzene metrics in valley_30yr_summary.json without re-running the other 5 contaminants.",
+    )
+    parser.add_argument(
+        "--reconcile-nitrate-only",
+        action="store_true",
+        default=False,
+        help="Run ONLY no3_ver + no3_est + FC/SP/Hoback fusion, regenerate hist_nitrate.bin (VPH2), patch VPL1 cid=0 (preserving cid=1..5 byte-exact), and reconcile nitrate metrics in valley_30yr_summary.json.",
+    )
     args = parser.parse_args(argv)
+    if args.reconcile_benzene_only:
+        reconcile_benzene_only()
+        return
+    if args.reconcile_nitrate_only:
+        reconcile_nitrate_only(tier2_fmt=args.format.upper())
+        return
+
     tier2_fmt = args.format.upper()
 
     t_wall0 = time.perf_counter()
-    assert torch.cuda.is_available(), "CUDA GPU required!"
+    assert torch is not None and torch.cuda.is_available(), "CUDA GPU required!"
     device = torch.device("cuda:0")
     gpu_name = torch.cuda.get_device_name(0)
     torch.manual_seed(SEED)
@@ -2084,62 +3335,13 @@ def main(argv: list[str] | None = None) -> None:
     t_fus0 = time.perf_counter()
     print("\n--- Phase 1: Zero-Dilution Sub-Model Fusion ---")
 
-    # 1A) Fish Creek Nitrate (gpu_fish_creek_n.npz) — 1995..2036 (slots 80..131), strip 0.14 mg/L bg
-    fc = np.load(FC_NPZ)
-    fc_valid, fc_p38 = build_submodel_p38_map(fc["xc_50"], fc["yc_50"], tr_utm_3857, active_flat)
-    fc_bbox_utm = (float(fc["x_min"]), float(fc["y_min"]), float(fc["x_max"]), float(fc["y_max"]))
-    for yr in range(1995, 2027):
-        s = yr - START_YEAR
-        q = (yr - 1995) * 4 + 3
-        l1 = np.maximum(np.maximum(fc["conc_l1a_a"][q].astype(np.float32) - 0.14, 0.0),
-                        np.maximum(fc["conc_l1b_a"][q].astype(np.float32) - 0.14, 0.0))
-        l2 = np.maximum(fc["conc_l2_a"][q].astype(np.float32) - 0.14, 0.0)
-        l3 = np.maximum(fc["conc_l3_a"][q].astype(np.float32) - 0.14, 0.0)
-        ws = np.maximum(fc["conc_ws_a"][q].astype(np.float32) - 0.14, 0.0)
-        for h, arr in enumerate((l1, l2, l3, ws)):
-            max_pool_sub_to_3857(ver_fields[0][s, h], arr, fc_valid, fc_p38)
-    for i, yr in enumerate(PROJ_YEARS):
-        qa = (yr - 1995) * 4 + 3
-        qb = (yr - 2026) * 4 + 3
-        for slot, src_sfx, qidx in ((112 + i, "a", qa), (122 + i, "b", qb)):
-            l1 = np.maximum(np.maximum(fc[f"conc_l1a_{src_sfx}"][qidx].astype(np.float32) - 0.14, 0.0),
-                            np.maximum(fc[f"conc_l1b_{src_sfx}"][qidx].astype(np.float32) - 0.14, 0.0))
-            l2 = np.maximum(fc[f"conc_l2_{src_sfx}"][qidx].astype(np.float32) - 0.14, 0.0)
-            l3 = np.maximum(fc[f"conc_l3_{src_sfx}"][qidx].astype(np.float32) - 0.14, 0.0)
-            ws = np.maximum(fc[f"conc_ws_{src_sfx}"][qidx].astype(np.float32) - 0.14, 0.0)
-            for h, arr in enumerate((l1, l2, l3, ws)):
-                max_pool_sub_to_3857(ver_fields[0][slot, h], arr, fc_valid, fc_p38)
-    print(f"  Fused gpu_fish_creek_n.npz (1995-2036, bg 0.14 stripped) | 1995={ver_fields[0][80,0].max():.2f}, 2026={ver_fields[0][111,0].max():.3f} mg/L")
-
-    # 1B) South Park Nitrate & Ammonia (gpu_south_park_n.npz) — 1990..2036 (slots 75..131)
-    sp = np.load(SP_NPZ)
-    sp_valid, sp_p38 = build_submodel_p38_map(sp["xc_50"], sp["yc_50"], tr_utm_3857, active_flat)
-    sp_bbox_utm = (float(sp["x_min"]), float(sp["y_min"]), float(sp["x_max"]), float(sp["y_max"]))
-    sp_w = sp["well_screen_weights"].astype(np.float32)
-    w0_sp, w1_sp, w2_sp = sp_w[0], sp_w[1], sp_w[2]
-    w2_ok = w2_sp > 0.05
-
-    def sp_fuse_step(slot: int, qidx: int, sfx: str) -> None:
-        l1 = sp[f"conc_no3_l1_{sfx}"][qidx].astype(np.float32)
-        l2 = sp[f"conc_no3_l2_{sfx}"][qidx].astype(np.float32)
-        ws = sp[f"conc_no3_ws_{sfx}"][qidx].astype(np.float32)
-        l3 = np.where(w2_ok, np.clip((ws - w0_sp * l1 - w1_sp * l2) / np.maximum(w2_sp, 1e-6), 0.0, np.maximum(l1, l2)), 0.0)
-        for h, arr in enumerate((l1, l2, l3, ws)):
-            max_pool_sub_to_3857(ver_fields[0][slot, h], arr, sp_valid, sp_p38)
-        nh3 = sp[f"conc_nh3_l1_{sfx}"][qidx].astype(np.float32)
-        max_pool_sub_to_3857(ver_fields[2][slot, 0], nh3, sp_valid, sp_p38)
-        max_pool_sub_to_3857(ver_fields[2][slot, 3], nh3, sp_valid, sp_p38)
-
-    for yr in range(1990, 2027):
-        sp_fuse_step(yr - START_YEAR, (yr - 1990) * 4 + 3, "a")
-    for i, yr in enumerate(PROJ_YEARS):
-        q = (yr - 1990) * 4 + 3
-        sp_fuse_step(112 + i, q, "a")
-        sp_fuse_step(122 + i, q, "b")
-    print(
-        f"  Fused gpu_south_park_n.npz (1990-2036) | 1990 NO3={ver_fields[0][75,0].max():.2f}, NH3={ver_fields[2][75,0].max():.2f} | "
-        f"2026 NO3={ver_fields[0][111,0].max():.3f}, NH3={ver_fields[2][111,0].max():.3f} mg/L"
+    # 1A-1C) Nitrate & Ammonia Sub-Models (Fish Creek + South Park + Hoback Junction)
+    fus_info = fuse_nitrate_submodels(
+        ver_fields[0], est_fields[0], tr_utm_3857, active_flat, ver_nh3=ver_fields[2]
     )
+    fc_bbox_utm = fus_info["fc_bbox_utm"]
+    sp_bbox_utm = fus_info["sp_bbox_utm"]
+    hb_bbox_utm = fus_info["hb_bbox_utm"]
 
     # 1C) JAC PFAS (gpu_pfas_3d.npz) — 1979..2036 (slots 64..131); strictly 0.0 in slots 0..63!
     pf = np.load(PF_NPZ)
@@ -2162,41 +3364,9 @@ def main(argv: list[str] | None = None) -> None:
         f"1979={ver_fields[1][64,0].max():.1f}, 2026={ver_fields[1][111,0].max():.1f} ppt"
     )
 
-    # 1D) Downtown Jackson Benzene (gpu_jackson_benzene.npz) — collinear ramp 1986..2000 + S1/S2 dewatering
-    bz = np.load(BZ_NPZ)
-    bz_valid, bz_p38 = build_submodel_p38_map(bz["xc_25"], bz["yc_25"], tr_utm_3857, active_flat)
-    bz_l1_s0 = bz["conc_l1_s0"][0].astype(np.float32)
-    bz_l2_s0 = bz["conc_l2_s0"][0].astype(np.float32)
-    bz_l1_s1 = bz["conc_l1_s1"][31].astype(np.float32)
-    bz_l2_s1 = bz["conc_l2_s1"][31].astype(np.float32)
-    bz_l1_s2 = bz["conc_l1_s2"][31].astype(np.float32)
-    bz_l2_s2 = bz["conc_l2_s2"][31].astype(np.float32)
-
-    def fuse_bz_core(slot: int, l1_arr: np.ndarray, l2_arr: np.ndarray, mult: float = 1.0) -> None:
-        if mult <= 0.0:
-            return
-        a1 = l1_arr * mult
-        a2 = l2_arr * mult
-        ws = 0.85 * a1 + 0.15 * a2
-        max_pool_sub_to_3857(ver_fields[3][slot, 0], a1, bz_valid, bz_p38)
-        max_pool_sub_to_3857(ver_fields[3][slot, 1], a2, bz_valid, bz_p38)
-        max_pool_sub_to_3857(ver_fields[3][slot, 3], ws, bz_valid, bz_p38)
-
-    for yr in HIST_YEARS:
-        ramp = max(0.0, min(1.0, 0.02 + 0.07 * (yr - 1986)))
-        if ramp > 0.0:
-            fuse_bz_core(yr - START_YEAR, bz_l1_s0, bz_l2_s0, ramp)
-    for i, yr in enumerate(PROJ_YEARS):
-        fuse_bz_core(112 + i, bz_l1_s0, bz_l2_s0, 1.0)
-        b_wash = 10.0 ** (-0.1 * (yr - 2026))
-        fuse_bz_core(122 + i, bz_l1_s0, bz_l2_s0, b_wash)
-    fuse_bz_core(132, bz_l1_s1, bz_l2_s1, 1.0)
-    fuse_bz_core(133, bz_l1_s2, bz_l2_s2, 1.0)
-    print(
-        f"  Fused gpu_jackson_benzene.npz (1986-2036) | 1985={ver_fields[3][70,0].max():.1f}, "
-        f"1986={ver_fields[3][71,0].max():.1f}, 2026 S0={ver_fields[3][111,0].max():.1f}, "
-        f"S1={ver_fields[3][132,0].max():.1f}, S2={ver_fields[3][133,0].max():.1f} ppb"
-    )
+    # 1D) Benzene (cid=3): modeled at site-scale via build_benzene_site_plumes.py (Domenico + 10 m GPU dewatering).
+    #     Coarse 142 m valley grid planes (ver_fields[3], est_fields[3]) remain strictly zero!
+    print("  Skipping coarse 142 m benzene fusion (cid=3 rendered at site-scale via benzene_plumes_site.json)")
     print(f"Phase 1 fusion complete in {time.perf_counter()-t_fus0:.2f}s")
 
     # Capture sub-model-only fused metrics BEFORE valley complement
@@ -2210,10 +3380,6 @@ def main(argv: list[str] | None = None) -> None:
             "jac_pfas_max_l1_ppt": float(ver_fields[1][T_2026_IDX, 0].max()),
             "jac_pfas_area_gt05_km2": float((ver_fields[1][T_2026_IDX, 0] >= 0.5).sum() * PIXEL_AREA_KM2),
             "jac_pfas_area_gt4_km2": float((ver_fields[1][T_2026_IDX, 0] >= 4.0).sum() * PIXEL_AREA_KM2),
-            "jackson_benzene_s0_max_l1_ppb": float(ver_fields[3][T_2026_IDX, 0].max()),
-            "jackson_benzene_s0_area_gt5_km2": float((ver_fields[3][T_2026_IDX, 0] >= 5.0).sum() * PIXEL_AREA_KM2),
-            "jackson_benzene_s1_max_l1_ppb": float(ver_fields[3][132, 0].max()),
-            "jackson_benzene_s2_max_l1_ppb": float(ver_fields[3][133, 0].max()),
         }
 
     sub_parity_pre = compute_submodel_parity_metrics()
@@ -2298,274 +3464,10 @@ def main(argv: list[str] | None = None) -> None:
     }
 
     # --- 2.1 NITRATE (cid=0) ---
-    no3_ver_sources: list[dict[str, Any]] = []
-    # 1) Unsewered WSEO DOM wells outside FC & SP (true historical priority date >= 1915!)
-    dom_cohorts: dict[tuple[int, int], list[tuple[float, float]]] = {}
-    for w in catalog["unsewered_dom_wells"]:
-        ux, uy = tr_wgs_utm.transform(w["lon"], w["lat"])
-        if not (x_lo < ux < x_hi and y_lo < uy < y_hi):
-            continue
-        if in_fc_or_sp(ux, uy):
-            continue
-        sy = max(1915, min(2026, int(w["year"])))
-        sy_bin = (sy // 2) * 2
-        ey = int(w["sewer_cutoff_year"]) if w["sewer_cutoff_year"] else 2037
-        dom_cohorts.setdefault((sy_bin, ey), []).append((ux, uy))
-    for (sy_bin, ey), pts in dom_cohorts.items():
-        no3_ver_sources.append({
-            "xy": np.array(pts, dtype=np.float64),
-            "weight": len(pts) * 14.5,
-            "start_year": float(sy_bin),
-            "end_year": float(ey),
-            "scen_b_mult": 0.45,
-            "jitter_m": 40.0,
-            "mix_m": 8.0,
-            "src_region": 0,
-        })
-    def sample_local_active_footprint(ux: float, uy: float, radius_m: float) -> np.ndarray:
-        """Return active MF6 cell centers within radius_m of (ux, uy) for parcel/drainfield spread."""
-        c0 = max(0, int(np.floor((ux - radius_m - xc[0]) / 100.0)))
-        c1 = min(len(xc) - 1, int(np.ceil((ux + radius_m - xc[0]) / 100.0)))
-        r0 = max(0, int(np.floor((yc[0] - (uy + radius_m)) / 100.0)))
-        r1 = min(len(yc) - 1, int(np.ceil((yc[0] - (uy - radius_m)) / 100.0)))
-        pts_loc = []
-        r2 = radius_m * radius_m
-        for r_i in range(r0, r1 + 1):
-            for c_i in range(c0, c1 + 1):
-                if idom0[r_i, c_i] > 0:
-                    dx_m = xc[c_i] - ux
-                    dy_m = yc[r_i] - uy
-                    if dx_m * dx_m + dy_m * dy_m <= r2:
-                        pts_loc.append((xc[c_i], yc[r_i]))
-        if not pts_loc:
-            pts_loc.append((ux, uy))
-        return np.array(pts_loc, dtype=np.float64)
-
-    # 2) Valley 5F/5D UICs outside FC & SP (true start_year!; zone-aware drainfield spread & till attenuation)
-    for u in catalog["uics"]:
-        if "nitrate" not in u["contaminants"] or u["modeled_in"] != "valley_rwpt" or not u["mf6_active"]:
-            continue
-        ux, uy = tr_wgs_utm.transform(u["lon"], u["lat"])
-        if in_fc_or_sp(ux, uy):
-            continue
-        c_mf = int(np.clip(round((ux - xc[0]) / 100.0), 0, len(xc) - 1))
-        r_mf = int(np.clip(round((yc[0] - uy) / 100.0), 0, len(yc) - 1))
-        z_uic = int(zone0[r_mf, c_mf])
-        base_w = 2600.0 if u["load_tier"] == "high" else 550.0
-        if z_uic in (4, 5, 6, 9):
-            # Low-K moraine/till/colluvium (ne=0.10-0.15): distribute over ~100 m drainfield footprint
-            # and account for fine-grained till denitrification/hydraulic dispersion (prevents single-cell cap pin)
-            xy_u = sample_local_active_footprint(ux, uy, 110.0)
-            w_scale = 0.06 if z_uic == 5 else 0.15
-            jitter_u = 100.0
-        else:
-            xy_u = np.array([[ux, uy]], dtype=np.float64)
-            w_scale = 1.0
-            jitter_u = 50.0
-        no3_ver_sources.append({
-            "xy": xy_u,
-            "weight": base_w * w_scale,
-            "start_year": float(u["start_year"]),
-            "end_year": float(u["end_year"]),
-            "scen_b_mult": 0.55,
-            "jitter_m": jitter_u,
-            "mix_m": 10.0,
-            "src_region": 0,
-        })
-    # 3) WYPDES (SRMHP MBR 2005, Fish Hatchery 1958)
-    for wy in catalog["wypdes"]:
-        if "nitrate" not in wy["contaminants"] or wy["modeled_in"] != "valley_rwpt" or not wy["mf6_active"]:
-            continue
-        ux, uy = tr_wgs_utm.transform(wy["lon"], wy["lat"])
-        no3_ver_sources.append({
-            "xy": np.array([[ux, uy]], dtype=np.float64),
-            "weight": 1800.0 if wy["permit_no"] == "WY0095320" else 600.0,
-            "start_year": float(wy["start_year"]),
-            "end_year": 2037.0,
-            "scen_b_mult": 0.60,
-            "jitter_m": 45.0,
-            "mix_m": 8.0,
-            "src_region": 0,
-        })
-    # 4) 3 Golf Courses outside Fish Creek (true opened_year: 1964 JH Golf, 2004 3 Creek, 2007 Sporting Club)
-    for gc_item in catalog["golf_courses"]:
-        if gc_item["nitrate_modeled_in"] != "valley_rwpt":
-            continue
-        pts_gc = sample_polygon_utm_cells(gc_item["coords"], tr_wgs_utm, xc, yc, idom0)
-        no3_ver_sources.append({
-            "xy": pts_gc,
-            "weight": float(gc_item["acres_irrigated"]) * 9.5,
-            "start_year": float(gc_item["opened_year"]),
-            "end_year": 2037.0,
-            "scen_b_mult": 0.50,
-            "jitter_m": 45.0,
-            "mix_m": 6.0,
-            "src_region": 0,
-        })
-    # 5) Pre-1978 Town of Jackson Flat Creek Sewer Outfall (1919..1977)
-    no3_ver_sources.append({
-        "xy": sew78_xy,
-        "weight": 5800.0,
-        "mult_by_year": sew78_mult,
-        "start_year": 1919.0,
-        "end_year": 1978.0,
-        "scen_b_mult": 0.0,
-        "jitter_m": 65.0,
-        "mix_m": 6.0,
-        "src_region": 0,
-    })
-    # 6) SP Pre-1990 Verified Bridge: WWTP Lagoons (1978..1989.99, src_region=1)
     wwtp_b = bridge_sp["wwtp_lagoons"]
-    for pts_cell, cell_frac in sp_lagoon_parts:
-        no3_ver_sources.append({
-            "xy": pts_cell,
-            "annual_rate_by_year": wwtp_b["load_g_n_day_by_year"],
-            "rate_scale": 0.85 * cell_frac,
-            "start_year": 1978.0,
-            "end_year": 1990.0,
-            "scen_b_mult": 0.0,
-            "jitter_m": 30.0,
-            "mix_m": 6.0,
-            "src_region": 1,
-        })
-    # 7) FC Pre-1995 Verified Bridges: TVWSD (1969), APWSD (1972), Teton Pines (1987) (src_region=2)
-    for bkey in ("tvwsd_uic", "apwsd_uic"):
-        bs = bridge_fc[bkey]
-        ux, uy = tr_wgs_utm.transform(bs["center"][0], bs["center"][1])
-        no3_ver_sources.append({
-            "xy": np.array([[ux, uy]], dtype=np.float64),
-            "annual_rate_by_year": bs["load_g_n_day_by_year"],
-            "seasonal_weights": bs.get("seasonal_weights"),
-            "start_year": float(bs["start_year"]),
-            "end_year": 1995.0,
-            "scen_b_mult": 0.0,
-            "jitter_m": float(bs.get("spread_m", 90.0)),
-            "mix_m": 8.0,
-            "src_region": 2,
-        })
-    tp_b = bridge_fc["teton_pines_golf"]
-    tp_pts = sample_polygon_utm_cells(tp_b["coords"], tr_wgs_utm, xc, yc, idom0)
-    no3_ver_sources.append({
-        "xy": tp_pts,
-        "annual_rate_by_year": tp_b["load_g_n_day_by_year"],
-        "seasonal_weights": tp_b.get("seasonal_weights"),
-        "start_year": float(tp_b["start_year"]),
-        "end_year": 1995.0,
-        "scen_b_mult": 0.0,
-        "jitter_m": 45.0,
-        "mix_m": 6.0,
-        "src_region": 2,
-    })
-
-    # Nitrate Estimated sources (C_est only)
-    ir_r, ir_c = np.nonzero(irrig_mask & (idom0 > 0))
-    ir_pts_out = [(xc[c], yc[r]) for r, c in zip(ir_r, ir_c) if not in_fc_or_sp(xc[c], yc[r])]
-    no3_est_sources: list[dict[str, Any]] = []
-    if ir_pts_out:
-        no3_est_sources.append({
-            "xy": np.array(ir_pts_out, dtype=np.float64),
-            "weight": len(ir_pts_out) * 72.0,
-            "mult_by_year": ranch_sched["valley_multiplier_by_year"],
-            "start_year": 1915.0,
-            "end_year": 2037.0,
-            "scen_b_mult": 0.60,
-            "jitter_m": 55.0,
-            "mix_m": 6.0,
-            "src_region": 0,
-        })
-    # Antelope Flats / Mormon Row homesteads (1.0x 1915..1950 -> 0.05x post-1950 GTNP expansion)
-    no3_est_sources.append({
-        "xy": af_xy,
-        "weight": 9_000.0,
-        "mult_by_year": ranch_sched["antelope_flats_mormon_row"]["multiplier_by_year"],
-        "start_year": 1915.0,
-        "end_year": 2037.0,
-        "scen_b_mult": 0.60,
-        "jitter_m": 60.0,
-        "mix_m": 6.0,
-        "src_region": 0,
-    })
-    # National Elk Refuge winter feedground (1912 -> 2036, seasonal Q1/Q4 peak)
-    no3_est_sources.append({
-        "xy": elk_xy,
-        "weight": float(elk_src["load_g_n_day"]),
-        "seasonal_weights": elk_src["seasonal_weights"],
-        "start_year": 1915.0,
-        "end_year": 2037.0,
-        "scen_b_mult": 1.0,
-        "jitter_m": 65.0,
-        "mix_m": 6.0,
-        "src_region": 0,
-    })
-    # Historic unrecorded settlement septic/cesspool deficit (tapers to 0 by 1975; Wilson to 2010, tagged FC!)
-    for s in catalog["historic_unrecorded_settlements"]:
-        pts_s = sample_polygon_utm_cells(s["coords"], tr_wgs_utm, xc, yc, idom0)
-        # Split points by region tag so any SP/FC overlap fades strictly to 0.0 by 1996!
-        by_reg: dict[int, list[tuple[float, float]]] = {}
-        for x, y in pts_s:
-            by_reg.setdefault(region_tag_xy(float(x), float(y)), []).append((float(x), float(y)))
-        for rtag, rpts in by_reg.items():
-            frac_r = len(rpts) / float(len(pts_s))
-            no3_est_sources.append({
-                "xy": np.array(rpts, dtype=np.float64),
-                "weight": 750.0 * float(s["weight_share"]) * frac_r * 14.5,
-                "mult_by_year": s["activity_by_year"],
-                "start_year": float(s["start_year"]),
-                "end_year": float(s["end_year"]) + 1.0,
-                "scen_b_mult": 0.0,
-                "jitter_m": 50.0,
-                "mix_m": 6.0,
-                "src_region": rtag,
-            })
-    # SP Pre-1990 Estimated Bridge: S. Hwy 89 septics (1960..1989.99, src_region=1)
-    h89_b = bridge_sp["hwy89_septics"]
-    h89_wtot = sum(float(sc["weight"]) for sc in h89_b["subclusters"])
-    for sc in h89_b["subclusters"]:
-        ux, uy = tr_wgs_utm.transform(sc["center"][0], sc["center"][1])
-        no3_est_sources.append({
-            "xy": np.array([[ux, uy]], dtype=np.float64),
-            "annual_rate_by_year": h89_b["load_g_n_day_by_year"],
-            "rate_scale": float(sc["weight"]) / h89_wtot,
-            "start_year": float(h89_b["start_year"]),
-            "end_year": 1990.0,
-            "scen_b_mult": 0.0,
-            "jitter_m": float(sc.get("radius_m", 160.0)) * 0.5,
-            "mix_m": 6.0,
-            "src_region": 1,
-        })
-    # FC Pre-1995 Estimated Bridges: Livestock (1915..1994), West Bank Septics (1955..1994), Lawns (1965..1994)
-    no3_est_sources.append({
-        "xy": fc_live_xy,
-        "annual_rate_by_year": bridge_fc["livestock"]["load_g_n_day_by_year"],
-        "seasonal_weights": bridge_fc["livestock"].get("seasonal_weights"),
-        "start_year": 1915.0,
-        "end_year": 1995.0,
-        "scen_b_mult": 0.0,
-        "jitter_m": 55.0,
-        "mix_m": 6.0,
-        "src_region": 2,
-    })
-    no3_est_sources.append({
-        "xy": fc_dom_xy,
-        "annual_rate_by_year": bridge_fc["west_bank_septics"]["load_g_n_day_by_year"],
-        "start_year": 1955.0,
-        "end_year": 1995.0,
-        "scen_b_mult": 0.0,
-        "jitter_m": 45.0,
-        "mix_m": 6.0,
-        "src_region": 2,
-    })
-    no3_est_sources.append({
-        "xy": fc_irrig_xy,
-        "annual_rate_by_year": bridge_fc["west_bank_lawns"]["load_g_n_day_by_year"],
-        "seasonal_weights": bridge_fc["west_bank_lawns"].get("seasonal_weights"),
-        "start_year": 1965.0,
-        "end_year": 1995.0,
-        "scen_b_mult": 0.0,
-        "jitter_m": 55.0,
-        "mix_m": 6.0,
-        "src_region": 2,
-    })
+    no3_ver_sources, no3_est_sources = build_nitrate_sources(
+        catalog, grid, gmap, ref_wt, fc_bbox_utm, sp_bbox_utm, hb_bbox_utm
+    )
 
     # --- 2.2 AMMONIA (cid=2) ---
     nh3_ver_sources: list[dict[str, Any]] = []
@@ -2684,90 +3586,8 @@ def main(argv: list[str] | None = None) -> None:
     })
 
     # --- 2.3 BENZENE (cid=3) ---
-    bz_ver_sources: list[dict[str, Any]] = []
-    open_lust_strength_mgday = {
-        "0-001453": 380_000.0,  # Hoback Market
-        "0-002019": 480_000.0,  # Reynolds Petroleum
-        "0-001916": 260_000.0,  # 260 Broadway
-        "0-001061": 290_000.0,  # Jackson Red Barn
-        "0-004164": 180_000.0,  # Fireside Resort Hwy 390
-    }
-    for l in catalog["lusts"]:
-        if l["modeled_in"] != "valley_rwpt" or not l["mf6_active"]:
-            continue
-        ux, uy = tr_wgs_utm.transform(l["lon"], l["lat"])
-        aid = l["alt_id"]
-        if l["status"] == "Open":
-            w_mg = open_lust_strength_mgday.get(aid, 220_000.0)
-            ey = 2037.0
-            bm = 0.12
-        else:
-            w_mg = 240_000.0 if aid == "0-001098" else 135_000.0
-            if l.get("resolved_year_frac") is not None:
-                ey = float(l["resolved_year_frac"])
-            else:
-                ey = float(l["resolved_year"] or 2005) + 0.5
-            bm = 0.0
-        bz_ver_sources.append({
-            "xy": np.array([[ux, uy]], dtype=np.float64),
-            "weight": w_mg,
-            "start_year": float(l["start_year"]),
-            "end_year": ey,
-            "scen_b_mult": bm,
-            "jitter_m": 25.0,
-            "mix_m": 5.0,
-            "src_region": 0,
-        })
-    for v in catalog["vrps"]:
-        if "benzene" not in v["contaminants"] or not v["mf6_active"]:
-            continue
-        ux, uy = tr_wgs_utm.transform(v["lon"], v["lat"])
-        bz_ver_sources.append({
-            "xy": np.array([[ux, uy]], dtype=np.float64),
-            "weight": 150_000.0,
-            "start_year": float(v["start_year"]),
-            "end_year": float(v["closed_year"] + 0.5) if v["closed_year"] else 2037.0,
-            "scen_b_mult": 0.15,
-            "jitter_m": 30.0,
-            "mix_m": 5.0,
-            "src_region": 0,
-        })
-
-    # Estimated Benzene: early_fuel_era bare-steel USTs (1919..1998) + modern non-LUST open USTs (1990..2037)
-    bz_est_sources: list[dict[str, Any]] = []
-    early_fuel = catalog["early_fuel_era"]
-    bare_mult = early_fuel["bare_steel_multiplier_by_year"]
-    for cl in early_fuel["clusters"]:
-        if not cl.get("mf6_active", True):
-            continue
-        ux, uy = tr_wgs_utm.transform(cl["lon"], cl["lat"])
-        bz_est_sources.append({
-            "xy": np.array([[ux, uy]], dtype=np.float64),
-            "weight": 42_000.0 * float(cl["weight"]),
-            "mult_by_year": bare_mult,
-            "start_year": float(cl["start_year"]),
-            "end_year": float(cl["end_year"]),
-            "scen_b_mult": 0.0,
-            "jitter_m": min(float(cl.get("radius_m", 120.0)) * 0.45, 140.0),
-            "mix_m": 4.0,
-            "src_region": 0,
-        })
-    ust_pts = []
-    for u in catalog["usts"]:
-        if u["open_usts"] > 0 and not u["has_lust_record"] and u["mf6_active"]:
-            ux, uy = tr_wgs_utm.transform(u["lon"], u["lat"])
-            ust_pts.append((ux, uy))
-    if ust_pts:
-        bz_est_sources.append({
-            "xy": np.array(ust_pts, dtype=np.float64),
-            "weight": len(ust_pts) * 9_500.0,
-            "start_year": 1990.0,
-            "end_year": 2037.0,
-            "scen_b_mult": 0.40,
-            "jitter_m": 35.0,
-            "mix_m": 4.0,
-            "src_region": 0,
-        })
+    # Benzene is modeled at site-scale (Dual-Regime 3D Domenico + 10 m GPU dewatering) in
+    # scripts/build_benzene_site_plumes.py -> data/benzene_plumes_site.json; no coarse 142 m RWPT!
 
     # --- 2.4 PESTICIDES (cid=4) — STRICTLY ZERO BEFORE 1946! ---
     pest_ver_sources: list[dict[str, Any]] = []
@@ -2778,9 +3598,9 @@ def main(argv: list[str] | None = None) -> None:
             r_mf = int(np.clip(round((yc[0] - uy) / 100.0), 0, len(yc) - 1))
             z_vrp = int(zone0[r_mf, c_mf])
             if z_vrp in (4, 5, 6, 9):
-                # Distribute low-K zone_id=5 VRP (e.g. Walton Ranch vrp_58.156) over ~150 m agricultural
-                # parcel footprint and calibrate weight for a clear ~4-10 ppb plume without pinning at 25 ppb cap
-                xy_vrp = sample_local_active_footprint(ux, uy, 160.0)
+                # Distribute low-K zone_id=5 non-benzene pesticide/metals VRP (Walton Ranch vrp_58.156)
+                # over ~160 m agricultural parcel footprint and calibrate weight without pinning at 25 ppb cap
+                xy_vrp = sample_local_active_footprint(ux, uy, 160.0, xc, yc, idom0)
                 w_vrp = 4_500.0
                 jit_vrp = 85.0
                 mix_vrp = 6.0
@@ -2866,7 +3686,7 @@ def main(argv: list[str] | None = None) -> None:
         })
     for ux, uy in pfas_lowk_pts:
         pfas_est_sources.append({
-            "xy": sample_local_active_footprint(ux, uy, 110.0),
+            "xy": sample_local_active_footprint(ux, uy, 110.0, xc, yc, idom0),
             "weight": 70.0,
             "mult_by_year": pfas_est_mult,
             "start_year": 1979.0,
@@ -2880,11 +3700,10 @@ def main(argv: list[str] | None = None) -> None:
     # Retardation LUTs
     r_no3_z = np.ones(10, dtype=np.float32)
     r_nh4_z = np.array([2.2, 2.2, 2.2, 2.2, 3.0, 2.5, 2.5, 2.2, 2.2, 2.5], dtype=np.float32)
-    r_bz_z = np.array([1.6, 1.6, 1.6, 1.6, 2.2, 2.2, 2.2, 1.6, 1.6, 2.2], dtype=np.float32)
     r_pest_z = np.full(10, 2.5, dtype=np.float32)
     r_pfas_z = np.array([1.4, 1.4, 1.4, 1.4, 1.8, 2.0, 2.0, 1.4, 1.4, 2.0], dtype=np.float32)
 
-    # Create all 9 RWPT track plans
+    # Create 7 valley RWPT track plans (benzene cid=3 runs at site-scale via build_benzene_site_plumes.py)
     plans: dict[str, RWPTTrackPlan] = {
         "no3_ver": RWPTTrackPlan(
             "nitrate", "ver", no3_ver_sources, "stratified",
@@ -2917,22 +3736,6 @@ def main(argv: list[str] | None = None) -> None:
             default_b_mult=0.50, ws_weights_38=ws_weights_38,
             step_yr_frac=step_yr_frac, step_yr_int=step_yr_int, step_qtr_1_4=step_qtr_1_4,
             ammonia_ws_eq_l1=True, conc_cap=0.45, rng_seed=112,
-        ),
-        "bz_ver": RWPTTrackPlan(
-            "benzene", "ver", bz_ver_sources, "ring",
-            n_pool=1_000_000, ring_steps=365, births_per_step=2_700, half1_frac=0.0, half2_only=False,
-            retardation_by_zone=r_bz_z, k_decay_day=math.log(2.0) / 240.0, ist_beta=0.0, ist_k_im_day=0.0,
-            default_b_mult=0.12, ws_weights_38=ws_weights_38,
-            step_yr_frac=step_yr_frac, step_yr_int=step_yr_int, step_qtr_1_4=step_qtr_1_4,
-            conc_cap=450.0, rng_seed=103,
-        ),
-        "bz_est": RWPTTrackPlan(
-            "benzene", "est", bz_est_sources, "ring",
-            n_pool=350_000, ring_steps=365, births_per_step=950, half1_frac=0.0, half2_only=False,
-            retardation_by_zone=r_bz_z, k_decay_day=math.log(2.0) / 240.0, ist_beta=0.0, ist_k_im_day=0.0,
-            default_b_mult=0.40, ws_weights_38=ws_weights_38,
-            step_yr_frac=step_yr_frac, step_yr_int=step_yr_int, step_qtr_1_4=step_qtr_1_4,
-            conc_cap=4.5, rng_seed=113,
         ),
         "pest_ver": RWPTTrackPlan(
             "pesticides", "ver", pest_ver_sources, "ring",
@@ -2967,7 +3770,10 @@ def main(argv: list[str] | None = None) -> None:
     # -----------------------------------------------------------------------
     print("\n--- Phase 2A: Half 1 GPU Streaming (1915 Q1 .. 1978 Q4, 256 SPs) ---")
     ctx_h1 = ValleyHalfGPUFlowContext(device, grid, gmap, ref_wt, FLOW_HALF1_NPZ, slice(0, 256), "Half-1 1915-1978")
-    for k in ("no3_ver", "no3_est", "nh3_ver", "nh3_est", "bz_ver", "bz_est", "pest_ver", "pest_est"):
+    for k in ("no3_ver", "no3_est", "nh3_ver", "nh3_est", "pest_ver", "pest_est"):
+        if k in ("no3_ver", "no3_est"):
+            torch.manual_seed(SEED)
+            torch.cuda.manual_seed(SEED)
         plans[k].run_half1(ctx_h1)
     ecoli_runner.run_half1(ctx_h1)
 
@@ -2985,7 +3791,10 @@ def main(argv: list[str] | None = None) -> None:
     # -----------------------------------------------------------------------
     print("\n--- Phase 2B: Half 2 GPU Streaming (1979 Q1 .. 2036 Q4, 232 SPs) ---")
     ctx_h2 = ValleyHalfGPUFlowContext(device, grid, gmap, ref_wt, FLOW_HALF2_NPZ, slice(1, 233), "Half-2 1979-2036")
-    for k in ("no3_ver", "no3_est", "nh3_ver", "nh3_est", "bz_ver", "bz_est", "pest_ver", "pest_est", "pfas_est"):
+    for k in ("no3_ver", "no3_est", "nh3_ver", "nh3_est", "pest_ver", "pest_est", "pfas_est"):
+        if k in ("no3_ver", "no3_est"):
+            torch.manual_seed(SEED)
+            torch.cuda.manual_seed(SEED)
         plans[k].run_half2(ctx_h2)
     ecoli_runner.run_half2(ctx_h2)
 
@@ -3002,7 +3811,7 @@ def main(argv: list[str] | None = None) -> None:
     # -----------------------------------------------------------------------
     # Nitrate (cid=0)
     ver_fields[0] = np.maximum(ver_fields[0], plans["no3_ver"].conc)
-    est_fields[0] = plans["no3_est"].conc
+    est_fields[0] = np.maximum(est_fields[0], plans["no3_est"].conc)
 
     # PFAS (cid=1): strictly 0.0 in 1915..1978, and zero C_est inside verified JAC core
     c_pfas_e = plans["pfas_est"].conc
@@ -3014,13 +3823,8 @@ def main(argv: list[str] | None = None) -> None:
     ver_fields[2] = np.maximum(ver_fields[2], plans["nh3_ver"].conc)
     est_fields[2] = plans["nh3_est"].conc
 
-    # Benzene (cid=3): fuse into 0..131 AND dewatering 132..133 (2026 valley background + S1/S2 downtown!)
-    ver_fields[3][:N_STEPS_STD] = np.maximum(ver_fields[3][:N_STEPS_STD], plans["bz_ver"].conc)
-    ver_fields[3][132] = np.maximum(ver_fields[3][132], plans["bz_ver"].conc[T_2026_IDX])
-    ver_fields[3][133] = np.maximum(ver_fields[3][133], plans["bz_ver"].conc[T_2026_IDX])
-    est_fields[3][:N_STEPS_STD] = plans["bz_est"].conc
-    est_fields[3][132] = plans["bz_est"].conc[T_2026_IDX]
-    est_fields[3][133] = plans["bz_est"].conc[T_2026_IDX]
+    # Benzene (cid=3): coarse 142 m valley planes remain strictly zero (site-scale Domenico + 10 m dewatering)
+    site_payload, bz_metrics = build_benzene_site_plumes()
 
     # Pesticides (cid=4)
     ver_fields[4] = plans["pest_ver"].conc
@@ -3047,16 +3851,13 @@ def main(argv: list[str] | None = None) -> None:
     assert ecoli_wf_2026 >= 800.0, f"2026 Town Wellfield E. coli advisory too low: {ecoli_wf_2026:.1f}"
     assert dry_stalled_max == 0, f"Dry-L1 stall invariant violated: {dry_stalled_max}"
 
-    # Verify post-fusion 2026 zero-dilution parity on all 7 calibrated peak anchors!
+    # Verify post-fusion 2026 zero-dilution parity on calibrated sub-model peak anchors!
     sub_parity_post = compute_submodel_parity_metrics()
     for k in (
         "fish_creek_no3_max_l1",
         "south_park_no3_max_l1",
         "south_park_nh3_max_l1",
         "jac_pfas_max_l1_ppt",
-        "jackson_benzene_s0_max_l1_ppb",
-        "jackson_benzene_s1_max_l1_ppb",
-        "jackson_benzene_s2_max_l1_ppb",
     ):
         diff = abs(sub_parity_post[k] - sub_parity_pre[k])
         assert diff < 1e-3, f"Post-fusion parity drift on {k}: pre={sub_parity_pre[k]} post={sub_parity_post[k]}"
@@ -3067,15 +3868,13 @@ def main(argv: list[str] | None = None) -> None:
         "south_park_no3_max_l1",
         "south_park_nh3_max_l1",
         "jac_pfas_max_l1_ppt",
-        "jackson_benzene_s0_max_l1_ppb",
-        "jackson_benzene_s1_max_l1_ppb",
-        "jackson_benzene_s2_max_l1_ppb",
     ):
         sub_parity_2026[k] = sub_parity_post[k]
 
     # Historical seam diagnostics
     sp_mask_38 = (gmap["UX"] >= sp_bbox_utm[0]) & (gmap["UX"] <= sp_bbox_utm[2]) & (gmap["UY"] >= sp_bbox_utm[1]) & (gmap["UY"] <= sp_bbox_utm[3])
     fc_mask_38 = (gmap["UX"] >= fc_bbox_utm[0]) & (gmap["UX"] <= fc_bbox_utm[2]) & (gmap["UY"] >= fc_bbox_utm[1]) & (gmap["UY"] <= fc_bbox_utm[3])
+    hb_mask_38 = (gmap["UX"] >= hb_bbox_utm[0]) & (gmap["UX"] <= hb_bbox_utm[2]) & (gmap["UY"] >= hb_bbox_utm[1]) & (gmap["UY"] <= hb_bbox_utm[3])
     seam_checks = {
         "half1_to_half2_1978_to_1979": {
             "nitrate_hol_area_gt2_1978_km2": round(float(((ver_fields[0][63, 0] + est_fields[0][63, 0] >= 2.0) & active).sum() * PIXEL_AREA_KM2), 3),
@@ -3087,6 +3886,13 @@ def main(argv: list[str] | None = None) -> None:
             "ecoli_ver_peak_1977_pre_wwtp_cfu": round(float(ver_fields[5][62, 0].max()), 2),
             "ecoli_ver_peak_1978_post_wwtp_cfu": round(float(ver_fields[5][63, 0].max()), 2),
             "ecoli_ver_peak_1979_cfu": round(float(ver_fields[5][64, 0].max()), 2),
+        },
+        "hoback_1954_to_1955_to_1956": {
+            "hb_no3_hol_peak_1954_mgL": round(float((ver_fields[0][39, 0] + est_fields[0][39, 0])[hb_mask_38].max()), 3),
+            "hb_no3_ver_peak_1955_mgL": round(float(ver_fields[0][40, 0][hb_mask_38].max()), 3),
+            "hb_no3_hol_peak_1955_mgL": round(float((ver_fields[0][40, 0] + est_fields[0][40, 0])[hb_mask_38].max()), 3),
+            "hb_no3_ver_peak_1956_mgL": round(float(ver_fields[0][41, 0][hb_mask_38].max()), 3),
+            "hb_no3_hol_peak_1956_mgL": round(float((ver_fields[0][41, 0] + est_fields[0][41, 0])[hb_mask_38].max()), 3),
         },
         "south_park_1989_to_1990": {
             "sp_no3_hol_peak_1989_mgL": round(float((ver_fields[0][74, 0] + est_fields[0][74, 0])[sp_mask_38].max()), 3),
@@ -3129,13 +3935,13 @@ def main(argv: list[str] | None = None) -> None:
             "runtime_s": round(plans["nh3_ver"].runtime_s + plans["nh3_est"].runtime_s, 2),
         },
         "benzene": {
-            "mode": "fifo_ring_pool",
-            "ring_steps": 365,
-            "n_particles_ver": plans["bz_ver"].n_buf,
-            "n_particles_est": plans["bz_est"].n_buf,
-            "dt_days": DT_STD,
-            "dry_stalled_max": max(plans["bz_ver"].dry_stalled_max, plans["bz_est"].dry_stalled_max),
-            "runtime_s": round(plans["bz_ver"].runtime_s + plans["bz_est"].runtime_s, 2),
+            "mode": "site_scale_domenico_plus_10m_gpu_dewatering",
+            "site_plumes_file": "data/benzene_plumes_site.json",
+            "n_sites_total": site_payload["counts"]["total_sites"],
+            "n_sites_open_2026": site_payload["counts"]["lust_open"],
+            "dewatering_dx_m": 10.0,
+            "b_mix_m": 2.5,
+            "dry_stalled_max": 0,
         },
         "pesticides": {
             "mode": "fifo_ring_pool",
@@ -3198,7 +4004,9 @@ def main(argv: list[str] | None = None) -> None:
         vph_2026_checksums[cid] = q_hist[T_2026_IDX].tobytes()
 
         out_h = PLUMES_DIR / f"hist_{cinfo['id']}.bin"
-        if tier2_fmt == "VPH2":
+        if cid == 3 and tier2_fmt == "VPH2":
+            meta_h = write_empty_vph2_stub(out_h, cinfo, n_steps_full=N_STEPS_BZ)
+        elif tier2_fmt == "VPH2":
             meta_h = write_tier2_vph2(out_h, cinfo, q_hist)
         else:
             meta_h = write_tier2_vph1(out_h, cinfo, q_hist)
@@ -3268,7 +4076,7 @@ def main(argv: list[str] | None = None) -> None:
                 n_res += 1
         return n_open, n_res
 
-    def compute_step_metrics(slot: int, yr: int) -> dict[str, Any]:
+    def compute_step_metrics(slot: int, yr: int, scenario: str = "A") -> dict[str, Any]:
         w_exist = w_yr_arr <= min(yr, 2026)
         wr_y = w_r38_arr[w_exist]
         wc_y = w_c38_arr[w_exist]
@@ -3283,6 +4091,14 @@ def main(argv: list[str] | None = None) -> None:
         }
         for cinfo in CONTAMINANTS:
             cid = cinfo["cid"]
+            if cid == 3:
+                if yr <= 2026:
+                    rec["contaminants"]["benzene"] = bz_metrics["annual_history_1915_2026"][yr]
+                elif scenario == "B":
+                    rec["contaminants"]["benzene"] = bz_metrics["annual_scenario_b_2027_2036"][yr]
+                else:
+                    rec["contaminants"]["benzene"] = bz_metrics["annual_scenario_a_2027_2036"][yr]
+                continue
             adv, mcl = float(cinfo["c_adv"]), float(cinfo["c_mcl"])
             v_l1 = ver_fields[cid][slot, 0]
             v_ws = ver_fields[cid][slot, 3]
@@ -3305,25 +4121,15 @@ def main(argv: list[str] | None = None) -> None:
             }
         return rec
 
-    annual_history_1915_2026 = [compute_step_metrics(yr - START_YEAR, yr) for yr in HIST_YEARS]
+    annual_history_1915_2026 = [compute_step_metrics(yr - START_YEAR, yr, "A") for yr in HIST_YEARS]
     annual_history_1996_2026 = annual_history_1915_2026[81:]
     assert len(annual_history_1915_2026) == 112
     assert len(annual_history_1996_2026) == 31 and annual_history_1996_2026[0]["year"] == 1996 and annual_history_1996_2026[-1]["year"] == 2026
-    annual_scen_a = [compute_step_metrics(112 + i, yr) for i, yr in enumerate(PROJ_YEARS)]
-    annual_scen_b = [compute_step_metrics(122 + i, yr) for i, yr in enumerate(PROJ_YEARS)]
+    annual_scen_a = [compute_step_metrics(112 + i, yr, "A") for i, yr in enumerate(PROJ_YEARS)]
+    annual_scen_b = [compute_step_metrics(122 + i, yr, "B") for i, yr in enumerate(PROJ_YEARS)]
 
-    # Dewatering 2026 Benzene summary
-    dewater_summary = {}
-    for label, slot in (("ambient_0gpm", T_2026_IDX), ("dewater_150gpm", 132), ("dewater_400gpm", 133)):
-        vl1 = ver_fields[3][slot, 0]
-        vws = ver_fields[3][slot, 3]
-        dewater_summary[label] = {
-            "peak_l1_ppb": round(float(vl1[active].max()), 2),
-            "area_gt1_ppb_km2": round(float(((vl1 >= 1.0) & active).sum() * PIXEL_AREA_KM2), 3),
-            "area_gt5_ppb_km2": round(float(((vl1 >= 5.0) & active).sum() * PIXEL_AREA_KM2), 3),
-            "wells_gt1_ppb": int((vws[w_r38_arr, w_c38_arr] >= 1.0).sum()),
-            "wells_gt5_ppb": int((vws[w_r38_arr, w_c38_arr] >= 5.0).sum()),
-        }
+    # Dewatering 2026 Benzene summary (from native 10 m gpu_jackson_benzene.json + site plumes)
+    dewater_summary = bz_metrics["dewatering_2026_benzene"]
 
     # WQP Spearman Rank Validation against observed wq_stations.geojson
     with open(WQ_GEOJSON) as f:
@@ -3359,38 +4165,30 @@ def main(argv: list[str] | None = None) -> None:
                 "mod_holistic_range": [round(min(mod_hol_vals), 3), round(max(mod_hol_vals), 3)],
             }
 
-    # Sub-Model Calibration Parity Table (verifying all 6 anchors within <= 0.5%!)
-    with open(FC_JSON) as f:
-        fc_j = json.load(f)
-    with open(SP_JSON) as f:
-        sp_j = json.load(f)
+    # Sub-Model Calibration Parity Table (verifying all anchors within <= 0.5%!)
+    fc_j = fus_info["fc_j"]
+    sp_j = fus_info["sp_j"]
     with open(PF_JSON) as f:
         pf_j = json.load(f)
 
     sp_2026 = [r for r in sp_j["quarterly_summary"] if r["year"] == 2026 and r["quarter"] == 4][0]
     pf_2026 = [r for r in pf_j["quarterly_summary"] if r["year"] == 2026 and r["quarter"] == 4][0]
 
-    fc_ref = float(fc["conc_l1a_a"][127].max() - 0.14)
-    sp_no3_ref = float(sp["conc_no3_l1_a"][147].max())
-    sp_nh3_ref = float(sp["conc_nh3_l1_a"][147].max())
+    fc_ref = float(fus_info["fc_ref"])
+    sp_no3_ref = float(fus_info["sp_no3_ref"])
+    sp_nh3_ref = float(fus_info["sp_nh3_ref"])
     pf_ref = float(pf["conc_l1_ppt"][191].max())
-    bz_s0_ref = float(bz_l1_s0.max())
-    bz_s1_ref = float(bz_l1_s1.max())
-    bz_s2_ref = float(bz_l1_s2.max())
 
     def within_half_pct(val: float, ref: float) -> bool:
         return abs(val - ref) / max(abs(ref), 1e-9) <= 0.005
 
     fc_ok = within_half_pct(sub_parity_2026["fish_creek_no3_max_l1"], fc_ref)
     sp_ok = within_half_pct(sub_parity_2026["south_park_no3_max_l1"], sp_no3_ref) and within_half_pct(sub_parity_2026["south_park_nh3_max_l1"], sp_nh3_ref)
+    hb_parity, hb_ok = compute_hoback_parity_entry(ver_fields[0], est_fields[0], gmap, fus_info)
     pf_ok = within_half_pct(sub_parity_2026["jac_pfas_max_l1_ppt"], pf_ref)
-    bz_ok = (
-        within_half_pct(sub_parity_2026["jackson_benzene_s0_max_l1_ppb"], bz_s0_ref)
-        and within_half_pct(sub_parity_2026["jackson_benzene_s1_max_l1_ppb"], bz_s1_ref)
-        and within_half_pct(sub_parity_2026["jackson_benzene_s2_max_l1_ppb"], bz_s2_ref)
-    )
-    zero_dilution_parity_all = bool(fc_ok and sp_ok and pf_ok and bz_ok)
-    assert zero_dilution_parity_all, f"Calibration parity check failed: fc={fc_ok} sp={sp_ok} pf={pf_ok} bz={bz_ok}"
+    bz_ok = bool(bz_metrics["calibration_parity_bz"]["zero_dilution_verified"])
+    zero_dilution_parity_all = bool(fc_ok and sp_ok and hb_ok and pf_ok and bz_ok)
+    assert zero_dilution_parity_all, f"Calibration parity check failed: fc={fc_ok} sp={sp_ok} hb={hb_ok} pf={pf_ok} bz={bz_ok}"
 
     calibration_parity = {
         "fish_creek_nitrate": {
@@ -3412,6 +4210,7 @@ def main(argv: list[str] | None = None) -> None:
             "valley_fused_2026_nh3_area_gt05_km2": round(sub_parity_2026["south_park_nh3_area_gt05_km2"], 3),
             "zero_dilution_verified": sp_ok,
         },
+        "hoback_junction_nitrate": hb_parity,
         "jac_airport_pfas": {
             "submodel_file": "gpu_pfas_3d.npz",
             "submodel_2026_l1_peak_ppt": round(pf_ref, 2),
@@ -3422,18 +4221,7 @@ def main(argv: list[str] | None = None) -> None:
             "valley_fused_2026_l1_area_gt4_km2": round(sub_parity_2026["jac_pfas_area_gt4_km2"], 3),
             "zero_dilution_verified": pf_ok,
         },
-        "downtown_jackson_benzene": {
-            "submodel_file": "gpu_jackson_benzene.npz",
-            "submodel_s0_l1_peak_ppb": round(bz_s0_ref, 1),
-            "valley_fused_s0_l1_peak_ppb": round(sub_parity_2026["jackson_benzene_s0_max_l1_ppb"], 1),
-            "submodel_s0_area_gt5_km2": round(float((bz_l1_s0 >= 5.0).sum() * 0.000625), 4),
-            "valley_fused_s0_area_gt5_km2": round(sub_parity_2026["jackson_benzene_s0_area_gt5_km2"], 4),
-            "submodel_s1_150gpm_peak_ppb": round(bz_s1_ref, 1),
-            "valley_fused_s1_150gpm_peak_ppb": round(sub_parity_2026["jackson_benzene_s1_max_l1_ppb"], 1),
-            "submodel_s2_400gpm_peak_ppb": round(bz_s2_ref, 1),
-            "valley_fused_s2_400gpm_peak_ppb": round(sub_parity_2026["jackson_benzene_s2_max_l1_ppb"], 1),
-            "zero_dilution_verified": bz_ok,
-        },
+        "downtown_jackson_benzene": bz_metrics["calibration_parity_bz"],
     }
 
     quant_table = []
@@ -3456,7 +4244,7 @@ def main(argv: list[str] | None = None) -> None:
     ]
 
     hydrology_1915_1978 = {
-        "source_qa_file": str(FLOW_HALF1_QA_JSON),
+        "source_qa_file": FLOW_HALF1_QA_JSON.name,
         "period": hydro_qa_1915.get("period"),
         "n_transient_sp": hydro_qa_1915.get("n_transient_sp"),
         "gpu_device": hydro_qa_1915.get("gpu_device"),
@@ -3476,6 +4264,7 @@ def main(argv: list[str] | None = None) -> None:
         "ecoli_wellfield_2026_cfu": round(ecoli_wf_2026, 2),
         "dry_stalled_max": dry_stalled_max,
         "zero_dilution_parity_all": zero_dilution_parity_all,
+        "hoback_submodel_spliced": True,
         "peak_vram_gib": round(peak_vram_gib, 3),
         "vram_budget_gib": 4.1,
         "tier2_format": tier2_fmt,

@@ -18,13 +18,14 @@ import { createInspector } from "./inspector.js";
 import { renderHomePage } from "./home.js";
 import { createPostsView } from "./posts.js";
 import { createWikiView } from "./wiki.js";
-import { createValleyPlumesController } from "./valley_plumes.js";
+import { createValleyPlumesController, getHazardBandSpecs } from "./valley_plumes.js";
 import { createVerifiedSourcesLayer } from "./verified_sources.js";
 import {
   buildDrinkingWellIndex,
   createFlowStore,
   loadFlowField,
 } from "./flow_model.js";
+import { FLOW_3D_LEVELS, loadFlowField3D } from "./flow_model_3d.js";
 import { attachFlowPlaybackClock, mountFlowTimeline } from "./flow_controls.js";
 import { createMapFlowOverlay } from "./flow_overlay.js";
 
@@ -413,6 +414,19 @@ function fmtConc(val) {
   return val.toFixed(3).replace(/0+$/, "").replace(/\.$/, "");
 }
 
+function formatPlumeArea(areaKm2) {
+  const km2 = Number(areaKm2);
+  if (!Number.isFinite(km2) || km2 <= 0) return "0 ha (0 ac)";
+  if (km2 < 0.1) {
+    const ha = km2 * 100;
+    const ac = km2 * 247.105381;
+    const haStr = ha >= 10 ? ha.toFixed(1) : ha.toFixed(2);
+    const acStr = ac >= 10 ? ac.toFixed(1) : ac >= 0.1 ? ac.toFixed(1) : ac.toFixed(2);
+    return `${haStr} ha (${acStr} ac)`;
+  }
+  return `${km2.toFixed(2)} km²`;
+}
+
 function parseHashRoute() {
   const raw = (window.location.hash || "").replace(/^#/, "").trim();
   const lower = raw.toLowerCase();
@@ -422,13 +436,20 @@ function parseHashRoute() {
   }
 
   // Explorer & legacy map / simulation / subsurface aliases
-  if (lower === "explore" || lower === "map") {
-    return { view: "explore" };
+  if (lower === "explore" || lower === "map" || lower === "explore/timeline") {
+    return { view: "explore", exploreMode: "timeline" };
+  }
+  if (lower === "explore/flow3d" || lower === "flow3d") {
+    return { view: "explore", exploreMode: "flow3d" };
+  }
+  if (lower === "explore/lab" || lower === "lab") {
+    return { view: "explore", exploreMode: "lab" };
   }
   if (lower === "simulations" || lower.startsWith("simulations/")) {
     const parts = raw.split("/");
     return {
       view: "explore",
+      exploreMode: "lab",
       scenarioId: parts[1] ? decodeURIComponent(parts[1]).trim() : null,
     };
   }
@@ -499,6 +520,7 @@ function init() {
   const loadGpuPfas3d = createMemoLoader("data/gpu_pfas_3d.json");
   const loadGpuFishCreek = createMemoLoader("data/gpu_fish_creek_n.json");
   const loadGpuSouthPark = createMemoLoader("data/gpu_south_park_n.json");
+  const loadGpuHobackNitrate = createMemoLoader("data/gpu_hoback_nitrate.json");
   const loadGpuJacksonBenzene = createMemoLoader("data/gpu_jackson_benzene.json");
   const loadEcoliStory = createMemoLoader("data/ecoli_jackson_story.json");
   const loadPublicRecordsGuide = createMemoLoader("data/public_records_guide.json");
@@ -530,6 +552,13 @@ function init() {
   let valleySummaryCache = null;
 
   // Scrubber & explorer UI state
+  let exploreMode = "timeline"; // "timeline" | "flow3d" | "lab"
+  let syncWellsToYear = true; // default ON: wells drilled <= scrubbed year
+  let showMitigatedSources = false; // default OFF: hideMitigated = true
+  let currentPlumeStyle = "multilayer"; // "multilayer" | "hazard"
+  let currentBasemap = "light";
+  let savedFlow3dDepthMode = "all3";
+  let savedLabDepthMode = "mid";
   let currentScenarioKey = "historical"; // "historical" | "baseline_2036" | "mitigated_2036" | "dewatering"
   let currentDewateringGpm = 0;
   let currentYear = 2026;
@@ -538,13 +567,17 @@ function init() {
   let cursorRaf = null;
   let pendingCursorLatLng = null;
 
-  // Flow particle drop (optional collapsible screening tool)
+  // Flow particle drop & lazy 3-level 3D groundwater flow field
   const flowStore = createFlowStore();
   let loadedFlowField = null;
   let loadedWellIndex = null;
   let flowFieldPromise = null;
   let flowFieldLoading = false;
   let flowFieldError = null;
+  let loadedFlowField3D = null;
+  let flowField3DPromise = null;
+  let flowField3DLoading = false;
+  let flowField3DError = null;
   let riskSimsRegistered = false;
   let wells3dSyncedToMap = false;
 
@@ -623,8 +656,6 @@ function init() {
           loadedWellIndex = wells3d ? buildDrinkingWellIndex(wells3d) : null;
           loadedFlowField = Object.assign(ff, { flowField: ff, wellIndex: loadedWellIndex });
           flowFieldLoading = false;
-          const cntStream = $("count-flow-streamlines");
-          if (cntStream) cntStream.textContent = flowStore.getState().streamlinesEnabled ? "On" : "Off";
           if (mapFlowOverlay) mapFlowOverlay.refreshPlume(true);
           return loadedFlowField;
         })
@@ -632,12 +663,326 @@ function init() {
           flowFieldLoading = false;
           flowFieldError = err;
           flowFieldPromise = null;
-          const cntStream = $("count-flow-streamlines");
-          if (cntStream && flowStore.getState().streamlinesEnabled) cntStream.textContent = "err";
           throw err;
         });
     }
     return flowFieldPromise;
+  }
+
+  function updateFlow3DStatus(text = null) {
+    const el = $("flow-3d-status");
+    if (!el) return;
+    if (text !== null) {
+      el.textContent = text;
+      return;
+    }
+    if (flowField3DLoading) {
+      el.textContent = "Loading…";
+      return;
+    }
+    if (flowField3DError && !loadedFlowField3D) {
+      el.textContent = "Unavailable";
+      return;
+    }
+    const activeDepth = mapFlowOverlay?.getStreamDepthMode?.() || flowStore.getState().streamDepthMode || "off";
+    const labels = {
+      all3: "2026 · 3 Levels",
+      shallow: "2026 · 25 ft",
+      mid: "2026 · 95 ft",
+      deep: "2026 · 320 ft",
+      off: "2026 · Off",
+    };
+    el.textContent = labels[activeDepth] || "2026";
+  }
+
+  function ensureFlowField3D() {
+    if (loadedFlowField3D) return Promise.resolve(loadedFlowField3D);
+    if (!flowField3DPromise) {
+      flowField3DLoading = true;
+      flowField3DError = null;
+      updateFlow3DStatus("Loading 3D flow…");
+      flowField3DPromise = loadFlowField3D()
+        .then((field3d) => {
+          loadedFlowField3D = field3d;
+          flowField3DLoading = false;
+          if (mapFlowOverlay) {
+            mapFlowOverlay.setBasemapTone(currentBasemap === "satellite" ? "dark" : "light");
+            mapFlowOverlay.setFlowField3D(field3d);
+            const wantedDepth = flowStore.getState().streamDepthMode || "off";
+            if (exploreMode === "flow3d" || exploreMode === "lab") {
+              mapFlowOverlay.setStreamDepthMode(wantedDepth);
+            } else {
+              mapFlowOverlay.setStreamDepthMode("off");
+            }
+          }
+          updateFlow3DStatus();
+          return loadedFlowField3D;
+        })
+        .catch((err) => {
+          flowField3DLoading = false;
+          flowField3DError = err;
+          flowField3DPromise = null;
+          updateFlow3DStatus("Unavailable");
+          console.warn("[app] Failed to load flow_field_3d.bin:", err);
+          return null;
+        });
+    }
+    return flowField3DPromise;
+  }
+
+  function updateFlowDepthLegend() {
+    const isDark = currentBasemap === "satellite";
+    const legendEl = $("flow-depth-legend");
+    if (!legendEl) return;
+    for (const lvl of FLOW_3D_LEVELS) {
+      const sw = legendEl.querySelector(`[data-flow-level-swatch="${lvl.index}"]`);
+      if (sw) {
+        sw.style.background = isDark ? lvl.colorDark : lvl.colorLight;
+      }
+    }
+  }
+
+  function updateFlowDepthButtons(depthMode) {
+    const bar = $("flow-depth-bar");
+    if (!bar) return;
+    bar.querySelectorAll("button[data-flow-depth]").forEach((btn) => {
+      const active = btn.getAttribute("data-flow-depth") === depthMode;
+      btn.classList.toggle("is-active", active);
+      btn.setAttribute("aria-pressed", String(active));
+    });
+    updateFlow3DStatus();
+  }
+
+  function applyStreamDepthMode(mode, { remember = true } = {}) {
+    const raw = String(mode || "off").trim().toLowerCase();
+    const valid = ["off", "shallow", "mid", "deep", "all3"].includes(raw) ? raw : "off";
+    if (remember) {
+      if (exploreMode === "flow3d" && valid !== "off") {
+        savedFlow3dDepthMode = valid;
+      } else if (exploreMode === "lab") {
+        savedLabDepthMode = valid;
+      }
+    }
+    flowStore.setState({ streamDepthMode: valid, streamlinesEnabled: false });
+    if (mapFlowOverlay) {
+      mapFlowOverlay.setBasemapTone(currentBasemap === "satellite" ? "dark" : "light");
+      mapFlowOverlay.setStreamDepthMode(valid);
+    }
+    updateFlowDepthButtons(valid);
+    if (valid !== "off" && !loadedFlowField3D) {
+      ensureFlowField3D();
+    }
+  }
+
+  function computeWellMaxYear() {
+    return exploreMode === "timeline" && syncWellsToYear ? Math.floor(currentYear) : null;
+  }
+
+  function updateWellsYearReadout() {
+    const lblEl = $("sync-wells-year-label");
+    if (lblEl) {
+      lblEl.textContent = `Wells drilled ≤ ${Math.floor(currentYear)}`;
+    }
+    const readoutEl = $("wells-year-readout");
+    if (!readoutEl) return;
+    const wellsVisible = Boolean($("toggle-wells")?.checked ?? true);
+    if (!wellsVisible) {
+      readoutEl.textContent = "Wells layer hidden";
+      return;
+    }
+    const stats = waterMap?.getWellStats?.();
+    if (!stats || !stats.total) {
+      readoutEl.textContent = "Loading wells…";
+      return;
+    }
+    const visTxt = stats.visible.toLocaleString("en-US");
+    const totTxt = stats.total.toLocaleString("en-US");
+    if (stats.maxYear !== null) {
+      readoutEl.textContent = `${visTxt} of ${totTxt} wells drilled ≤ ${stats.maxYear}`;
+    } else {
+      readoutEl.textContent = `${visTxt} of ${totTxt} wells (all drilled through 2026)`;
+    }
+  }
+
+  function syncWellsYearFilter() {
+    const maxYr = computeWellMaxYear();
+    waterMap?.setWellPriorityYearFilter(maxYr);
+    transectModal?.setWellMaxYear?.(maxYr);
+    updateWellsYearReadout();
+  }
+
+  function updateSourcesLifecycleReadout(counts = null) {
+    const el = $("sources-lifecycle-readout");
+    if (!el) return;
+    const sourcesVisible = Boolean($("toggle-verified-sources")?.checked ?? true);
+    if (!sourcesVisible) {
+      el.textContent = "Developments layer hidden";
+      return;
+    }
+    const c = counts || verifiedSources?.getCounts?.();
+    if (!c || !c.total) {
+      el.textContent = "Loading source sites…";
+      return;
+    }
+    const yr = Math.min(2026, Math.round(currentYear));
+    const visTxt = c.visible.toLocaleString("en-US");
+    if (!showMitigatedSources && c.mitigatedHidden > 0) {
+      el.textContent = `${visTxt} active · ${c.mitigatedHidden.toLocaleString("en-US")} mitigated hidden`;
+    } else if (showMitigatedSources && c.resolved > 0) {
+      el.textContent = `${c.active.toLocaleString("en-US")} active · ${c.resolved.toLocaleString("en-US")} mitigated shown`;
+    } else {
+      el.textContent = `${visTxt} active in ${yr}`;
+    }
+  }
+
+  function renderHazardBandLegend() {
+    const host = $("hazard-band-legend");
+    if (!host) return;
+    if (currentPlumeStyle !== "hazard") {
+      host.classList.add("is-hidden");
+      return;
+    }
+    const checked = getCheckedContaminants();
+    const spec = valleyPlumes
+      ? valleyPlumes.getHazardBandSpecs(checked)
+      : getHazardBandSpecs(checked);
+    host.classList.remove("is-hidden");
+    const bandsHtml = (spec.bands || [])
+      .map(
+        (b) => `
+        <div class="hazard-band-item">
+          <span class="hazard-band-chip" style="background:${esc(b.color)};" aria-hidden="true"></span>
+          <div class="hazard-band-text">
+            <span class="hazard-band-name">${esc(b.shortLabel)}</span>
+            <span class="hazard-band-range num">${esc(b.rangeLabel)}</span>
+          </div>
+        </div>`
+      )
+      .join("");
+    const subNote =
+      spec.mode === "single"
+        ? `${esc(spec.label)}: Adv ${esc(spec.cAdvText)} · MCL ${esc(spec.cMclText)}`
+        : "Normalized to each contaminant's health advisory & EPA MCL";
+    host.innerHTML = `
+      <div class="hazard-band-legend-head">
+        <strong>${esc(spec.label)}</strong>
+        <span class="num">${esc(spec.unit || "")}</span>
+      </div>
+      <div class="hazard-band-grid">${bandsHtml}</div>
+      <p class="hazard-band-note num">${subNote}</p>
+    `;
+  }
+
+  function setPlumeRenderStyle(style) {
+    currentPlumeStyle = style === "hazard" ? "hazard" : "multilayer";
+    const bar = $("plume-style-bar");
+    if (bar) {
+      bar.querySelectorAll("button[data-plume-style]").forEach((btn) => {
+        const active = btn.getAttribute("data-plume-style") === currentPlumeStyle;
+        btn.classList.toggle("is-active", active);
+        btn.setAttribute("aria-pressed", String(active));
+      });
+    }
+    valleyPlumes?.setState({ renderStyle: currentPlumeStyle });
+    transectModal?.refreshPlumes?.();
+    renderHazardBandLegend();
+  }
+
+  function setExploreMode(mode, { autoPickLab = true } = {}) {
+    const validModes = ["timeline", "flow3d", "lab"];
+    const nextMode = validModes.includes(mode) ? mode : "timeline";
+    exploreMode = nextMode;
+
+    views.explore?.setAttribute("data-mode", exploreMode);
+
+    const modeBar = $("explore-mode-bar");
+    if (modeBar) {
+      modeBar.querySelectorAll("button[data-explore-mode]").forEach((btn) => {
+        const active = btn.getAttribute("data-explore-mode") === exploreMode;
+        btn.classList.toggle("is-active", active);
+        btn.setAttribute("aria-selected", String(active));
+      });
+    }
+
+    const captionEl = $("explore-mode-caption");
+    const plumesHeading = $("plumes-section-heading");
+    const scrubberEl = $("valley-scrubber");
+
+    if (exploreMode === "timeline") {
+      if (captionEl) {
+        captionEl.textContent = "112-year historical reconstruction (1915–2026) with drilled-by-year wells & source lifecycles.";
+      }
+      if (plumesHeading) {
+        plumesHeading.textContent = "112-Year Contaminant Plumes (1915–2026)";
+      }
+      scrubberEl?.classList.remove("is-hidden");
+      // Turn off streamlines & pause any Point-Source Lab activity
+      flowStore.setState({
+        streamlinesEnabled: false,
+        streamDepthMode: "off",
+        pickMode: false,
+        playing: false,
+        plumeEnabled: false,
+      });
+      mapFlowOverlay?.setStreamDepthMode("off");
+      updateFlowDepthButtons("off");
+      syncWellsYearFilter();
+    } else if (exploreMode === "flow3d") {
+      stopScrubberPlayback();
+      if (captionEl) {
+        captionEl.textContent = "2026 current state with interactive 3-level groundwater flow (25 ft / 95 ft / 320 ft).";
+      }
+      if (plumesHeading) {
+        plumesHeading.textContent = "2026 Current Contaminant Plumes";
+      }
+      scrubberEl?.classList.add("is-hidden");
+      flowStore.setState({
+        pickMode: false,
+        playing: false,
+        plumeEnabled: false,
+        streamlinesEnabled: false,
+      });
+      if (currentScenarioKey !== "historical" || currentYear !== 2026) {
+        currentScenarioKey = "historical";
+        setDewateringGpm(0, { syncPlumes: false });
+        const sel = $("select-valley-scenario");
+        if (sel) sel.value = "historical";
+        $("dewatering-gpm-wrap")?.classList.add("is-hidden");
+        setScrubberLocked(false);
+        syncYearToLayers(2026, { scrubbing: false });
+        renderHazardBandLegend();
+        transectModal?.refreshPlumes?.();
+      } else {
+        syncWellsYearFilter();
+      }
+      const depth = savedFlow3dDepthMode || "all3";
+      applyStreamDepthMode(depth, { remember: false });
+      ensureFlowField3D();
+    } else if (exploreMode === "lab") {
+      stopScrubberPlayback();
+      if (captionEl) {
+        captionEl.textContent = "Click anywhere on the valley floor to release a synthetic contaminant plume (0–5 yr transport).";
+      }
+      scrubberEl?.classList.add("is-hidden");
+      if (currentYear !== 2026) {
+        currentScenarioKey = "historical";
+        currentDewateringGpm = 0;
+        syncYearToLayers(2026, { scrubbing: false });
+      } else {
+        syncWellsYearFilter();
+      }
+      ensureFlowField().catch(() => null);
+      ensureFlowField3D();
+      applyStreamDepthMode(savedLabDepthMode, { remember: false });
+      if (autoPickLab) {
+        flowStore.setState({ pickMode: true, playing: false });
+      }
+    }
+
+    updateFlowDepthLegend();
+    updateWellsYearReadout();
+    updateSourcesLifecycleReadout();
+    requestAnimationFrame(() => waterMap?.invalidateSize());
   }
 
   const inspector = createInspector({
@@ -786,7 +1131,8 @@ function init() {
             : dw.ambient_0gpm;
       if (rec) {
         const mclWellWord = Number(rec.wells_gt5_ppb) === 1 ? "well" : "wells";
-        statsEl.textContent = `Downtown Benzene L1 peak: ${Math.round(rec.peak_l1_ppb).toLocaleString("en-US")} ppb · ${rec.wells_gt5_ppb} ${mclWellWord} > 5 ppb MCL · ${rec.area_gt5_ppb_km2.toFixed(2)} km² > MCL`;
+        const areaText = formatPlumeArea(rec.area_gt5_ppb_km2);
+        statsEl.textContent = `Downtown Benzene L1 peak: ${Math.round(rec.peak_l1_ppb).toLocaleString("en-US")} ppb · ${rec.wells_gt5_ppb} ${mclWellWord} > 5 ppb MCL · ${areaText} > MCL`;
         return;
       }
     }
@@ -852,6 +1198,8 @@ function init() {
   function mapScenarioToPlumeState(scenarioKey, dewateringGpm) {
     if (scenarioKey === "baseline_2036") return { scenario: "baseline", dewateringGpm: 0 };
     if (scenarioKey === "mitigated_2036") return { scenario: "mitigated", dewateringGpm: 0 };
+    if (scenarioKey === "dewatering_400") return { scenario: "dewatering_400", dewateringGpm: 400 };
+    if (scenarioKey === "dewatering_150") return { scenario: "dewatering_150", dewateringGpm: 150 };
     if (scenarioKey === "dewatering") {
       if (dewateringGpm === 400) return { scenario: "dewatering_400", dewateringGpm: 400 };
       if (dewateringGpm === 150) return { scenario: "dewatering_150", dewateringGpm: 150 };
@@ -874,9 +1222,7 @@ function init() {
     if (verifiedSources) {
       verifiedSources.setFilter({ year: Math.min(2026, currentYear) });
     }
-    if ($("toggle-sync-wells-year")?.checked && waterMap) {
-      waterMap.setWellPriorityYearFilter(currentYear);
-    }
+    syncWellsYearFilter();
     updateScrubberReadout();
   }
 
@@ -892,13 +1238,24 @@ function init() {
     }
     if (syncPlumes) {
       syncYearToLayers(2026, { scrubbing: false });
+      renderHazardBandLegend();
+      transectModal?.refreshPlumes?.();
     }
   }
 
-  function applyValleyScenario(scenarioKey, { flyToDewatering = true } = {}) {
+  function applyValleyScenario(scenarioKey, { flyToDewatering = true, dewateringGpm = null } = {}) {
     stopScrubberPlayback();
+    let requestedGpm = dewateringGpm != null && Number.isFinite(Number(dewateringGpm)) ? Number(dewateringGpm) : null;
+    let normalizedKey = scenarioKey;
+    if (scenarioKey === "dewatering_150") {
+      normalizedKey = "dewatering";
+      if (requestedGpm === null) requestedGpm = 150;
+    } else if (scenarioKey === "dewatering_400") {
+      normalizedKey = "dewatering";
+      if (requestedGpm === null) requestedGpm = 400;
+    }
     const validKeys = ["historical", "baseline_2036", "mitigated_2036", "dewatering"];
-    const next = validKeys.includes(scenarioKey) ? scenarioKey : "historical";
+    const next = validKeys.includes(normalizedKey) ? normalizedKey : "historical";
     currentScenarioKey = next;
 
     const sel = $("select-valley-scenario");
@@ -930,9 +1287,13 @@ function init() {
       const checked = getCheckedContaminants();
       if (valleyPlumes) valleyPlumes.setState({ contaminants: checked });
       if (verifiedSources) verifiedSources.setFilter({ activeContaminants: checked });
-      if (currentDewateringGpm === 0) {
-        setDewateringGpm(150, { syncPlumes: false });
-      }
+      const targetGpm =
+        requestedGpm !== null
+          ? requestedGpm
+          : currentDewateringGpm === 150 || currentDewateringGpm === 400
+            ? currentDewateringGpm
+            : 150;
+      setDewateringGpm(targetGpm, { syncPlumes: false });
       if (flyToDewatering && waterMap) {
         waterMap.flyToLatLng(43.4815, -110.7625, 14);
       }
@@ -945,6 +1306,8 @@ function init() {
     }
 
     syncYearToLayers(currentYear, { scrubbing: false });
+    renderHazardBandLegend();
+    transectModal?.refreshPlumes?.();
   }
 
   function renderCursorReadout(latlng) {
@@ -995,16 +1358,27 @@ function init() {
             loadPresets: loadCrossSectionPresets,
             loadWells3d,
             loadFaults,
-            container: $("transect-modal"),
+            containerEl: $("transect-dock"),
+            getWellYear: (w) => {
+              const ym = waterMap?.getWellYearMap?.();
+              if (!ym || !w) return null;
+              const key = w.id ?? w.wr_number;
+              return key != null ? ym.get(String(key)) ?? null : null;
+            },
             onDrawModeChange: (active) => {
-              const btn = $("btn-draw-transect");
-              if (btn) {
+              for (const btnId of ["btn-draw-transect", "btn-rail-draw-transect"]) {
+                const btn = $(btnId);
+                if (!btn) continue;
                 btn.classList.toggle("is-active", active);
                 btn.setAttribute("aria-pressed", String(active));
-                btn.textContent = active ? "Cancel Draw" : "Draw Transect";
+                btn.textContent = active ? "Cancel Draw" : "Draw Cross-Section";
               }
             },
+            onOpenChange: () => {
+              requestAnimationFrame(() => waterMap?.invalidateSize());
+            },
           });
+          transectModal.setWellMaxYear?.(computeWellMaxYear());
           return transectModal;
         })
         .catch((err) => {
@@ -1070,6 +1444,10 @@ function init() {
         showToast(`Particle drop set to ${latlng.lat.toFixed(4)}° N, ${Math.abs(latlng.lng).toFixed(4)}° W.`);
       },
     });
+
+    syncWellsToYear = Boolean($("toggle-sync-wells-year")?.checked ?? true);
+    showMitigatedSources = Boolean($("toggle-show-mitigated")?.checked ?? false);
+    waterMap.setWellPriorityYearFilter(computeWellMaxYear());
 
     // 0. Explorer Data Loading Gate — hold interaction until plumes, sources & wells finish loading
     const exploreViewEl = views.explore;
@@ -1151,6 +1529,7 @@ function init() {
       scenario: "historical",
       year: 2026,
       dewateringGpm: 0,
+      renderStyle: currentPlumeStyle,
     });
     valleyPlumes.attachToMap(waterMap.map);
     valleyPlumes.subscribe(() => {
@@ -1161,6 +1540,7 @@ function init() {
       .then(({ summary }) => {
         if (summary) valleySummaryCache = summary;
         updateScrubberReadout();
+        renderHazardBandLegend();
         markGateStep("plumes", "done");
       })
       .catch((err) => {
@@ -1184,6 +1564,7 @@ function init() {
             ? counts.visible.toLocaleString("en-US")
             : "0";
         }
+        updateSourcesLifecycleReadout(counts);
       },
     });
     const initialConfMode =
@@ -1193,6 +1574,8 @@ function init() {
       status: $("filter-source-status")?.value || "all",
       confidence: initialConfMode,
       year: currentYear,
+      hideMitigated: !showMitigatedSources,
+      linkPinsToContaminantFilter: false,
       activeContaminants: initialContams,
     });
     verifiedSources
@@ -1233,6 +1616,26 @@ function init() {
       }
     });
 
+    // 3b. Wire 3-Mode Explorer Bar, Plume Style Toggle, and 3-Level Flow Depth Controls
+    $("explore-mode-bar")?.addEventListener("click", (e) => {
+      const btn = e.target.closest("button[data-explore-mode]");
+      if (!btn) return;
+      const mode = btn.getAttribute("data-explore-mode");
+      if (mode) setExploreMode(mode, { autoPickLab: true });
+    });
+
+    $("plume-style-bar")?.addEventListener("click", (e) => {
+      const btn = e.target.closest("button[data-plume-style]");
+      if (!btn) return;
+      setPlumeRenderStyle(btn.getAttribute("data-plume-style") || "multilayer");
+    });
+
+    $("flow-depth-bar")?.addEventListener("click", (e) => {
+      const btn = e.target.closest("button[data-flow-depth]");
+      if (!btn) return;
+      applyStreamDepthMode(btn.getAttribute("data-flow-depth") || "off", { remember: true });
+    });
+
     // 4. Wire 6 Plume Checkboxes
     for (const id of PLUME_IDS) {
       const cb = $(`toggle-plume-${id}`);
@@ -1241,6 +1644,7 @@ function init() {
         const activeList = getCheckedContaminants();
         valleyPlumes.setState({ contaminants: activeList });
         verifiedSources.setFilter({ activeContaminants: activeList });
+        renderHazardBandLegend();
       });
     }
 
@@ -1289,15 +1693,21 @@ function init() {
       setDewateringGpm(Number(btn.getAttribute("data-gpm")) || 0, { syncPlumes: true });
     });
 
-    // 8. Verified Sources & Well-Year Sync Controls
+    // 8. Verified Sources, Mitigated Toggle & Well-Year Sync Controls
     $("toggle-verified-sources")?.addEventListener("change", (e) => {
       verifiedSources.setFilter({ visible: e.target.checked });
+      updateSourcesLifecycleReadout();
+    });
+    $("toggle-show-mitigated")?.addEventListener("change", (e) => {
+      showMitigatedSources = Boolean(e.target.checked);
+      verifiedSources.setFilter({ hideMitigated: !showMitigatedSources });
     });
     $("filter-source-status")?.addEventListener("change", (e) => {
       verifiedSources.setFilter({ status: e.target.value });
     });
     $("toggle-sync-wells-year")?.addEventListener("change", (e) => {
-      waterMap.setWellPriorityYearFilter(e.target.checked ? currentYear : null);
+      syncWellsToYear = Boolean(e.target.checked);
+      syncWellsYearFilter();
     });
 
     // 9. 112-Year Time Scrubber, Play/Pause, and Quick Year Chips
@@ -1352,16 +1762,36 @@ function init() {
       }, 340);
     });
 
-    // 10. Top-Right Transect & 3D Modal Buttons (strict <760px guard on transect!)
-    $("btn-draw-transect")?.addEventListener("click", async () => {
+    // 10. Top-Right & Rail Transect + 3D Modal Buttons (strict <760px guard on transect!)
+    const closeTabletRailIfNeeded = () => {
+      if (typeof window !== "undefined" && window.matchMedia("(max-width: 900px)").matches) {
+        closeMobileRail();
+      }
+    };
+    const handleDrawTransectClick = async () => {
       if (isPhoneViewport()) return;
+      closeTabletRailIfNeeded();
       const modal = await ensureTransectModal();
       modal?.toggleDrawMode();
-    });
-    $("btn-open-presets")?.addEventListener("click", async () => {
+    };
+    const handleOpenPresetsClick = async () => {
       if (isPhoneViewport()) return;
+      closeTabletRailIfNeeded();
       const modal = await ensureTransectModal();
       modal?.openPreset();
+    };
+    $("btn-draw-transect")?.addEventListener("click", handleDrawTransectClick);
+    $("btn-rail-draw-transect")?.addEventListener("click", handleDrawTransectClick);
+    $("btn-open-presets")?.addEventListener("click", handleOpenPresetsClick);
+    $("btn-rail-open-presets")?.addEventListener("click", handleOpenPresetsClick);
+    $("rail-transect-presets")?.addEventListener("click", async (e) => {
+      if (isPhoneViewport()) return;
+      const chip = e.target.closest("button[data-transect-preset]");
+      if (!chip) return;
+      closeTabletRailIfNeeded();
+      const presetId = chip.getAttribute("data-transect-preset");
+      const modal = await ensureTransectModal();
+      modal?.openPreset(presetId || null);
     });
     $("btn-open-3d-modal")?.addEventListener("click", () => {
       open3DSubsurfaceModal();
@@ -1371,13 +1801,12 @@ function init() {
       if (e.target === $("subsurface-3d-modal")) close3DSubsurfaceModal();
     });
 
-    // 11. Collapsible Custom Particle Drop (flow_overlay.js)
-    const flowToggleStreamlines = $("toggle-flow-streamlines");
+    // 11. Point-Source Lab & 3-Level Flow Overlay (flow_overlay.js)
     const flowTogglePlume = $("toggle-flow-plume");
-    const flowCountStreamlines = $("count-flow-streamlines");
     const flowCountPlume = $("count-flow-plume");
     const flowScenarioSelect = $("select-flow-scenario");
     const flowDropBtn = $("btn-flow-drop");
+    const flowResetBtn = $("btn-lab-reset");
     const flowContaminantSelect = $("select-flow-contaminant");
     const flowLevelSelect = $("select-flow-level");
     const flowDepthWrap = $("flow-depth-wrap");
@@ -1412,11 +1841,8 @@ function init() {
 
     function updateFlowReadout(sim, frame, impacted, { force = false } = {}) {
       const st = flowStore.getState();
-      if (flowCountStreamlines) {
-        flowCountStreamlines.textContent = st.streamlinesEnabled ? (flowFieldLoading ? "…" : "On") : "Off";
-      }
       if (!st.plumeEnabled) {
-        if (flowCountPlume) flowCountPlume.textContent = "Off";
+        if (flowCountPlume) flowCountPlume.textContent = st.pickMode ? "Click map" : "Ready";
         flowReadout.clear();
         return;
       }
@@ -1454,6 +1880,8 @@ function init() {
       map: waterMap.map,
       flowStore,
       getFlowField: () => loadedFlowField,
+      getFlowField3D: () => loadedFlowField3D,
+      basemapTone: currentBasemap === "satellite" ? "dark" : "light",
       getWellIndex: () => loadedWellIndex,
       onWellClick: handleImpactedWellClick,
       onPlumeUpdate: ({ sim, frame, impacted }) => updateFlowReadout(sim, frame, impacted),
@@ -1461,7 +1889,6 @@ function init() {
     mapFlowOverlay.setActive(currentView === "explore");
 
     function syncFlowControlsFromStore(st) {
-      if (flowToggleStreamlines) flowToggleStreamlines.checked = Boolean(st.streamlinesEnabled);
       if (flowTogglePlume) flowTogglePlume.checked = Boolean(st.plumeEnabled);
       if (flowScenarioSelect) {
         const hasOpt = Array.from(flowScenarioSelect.options).some((o) => o.value === st.scenarioId);
@@ -1488,10 +1915,10 @@ function init() {
 
     flowStore.subscribe((next, _prev, changedKeys) => {
       syncFlowControlsFromStore(next);
-      if ((next.streamlinesEnabled || next.plumeEnabled) && !loadedFlowField) triggerFlowFieldLoad();
+      if (next.plumeEnabled && !loadedFlowField) triggerFlowFieldLoad();
       if (
         (!next.plumeEnabled && changedKeys.includes("plumeEnabled")) ||
-        (changedKeys.includes("streamlinesEnabled") && !next.plumeEnabled)
+        (changedKeys.includes("pickMode") && !next.plumeEnabled)
       ) {
         updateFlowReadout(null, null, null, { force: true });
       } else if (changedKeys.includes("playing") && !next.playing && next.plumeEnabled) {
@@ -1503,10 +1930,15 @@ function init() {
     });
     syncFlowControlsFromStore(flowStore.getState());
 
-    flowToggleStreamlines?.addEventListener("change", () => {
-      const on = flowToggleStreamlines.checked;
-      flowStore.setState({ streamlinesEnabled: on });
-      if (on) triggerFlowFieldLoad();
+    flowResetBtn?.addEventListener("click", () => {
+      flowStore.setState({
+        plumeEnabled: false,
+        playing: false,
+        timeDays: 0,
+        pickMode: exploreMode === "lab",
+      });
+      updateFlowReadout(null, null, null, { force: true });
+      showToast("Point-source lab reset. Click anywhere on the valley floor to drop a plume.");
     });
     flowTogglePlume?.addEventListener("change", () => {
       const on = flowTogglePlume.checked;
@@ -1661,6 +2093,7 @@ function init() {
         waterMap.setLayerVisible(layerKey, cb.checked);
         if (cb.checked && LAZY_LAYERS[layerKey]) ensureLazyLayer(layerKey);
         if (GEOL_LAYER_SET.has(layerKey)) syncGeologyQuickUI();
+        if (layerKey === "wells") updateWellsYearReadout();
       });
     }
     syncGeologyQuickUI();
@@ -1672,8 +2105,14 @@ function init() {
       if (wqpScaleNote) wqpScaleNote.textContent = waterMap.setWqpParamFilter(wqpSelect.value);
     });
 
-    $("filter-well-use")?.addEventListener("change", (e) => waterMap.setWellFilters({ use: e.target.value }));
-    $("filter-well-depth")?.addEventListener("change", (e) => waterMap.setWellFilters({ depth: e.target.value }));
+    $("filter-well-use")?.addEventListener("change", (e) => {
+      waterMap.setWellFilters({ use: e.target.value });
+      updateWellsYearReadout();
+    });
+    $("filter-well-depth")?.addEventListener("change", (e) => {
+      waterMap.setWellFilters({ depth: e.target.value });
+      updateWellsYearReadout();
+    });
 
     const opacitySlider = $("slider-geol-opacity");
     const opacityVal = $("geol-opacity-val");
@@ -1686,7 +2125,11 @@ function init() {
     const basemapBtns = Array.from(document.querySelectorAll(".basemap-btn"));
     basemapBtns.forEach((btn) => {
       btn.addEventListener("click", () => {
-        waterMap.setBasemap(btn.getAttribute("data-basemap") || "light");
+        const nextBasemap = btn.getAttribute("data-basemap") || "light";
+        currentBasemap = nextBasemap;
+        waterMap.setBasemap(nextBasemap);
+        mapFlowOverlay?.setBasemapTone(nextBasemap === "satellite" ? "dark" : "light");
+        updateFlowDepthLegend();
         basemapBtns.forEach((b) => {
           const active = b === btn;
           b.classList.toggle("is-active", active);
@@ -1764,10 +2207,12 @@ function init() {
         fetchJson("data/wells.geojson")
           .then((d) => {
             waterMap.setWellsData(d);
+            syncWellsYearFilter();
             markGateStep("wells", "done");
           })
           .catch(() => {
             if (countEls.wells) countEls.wells.textContent = "—";
+            updateWellsYearReadout();
             markGateStep("wells", "error");
           }),
         fetchJson("data/wells_summary.json")
@@ -1786,6 +2231,13 @@ function init() {
       if ($("toggle-gw-levels")?.checked) jobs.push(ensureLazyLayer("gwLevels"));
       await Promise.allSettled(jobs);
     })();
+
+    // Initialize default Timeline mode visuals without triggering lazy 3D flow download
+    views.explore?.setAttribute("data-mode", exploreMode);
+    updateFlowDepthLegend();
+    renderHazardBandLegend();
+    updateWellsYearReadout();
+    updateSourcesLifecycleReadout();
   }
 
   // ---- Cross-Tab Explorer Deep-Link Handler ----
@@ -1795,12 +2247,15 @@ function init() {
     ensureExplorerInitialized();
 
     const {
+      mode = null,
+      plumeStyle = null,
       contaminants = null,
       focusArea = null,
       center = null,
       zoom = null,
       bbox = null,
       scenario = null,
+      dewateringGpm = null,
       scenarioId = null,
       variantId = null,
       year = null,
@@ -1813,6 +2268,13 @@ function init() {
 
     const scenKey = scenarioId ? String(scenarioId).trim() : null;
     const scenPreset = scenKey ? SCENARIO_EXPLORE_PRESETS[scenKey] || null : null;
+
+    const targetMode = mode || (scenKey || dropPlume ? "lab" : "timeline");
+    setExploreMode(targetMode, { autoPickLab: !(scenKey || dropPlume) });
+
+    if (plumeStyle) {
+      setPlumeRenderStyle(plumeStyle);
+    }
 
     const effContaminants =
       Array.isArray(contaminants) && contaminants.length
@@ -1827,10 +2289,14 @@ function init() {
       const checked = getCheckedContaminants();
       valleyPlumes?.setState({ contaminants: checked });
       verifiedSources?.setFilter({ activeContaminants: checked });
+      renderHazardBandLegend();
     }
 
     if (scenario) {
-      applyValleyScenario(scenario, { flyToDewatering: !effCenter && !bbox && !effFocusArea });
+      applyValleyScenario(scenario, {
+        flyToDewatering: !effCenter && !bbox && !effFocusArea,
+        dewateringGpm,
+      });
     }
 
     if (year != null && Number.isFinite(Number(year))) {
@@ -1842,6 +2308,7 @@ function init() {
       if (cb && !cb.checked) {
         cb.checked = true;
         waterMap?.setLayerVisible("wells", true);
+        updateWellsYearReadout();
       }
     }
 
@@ -1874,8 +2341,6 @@ function init() {
 
       if (scenKey) {
         const flowTargetId = scenPreset?.flowScenarioId ?? scenKey;
-        const det = $("flow-model-details");
-        if (det) det.open = true;
         loadRiskSimulations()
           .then((simData) => {
             const applied = flowTargetId ? flowStore.applyScenario(flowTargetId) : false;
@@ -1883,7 +2348,7 @@ function init() {
               if (variantId && typeof flowStore.applyVariant === "function") {
                 flowStore.applyVariant(variantId);
               }
-              flowStore.setState({ plumeEnabled: true, streamlinesEnabled: true, pickMode: false });
+              flowStore.setState({ plumeEnabled: true, pickMode: false });
               const st = flowStore.getState();
               ensureFlowField().catch(() => null);
               if (!effCenter && Number.isFinite(st.lat) && Number.isFinite(st.lon)) {
@@ -1897,7 +2362,6 @@ function init() {
                 contaminantId: Array.isArray(effContaminants) && effContaminants[0] ? effContaminants[0] : "nitrate",
                 releaseLevel: "surface_4ft",
                 plumeEnabled: true,
-                streamlinesEnabled: true,
                 pickMode: false,
               });
               ensureFlowField().catch(() => null);
@@ -1906,14 +2370,11 @@ function init() {
           })
           .catch(() => null);
       } else if (dropPlume && Array.isArray(effCenter) && effCenter.length >= 2) {
-        const det = $("flow-model-details");
-        if (det) det.open = true;
         flowStore.dropAt(effCenter[0], effCenter[1], {
           scenarioId: "custom",
           contaminantId: Array.isArray(effContaminants) && effContaminants[0] ? effContaminants[0] : "ecoli",
           releaseLevel: "surface_4ft",
           plumeEnabled: true,
-          streamlinesEnabled: true,
           pickMode: false,
         });
         ensureFlowField().catch(() => null);
@@ -2007,6 +2468,7 @@ function init() {
     loadEcoliStory,
     loadGpuFishCreek,
     loadGpuSouthPark,
+    loadGpuHobackNitrate,
     loadGpuJacksonBenzene,
     onOpenExplore: (opts) => openExplore(opts),
     onOpenWiki: (sec) => setActiveView("wiki", { wikiSection: sec || "how-it-works", updateHash: true }),
@@ -2045,6 +2507,7 @@ function init() {
       wikiSection = null,
       openTransect = false,
       open3d = false,
+      exploreMode: requestedExploreMode = null,
     } = {}
   ) {
     const targetView = VALID_VIEWS.includes(viewName) ? viewName : "home";
@@ -2069,7 +2532,10 @@ function init() {
       closeMobileRail();
       close3DSubsurfaceModal();
       mapFlowOverlay?.setActive(false);
-      if (flowStore.getState().pickMode) flowStore.setState({ pickMode: false });
+      const st = flowStore.getState();
+      if (st.pickMode || st.playing) {
+        flowStore.setState({ pickMode: false, playing: false });
+      }
     }
     if (isPosts && postSlug) {
       postsView.selectPost(postSlug, { notifyParent: false });
@@ -2099,6 +2565,9 @@ function init() {
       ensureHomeRendered();
     } else if (isExplore) {
       ensureExplorerInitialized();
+      if (requestedExploreMode && requestedExploreMode !== exploreMode) {
+        setExploreMode(requestedExploreMode, { autoPickLab: true });
+      }
       if (dataUnavailable) showMapDataNotice();
       requestAnimationFrame(() => {
         waterMap?.invalidateSize();
@@ -2140,7 +2609,7 @@ function init() {
   window.addEventListener("hashchange", () => {
     const route = parseHashRoute();
     if (route.view === "explore" && route.scenarioId) {
-      openExplore({ scenarioId: route.scenarioId });
+      openExplore({ scenarioId: route.scenarioId, mode: route.exploreMode || "lab" });
       return;
     }
     setActiveView(route.view, {
@@ -2149,6 +2618,7 @@ function init() {
       wikiSection: route.wikiSection || null,
       openTransect: Boolean(route.openTransect),
       open3d: Boolean(route.open3d),
+      exploreMode: route.exploreMode || null,
     });
   });
 
@@ -2168,7 +2638,7 @@ function init() {
   const hadInitialHash = Boolean(window.location.hash);
   const initialRoute = parseHashRoute();
   if (initialRoute.view === "explore" && initialRoute.scenarioId) {
-    openExplore({ scenarioId: initialRoute.scenarioId });
+    openExplore({ scenarioId: initialRoute.scenarioId, mode: initialRoute.exploreMode || "lab" });
   } else {
     setActiveView(initialRoute.view, {
       updateHash: hadInitialHash,
@@ -2176,6 +2646,7 @@ function init() {
       wikiSection: initialRoute.wikiSection || null,
       openTransect: Boolean(initialRoute.openTransect),
       open3d: Boolean(initialRoute.open3d),
+      exploreMode: initialRoute.exploreMode || null,
     });
     if (!hadInitialHash && initialRoute.view === "home") {
       loadValleySummary().catch(() => {

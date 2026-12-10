@@ -298,16 +298,17 @@ CONTAMINANT_PRESETS: list[dict[str, Any]] = [
             "5": 3.4,
             "6": 1.5,
         },
-        "half_life_days": 180.0,
+        "half_life_days": 12.0,
         "vadose_attenuation_mode": "volatilization_biodeg",
         "vadose_atten_factor": 0.55,
         "vadose_lambda_ft": 18.0,
-        "max_plume_thickness_ft": 18.0,
+        "max_plume_thickness_ft": 10.0,
         "mcl_label": "5 µg/L (0.005 mg/L) EPA MCL & WDEQ Class I standard",
         "local_evidence": (
-            "WSP and Trihydro environmental assessments at the Mogul / N. Cache St. site "
+            "WSP and Trihydro environmental assessments at 375 N. Cache St. (WDEQ 0-003436 / Mogul) "
             "confirm benzene and petroleum hydrocarbons exceed state cleanup criteria in "
-            "shallow groundwater (3–5 ft bgs) inside WQMP Aquifer Protection Zone 1."
+            "shallow groundwater (3–5 ft bgs) inside WQMP Aquifer Protection Zone 1; "
+            "buoyant LNAPL smear (~10 ft / 3 m cap) undergoes rapid aerobic biodegradation (t½ ≈ 12 d)."
         ),
     },
     {
@@ -411,18 +412,19 @@ RELEASE_SCENARIOS: list[dict[str, Any]] = [
     },
     {
         "id": "mogul_benzene",
-        "label": "Mogul / N. Cache St. Plume",
-        "short_label": "Mogul / N. Cache",
-        "lon": -110.76298,
-        "lat": 43.48271,
+        "label": "375 N. Cache St. (Teton Texaco / Mogul)",
+        "short_label": "375 N. Cache / Mogul",
+        "lon": -110.762408,
+        "lat": 43.484706,
         "area": "flat_creek",
         "default_contaminant": "benzene",
         "default_release_level": "water_table",
         "default_depth_ft": 5.0,
         "narrative": (
-            "Documented petroleum hydrocarbon and benzene plume intersecting shallow "
-            "Jackson alluvial-fan groundwater (3–5 ft bgs) inside WQMP Aquifer Protection "
-            "Zone 1, migrating SW/WSW down-gradient toward impaired Flat Creek."
+            "Documented petroleum hydrocarbon and benzene plume at 375 N. Cache St. "
+            "(WDEQ 0-003436) intersecting shallow Jackson alluvial-fan groundwater "
+            "(3–5 ft bgs) inside WQMP Aquifer Protection Zone 1, migrating SW/WSW "
+            "down-gradient toward impaired Flat Creek."
         ),
     },
     {
