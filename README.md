@@ -6,13 +6,12 @@ Built with zero frontend build steps (plain HTML, CSS, native ES modules, Leafle
 
 ## Features
 
-- **Home (`#home`):** Valley-wide KPIs, calibrated 3D plume highlight cards, and direct entry points into the Explorer, Story Posts, and Model Guide.
+- **Home (`#home`):** Valley-wide KPIs, Tools and Stories card shelves, and direct entry points into the Explorer, its standalone story pages, and the Model Guide.
 - **112-Year Explorer (`#explore`):**
   - Interactive 6-contaminant plume overlay (**Nitrate**, **PFAS**, **Ammonia**, **Benzene / LUST**, **Pesticides / Turf**, ***E. coli***) across **1915–2026** + **2027–2036 Baseline (A) vs. Mitigated (B)** and Downtown Jackson dewatering scenarios (`150 / 400 GPM`).
   - **Verified Only** vs. **Verified + Estimated** toggle (solid fill for agency-confirmed records; hatched stipple for screening proxies), 4 depth horizons (`Well Screen`, `Water Table`, `Mid L2`, `Deep L3`), Light basemap default with 1-click `Geology: Off / On`, and permanent town labels (`Teton Village`, `Wilson`, `Jackson`, `Hoback`).
   - **Interactive Subsurface Transect Modal:** Draw any `A → B` line across the valley (desktop & tablet; hidden on phones `< 760px`) to slice 3DEP elevation, surficial/bedrock geology, faults, WSEO well depths/screens, water table, and L1/L2/L3 contaminant plumes.
   - **Agency Overlays:** `128` source pins (`111` verified WYDEQ LUSTs/UICs/VRPs/WYPDES & Hoback SWF/NOV commercial septics + `17` inventory-only USTs), `5,847` WSEO permitted wells (zero owner PII), `645` WQP stations with sparklines, `20` EPA § 303(d) impaired streams, live/cached USGS gauges, and vector-tiled geology.
-- **Story Posts (`#posts`):** Short-form explainers and animations for the Jackson Hole Airport PFAS plume (`1979–2036`), West Bank / Fish Creek nitrogen, South Park nitrate & ammonia, Downtown Jackson benzene dewatering, and the Sep 2026 Town of Jackson *E. coli* boil advisory.
 - **Research Wiki (`#wiki`):**
   - **How the Model Works (`#wiki/how-it-works`):** Plain-English guide with inline SVG diagrams (Part I), technical specification with MODFLOW 6 / PEST++ / RWPT parity benchmarks (Part II), and pollutant-by-pollutant calibration data & primary sources.
   - **Watershed Briefing, POWJH Actions, Documented Risks (68), Public Records (`W.S. § 16-4-201` copy-ready drafts), 3D Methodology, and Static Deployment Playbook.**
@@ -75,8 +74,7 @@ python3 scripts/export_static_bundle.py \
 
 ```bash
 PYTHONDONTWRITEBYTECODE=1 python3 -W error::ResourceWarning -m unittest discover -s tests -p "*_test.py" -v
-node --test tests/flow_model_node_test.mjs
-node --test tests/ecoli_model_node_test.mjs
+node --test tests/*.mjs
 ```
 
 ## Primary Data Sources

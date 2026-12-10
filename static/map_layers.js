@@ -1,5 +1,5 @@
 // Shared Leaflet basemap configurations, standard pane stacking, and well/WQP/stream layer helpers
-// Reused by both main Map view (map.js) and Risk Simulations Lab (simulations.js).
+// Shared Leaflet layer helpers used by the main Map view (map.js).
 
 import { esc, fmtNum } from "./shared.js";
 

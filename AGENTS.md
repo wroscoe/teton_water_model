@@ -8,7 +8,6 @@
 - **Tests:** Run smoke and model tests with:
   ```bash
   PYTHONDONTWRITEBYTECODE=1 python3 -W error::ResourceWarning -m unittest discover -s tests -p "*_test.py" -v
-  node --test tests/flow_model_node_test.mjs
-  node --test tests/ecoli_model_node_test.mjs
+  node --test tests/*.mjs
   ```
 - See `GOTCHAS.md` for upstream API quirks before modifying any fetch script.

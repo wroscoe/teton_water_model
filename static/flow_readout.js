@@ -1,5 +1,5 @@
 // Shared Darcy + contaminant plume readout widget, wells summary table, and geology legend
-// Reused by Map View (app.js) and Risk Simulations Lab (simulations.js).
+// Used by the Map View and Point-Source Lab (app.js).
 
 import {
   azimuthToCompass,

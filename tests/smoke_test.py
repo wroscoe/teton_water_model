@@ -731,7 +731,6 @@ class DataSchemaAndPrivacyTests(unittest.TestCase):
             self.assertTrue((out_dir / "index.html").is_file())
             for js_name in (
                 "home.js",
-                "posts.js",
                 "wiki.js",
                 "how_it_works.js",
                 "wiki_methodology.js",
@@ -739,8 +738,6 @@ class DataSchemaAndPrivacyTests(unittest.TestCase):
                 "verified_sources.js",
                 "transect_slicer.js",
                 "transect_modal.js",
-                "pfas.js",
-                "models_3d.js",
                 "records.js",
                 "deploy.js",
             ):
@@ -1862,7 +1859,6 @@ class ServerHttpSmokeTests(unittest.TestCase):
 
         for js_path in (
             "/home.js",
-            "/posts.js",
             "/wiki.js",
             "/how_it_works.js",
             "/wiki_methodology.js",
@@ -1870,7 +1866,6 @@ class ServerHttpSmokeTests(unittest.TestCase):
             "/verified_sources.js",
             "/transect_slicer.js",
             "/transect_modal.js",
-            "/pfas.js",
             "/records.js",
             "/deploy.js",
         ):
@@ -1887,18 +1882,12 @@ class ServerHttpSmokeTests(unittest.TestCase):
             self.assertEqual(hdrs_m.get("content-type"), "image/png")
             self.assertGreater(len(body_m), 50_000)
 
-    def test_ecoli_route_and_assets(self) -> None:
+    def test_ecoli_story_json_endpoint(self) -> None:
         status, _, html = self._get("/")
         self.assertEqual(status, 200)
         text = html.decode("utf-8")
         for needle in ("site-title-link", "tab-explore", "tab-wiki"):
             self.assertIn(needle, text)
-
-        for js_path in ("/ecoli_model.js", "/ecoli.js"):
-            st, hdrs, body = self._get(js_path, accept_gzip=True)
-            self.assertEqual(st, 200)
-            self.assertIn("javascript", hdrs.get("content-type", ""))
-            self.assertGreater(len(body), 1000)
 
         st_json, hdrs_json, body_json = self._get("/data/ecoli_jackson_story.json", accept_gzip=True)
         self.assertEqual(st_json, 200)
