@@ -858,11 +858,11 @@ export function createPostsView(
       <div class="posts-page">
         <header class="posts-header">
           <p class="posts-kicker">Short-Form Animated Explainers · Teton County Groundwater</p>
-          <h1 class="posts-h1">Story Posts &amp; Verified Studies</h1>
+          <h1 class="posts-h1">Story Posts</h1>
           <p class="posts-lead">
-            Phone-first animated explainers for five key Teton County water studies and incidents. Watch the
+            Phone-first animated explainers for five Teton County groundwater topics. Watch the
             short-form summary, jump straight to that layer in the 112-Year Explorer, or expand the technical
-            breakdown for full calibration and verification tables.
+            breakdown for full calibration tables and assumptions.
           </p>
         </header>
 
