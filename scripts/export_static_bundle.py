@@ -365,7 +365,7 @@ def export_static_bundle(
             "file_count": 0,
             "raw_bytes": 0,
             "gzip_bytes": 0,
-            "notes": "Home page Tools and Stories card thumbnails (static/media/card_*.png). Rendered story animations and the flow-vector gallery live outside the repo (/hd2/data/powjh-water-map/media) and are not deployed.",
+            "notes": "Home page Tools and Stories card thumbnails (static/media/card_*.png). Rendered story animations and the flow-vector gallery are kept outside the repo and are not deployed.",
             "cache_control": "public, max-age=86400",
             "content_encoding": "identity (already compressed)",
         },

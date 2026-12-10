@@ -1,17 +1,17 @@
 {
   "version": 1,
-  "generated_at": "2026-12-10T03:32:50Z",
+  "generated_at": "2026-12-10T05:17:11Z",
   "bundle_dir": "./dist/spaces_dist",
   "target_url": "/water/",
   "spaces_region": "sfo3",
   "include_legacy_geology": true,
   "totals": {
-    "files": 3969,
-    "non_tile_files": 126,
-    "raw_bytes": 225773508,
-    "gzip_transfer_bytes": 197400660,
-    "initial_map_load_raw_bytes": 5958082,
-    "initial_map_load_gzip_bytes": 874612,
+    "files": 3935,
+    "non_tile_files": 92,
+    "raw_bytes": 49093882,
+    "gzip_transfer_bytes": 20986250,
+    "initial_map_load_raw_bytes": 5620478,
+    "initial_map_load_gzip_bytes": 787893,
     "tile_count": 3843,
     "tile_bytes": 11275722,
     "tiles_recompressed": 0,
@@ -48,14 +48,14 @@
   },
   "breakdown": {
     "frontend": {
-      "files": 44,
-      "raw_bytes": 2568660,
-      "gzip_bytes": 650499
+      "files": 37,
+      "raw_bytes": 2231056,
+      "gzip_bytes": 563780
     },
     "core_data": {
       "files": 44,
-      "raw_bytes": 24517774,
-      "gzip_bytes": 5924521
+      "raw_bytes": 24508231,
+      "gzip_bytes": 5923678
     },
     "lazy_data": {
       "files": 3,
@@ -63,9 +63,9 @@
       "gzip_bytes": 1746127
     },
     "media": {
-      "files": 35,
-      "raw_bytes": 177809422,
-      "gzip_bytes": 177803791
+      "files": 8,
+      "raw_bytes": 1476943,
+      "gzip_bytes": 1476943
     },
     "mvt_tiles": {
       "files": 3843,
@@ -77,9 +77,9 @@
     {
       "id": "app_shell",
       "label": "App Shell (HTML, CSS, ES Modules)",
-      "file_count": 35,
-      "raw_bytes": 1663463,
-      "gzip_bytes": 416937,
+      "file_count": 28,
+      "raw_bytes": 1325859,
+      "gzip_bytes": 330218,
       "notes": "Zero-build static HTML/CSS and native browser ES modules.",
       "cache_control": "public, max-age=3600 (index.html: 300s)",
       "content_encoding": "CDN gzip / brotli"
@@ -98,8 +98,8 @@
       "id": "core_data",
       "label": "Core Runtime Data (JSON, GeoJSON, Flow Grid)",
       "file_count": 44,
-      "raw_bytes": 24517774,
-      "gzip_bytes": 5924521,
+      "raw_bytes": 24508231,
+      "gzip_bytes": 5923678,
       "notes": "Initial map overlays, 5,847 WSEO wells, 3D MODFLOW 6 flow_field.bin, two-tier VPL1 (452 KB) + 6× compact VPH2 (~3.7 MB raw / ~1.7 MB gzip) valley plumes, 11 risk simulations, 5 cross-section presets, 3D terrain, on-demand 3D GPU & PFAS model datasets, and editorial datasets.",
       "cache_control": "public, max-age=3600",
       "content_encoding": "CDN gzip / brotli"
@@ -126,11 +126,11 @@
     },
     {
       "id": "social_media",
-      "label": "3D GPU & PFAS Media Assets (MP4, GIF, Posters)",
-      "file_count": 35,
-      "raw_bytes": 177809422,
-      "gzip_bytes": 177803791,
-      "notes": "Loaded lazily on #pfas and #models (JAC PFAS, Fish Creek N, South Park NO3/NH3, Jackson Benzene MP4/GIF/posters); Spaces natively supports HTTP Range requests for video seeking.",
+      "label": "Home Card Thumbnails (PNG)",
+      "file_count": 8,
+      "raw_bytes": 1476943,
+      "gzip_bytes": 1476943,
+      "notes": "Home page Tools and Stories card thumbnails (static/media/card_*.png). Rendered story animations and the flow-vector gallery are kept outside the repo and are not deployed.",
       "cache_control": "public, max-age=86400",
       "content_encoding": "identity (already compressed)"
     }
@@ -173,6 +173,24 @@
       "cache_control": "public, max-age=3600"
     },
     {
+      "path": "app.js",
+      "category": "app_shell",
+      "raw_bytes": 174724,
+      "gzip_bytes": 42913,
+      "load_stage": "initial_map",
+      "content_type": "application/javascript",
+      "cache_control": "public, max-age=3600"
+    },
+    {
+      "path": "app.css",
+      "category": "app_shell",
+      "raw_bytes": 148826,
+      "gzip_bytes": 23287,
+      "load_stage": "initial_map",
+      "content_type": "text/css",
+      "cache_control": "public, max-age=3600"
+    },
+    {
       "path": "vendor/leaflet.js",
       "category": "vendor_libs",
       "raw_bytes": 147552,
@@ -182,37 +200,10 @@
       "cache_control": "public, max-age=31536000, immutable"
     },
     {
-      "path": "app.css",
-      "category": "app_shell",
-      "raw_bytes": 138013,
-      "gzip_bytes": 21881,
-      "load_stage": "initial_map",
-      "content_type": "text/css",
-      "cache_control": "public, max-age=3600"
-    },
-    {
       "path": "valley_plumes.js",
       "category": "app_shell",
-      "raw_bytes": 129455,
-      "gzip_bytes": 32428,
-      "load_stage": "initial_map",
-      "content_type": "application/javascript",
-      "cache_control": "public, max-age=3600"
-    },
-    {
-      "path": "cross_section.js",
-      "category": "app_shell",
-      "raw_bytes": 116085,
-      "gzip_bytes": 28871,
-      "load_stage": "initial_map",
-      "content_type": "application/javascript",
-      "cache_control": "public, max-age=3600"
-    },
-    {
-      "path": "app.js",
-      "category": "app_shell",
-      "raw_bytes": 110304,
-      "gzip_bytes": 26999,
+      "raw_bytes": 134169,
+      "gzip_bytes": 33257,
       "load_stage": "initial_map",
       "content_type": "application/javascript",
       "cache_control": "public, max-age=3600"
@@ -238,17 +229,8 @@
     {
       "path": "flow_model.js",
       "category": "app_shell",
-      "raw_bytes": 87399,
-      "gzip_bytes": 22547,
-      "load_stage": "initial_map",
-      "content_type": "application/javascript",
-      "cache_control": "public, max-age=3600"
-    },
-    {
-      "path": "models_3d.js",
-      "category": "app_shell",
-      "raw_bytes": 73090,
-      "gzip_bytes": 17036,
+      "raw_bytes": 87429,
+      "gzip_bytes": 22564,
       "load_stage": "initial_map",
       "content_type": "application/javascript",
       "cache_control": "public, max-age=3600"
@@ -272,39 +254,12 @@
       "cache_control": "public, max-age=3600"
     },
     {
-      "path": "ecoli.js",
-      "category": "app_shell",
-      "raw_bytes": 65958,
-      "gzip_bytes": 17176,
-      "load_stage": "initial_map",
-      "content_type": "application/javascript",
-      "cache_control": "public, max-age=3600"
-    },
-    {
-      "path": "pfas.js",
-      "category": "app_shell",
-      "raw_bytes": 58363,
-      "gzip_bytes": 14882,
-      "load_stage": "initial_map",
-      "content_type": "application/javascript",
-      "cache_control": "public, max-age=3600"
-    },
-    {
       "path": "data/geology_legend.json",
       "category": "core_data",
       "raw_bytes": 57713,
       "gzip_bytes": 8111,
       "load_stage": "initial_map",
       "content_type": "application/json",
-      "cache_control": "public, max-age=3600"
-    },
-    {
-      "path": "simulations.js",
-      "category": "app_shell",
-      "raw_bytes": 56694,
-      "gzip_bytes": 14273,
-      "load_stage": "initial_map",
-      "content_type": "application/javascript",
       "cache_control": "public, max-age=3600"
     },
     {
@@ -328,11 +283,20 @@
     {
       "path": "flow_overlay.js",
       "category": "app_shell",
-      "raw_bytes": 41081,
-      "gzip_bytes": 10158,
+      "raw_bytes": 41810,
+      "gzip_bytes": 10391,
       "load_stage": "initial_map",
       "content_type": "application/javascript",
       "cache_control": "public, max-age=3600"
+    },
+    {
+      "path": "index.html",
+      "category": "app_shell",
+      "raw_bytes": 40742,
+      "gzip_bytes": 7958,
+      "load_stage": "initial_map",
+      "content_type": "text/html",
+      "cache_control": "public, max-age=300, must-revalidate"
     },
     {
       "path": "map.js",
@@ -355,37 +319,28 @@
     {
       "path": "deploy.js",
       "category": "app_shell",
-      "raw_bytes": 39081,
-      "gzip_bytes": 10350,
+      "raw_bytes": 38968,
+      "gzip_bytes": 10303,
       "load_stage": "initial_map",
       "content_type": "application/javascript",
       "cache_control": "public, max-age=3600"
     },
     {
-      "path": "posts.js",
+      "path": "capture_zone.js",
       "category": "app_shell",
-      "raw_bytes": 36557,
-      "gzip_bytes": 10170,
+      "raw_bytes": 35826,
+      "gzip_bytes": 10886,
       "load_stage": "initial_map",
       "content_type": "application/javascript",
       "cache_control": "public, max-age=3600"
     },
     {
-      "path": "index.html",
+      "path": "home.js",
       "category": "app_shell",
-      "raw_bytes": 36536,
-      "gzip_bytes": 7253,
+      "raw_bytes": 31833,
+      "gzip_bytes": 7750,
       "load_stage": "initial_map",
-      "content_type": "text/html",
-      "cache_control": "public, max-age=300, must-revalidate"
-    },
-    {
-      "path": "flow_gallery.html",
-      "category": "app_shell",
-      "raw_bytes": 31607,
-      "gzip_bytes": 8174,
-      "load_stage": "initial_map",
-      "content_type": "text/html",
+      "content_type": "application/javascript",
       "cache_control": "public, max-age=3600"
     },
     {
@@ -398,28 +353,10 @@
       "cache_control": "public, max-age=3600"
     },
     {
-      "path": "home.js",
-      "category": "app_shell",
-      "raw_bytes": 26808,
-      "gzip_bytes": 7060,
-      "load_stage": "initial_map",
-      "content_type": "application/javascript",
-      "cache_control": "public, max-age=3600"
-    },
-    {
-      "path": "ecoli_model.js",
-      "category": "app_shell",
-      "raw_bytes": 24804,
-      "gzip_bytes": 6690,
-      "load_stage": "initial_map",
-      "content_type": "application/javascript",
-      "cache_control": "public, max-age=3600"
-    },
-    {
       "path": "transect_slicer.js",
       "category": "app_shell",
-      "raw_bytes": 23489,
-      "gzip_bytes": 6586,
+      "raw_bytes": 23526,
+      "gzip_bytes": 6598,
       "load_stage": "initial_map",
       "content_type": "application/javascript",
       "cache_control": "public, max-age=3600"
@@ -436,8 +373,8 @@
     {
       "path": "wiki.js",
       "category": "app_shell",
-      "raw_bytes": 19595,
-      "gzip_bytes": 5372,
+      "raw_bytes": 19497,
+      "gzip_bytes": 5311,
       "load_stage": "initial_map",
       "content_type": "application/javascript",
       "cache_control": "public, max-age=3600"
@@ -490,8 +427,8 @@
     {
       "path": "map_layers.js",
       "category": "app_shell",
-      "raw_bytes": 14360,
-      "gzip_bytes": 4403,
+      "raw_bytes": 14344,
+      "gzip_bytes": 4381,
       "load_stage": "initial_map",
       "content_type": "application/javascript",
       "cache_control": "public, max-age=3600"
@@ -517,8 +454,8 @@
     {
       "path": "flow_readout.js",
       "category": "app_shell",
-      "raw_bytes": 10242,
-      "gzip_bytes": 3207,
+      "raw_bytes": 10223,
+      "gzip_bytes": 3198,
       "load_stage": "initial_map",
       "content_type": "application/javascript",
       "cache_control": "public, max-age=3600"
@@ -821,19 +758,19 @@
       "cache_control": "public, max-age=3600"
     },
     {
-      "path": "data/deploy_manifest.json",
+      "path": "data/benzene_plumes_site.json",
       "category": "core_data",
-      "raw_bytes": 42274,
-      "gzip_bytes": 5775,
+      "raw_bytes": 36541,
+      "gzip_bytes": 7923,
       "load_stage": "on_demand_tab",
       "content_type": "application/json",
       "cache_control": "public, max-age=3600"
     },
     {
-      "path": "data/benzene_plumes_site.json",
+      "path": "data/deploy_manifest.json",
       "category": "core_data",
-      "raw_bytes": 36541,
-      "gzip_bytes": 7923,
+      "raw_bytes": 32731,
+      "gzip_bytes": 4932,
       "load_stage": "on_demand_tab",
       "content_type": "application/json",
       "cache_control": "public, max-age=3600"
@@ -956,318 +893,75 @@
       "cache_control": "public, max-age=3600"
     },
     {
-      "path": "media/jac_pfas_3way_compare.mp4",
+      "path": "media/card_flow3d.png",
       "category": "social_media",
-      "raw_bytes": 18851208,
-      "gzip_bytes": 18851208,
-      "load_stage": "on_demand_media",
-      "content_type": "video/mp4",
-      "cache_control": "public, max-age=86400"
-    },
-    {
-      "path": "media/jac_pfas_plume.mp4",
-      "category": "social_media",
-      "raw_bytes": 12803611,
-      "gzip_bytes": 12803611,
-      "load_stage": "on_demand_media",
-      "content_type": "video/mp4",
-      "cache_control": "public, max-age=86400"
-    },
-    {
-      "path": "media/flow_vectors/flow_composite_all_annual.mp4",
-      "category": "social_media",
-      "raw_bytes": 10802027,
-      "gzip_bytes": 10802027,
-      "load_stage": "on_demand_media",
-      "content_type": "video/mp4",
-      "cache_control": "public, max-age=86400"
-    },
-    {
-      "path": "media/jac_pfas_plume.gif",
-      "category": "social_media",
-      "raw_bytes": 10290321,
-      "gzip_bytes": 10290321,
-      "load_stage": "on_demand_media",
-      "content_type": "image/gif",
-      "cache_control": "public, max-age=86400"
-    },
-    {
-      "path": "media/flow_vectors/flow_d95_all_annual.mp4",
-      "category": "social_media",
-      "raw_bytes": 10165796,
-      "gzip_bytes": 10165796,
-      "load_stage": "on_demand_media",
-      "content_type": "video/mp4",
-      "cache_control": "public, max-age=86400"
-    },
-    {
-      "path": "media/flow_vectors/flow_d165_all_annual.mp4",
-      "category": "social_media",
-      "raw_bytes": 9482329,
-      "gzip_bytes": 9482329,
-      "load_stage": "on_demand_media",
-      "content_type": "video/mp4",
-      "cache_control": "public, max-age=86400"
-    },
-    {
-      "path": "media/jac_pfas_3way_compare.gif",
-      "category": "social_media",
-      "raw_bytes": 8808302,
-      "gzip_bytes": 8808302,
-      "load_stage": "on_demand_media",
-      "content_type": "image/gif",
-      "cache_control": "public, max-age=86400"
-    },
-    {
-      "path": "media/flow_vectors/flow_d25_all_annual.mp4",
-      "category": "social_media",
-      "raw_bytes": 8209810,
-      "gzip_bytes": 8209810,
-      "load_stage": "on_demand_media",
-      "content_type": "video/mp4",
-      "cache_control": "public, max-age=86400"
-    },
-    {
-      "path": "media/south_park_n.gif",
-      "category": "social_media",
-      "raw_bytes": 7852171,
-      "gzip_bytes": 7852171,
-      "load_stage": "on_demand_media",
-      "content_type": "image/gif",
-      "cache_control": "public, max-age=86400"
-    },
-    {
-      "path": "media/flow_vectors/flow_d165_all_annual.gif",
-      "category": "social_media",
-      "raw_bytes": 7207012,
-      "gzip_bytes": 7207012,
-      "load_stage": "on_demand_media",
-      "content_type": "image/gif",
-      "cache_control": "public, max-age=86400"
-    },
-    {
-      "path": "media/flow_vectors/flow_d320_all_annual.mp4",
-      "category": "social_media",
-      "raw_bytes": 7060072,
-      "gzip_bytes": 7060072,
-      "load_stage": "on_demand_media",
-      "content_type": "video/mp4",
-      "cache_control": "public, max-age=86400"
-    },
-    {
-      "path": "media/south_park_n.mp4",
-      "category": "social_media",
-      "raw_bytes": 6911737,
-      "gzip_bytes": 6911737,
-      "load_stage": "on_demand_media",
-      "content_type": "video/mp4",
-      "cache_control": "public, max-age=86400"
-    },
-    {
-      "path": "media/fish_creek_n.mp4",
-      "category": "social_media",
-      "raw_bytes": 6724664,
-      "gzip_bytes": 6724664,
-      "load_stage": "on_demand_media",
-      "content_type": "video/mp4",
-      "cache_control": "public, max-age=86400"
-    },
-    {
-      "path": "media/flow_vectors/flow_d95_all_annual.gif",
-      "category": "social_media",
-      "raw_bytes": 6639056,
-      "gzip_bytes": 6639056,
-      "load_stage": "on_demand_media",
-      "content_type": "image/gif",
-      "cache_control": "public, max-age=86400"
-    },
-    {
-      "path": "media/jackson_benzene.mp4",
-      "category": "social_media",
-      "raw_bytes": 6420868,
-      "gzip_bytes": 6420868,
-      "load_stage": "on_demand_media",
-      "content_type": "video/mp4",
-      "cache_control": "public, max-age=86400"
-    },
-    {
-      "path": "media/flow_vectors/flow_composite_all_annual.gif",
-      "category": "social_media",
-      "raw_bytes": 5826282,
-      "gzip_bytes": 5826282,
-      "load_stage": "on_demand_media",
-      "content_type": "image/gif",
-      "cache_control": "public, max-age=86400"
-    },
-    {
-      "path": "media/flow_vectors/flow_d320_all_annual.gif",
-      "category": "social_media",
-      "raw_bytes": 5787500,
-      "gzip_bytes": 5787500,
-      "load_stage": "on_demand_media",
-      "content_type": "image/gif",
-      "cache_control": "public, max-age=86400"
-    },
-    {
-      "path": "media/jackson_benzene.gif",
-      "category": "social_media",
-      "raw_bytes": 5119978,
-      "gzip_bytes": 5119978,
-      "load_stage": "on_demand_media",
-      "content_type": "image/gif",
-      "cache_control": "public, max-age=86400"
-    },
-    {
-      "path": "media/flow_vectors/flow_d25_all_annual.gif",
-      "category": "social_media",
-      "raw_bytes": 4727071,
-      "gzip_bytes": 4727071,
-      "load_stage": "on_demand_media",
-      "content_type": "image/gif",
-      "cache_control": "public, max-age=86400"
-    },
-    {
-      "path": "media/fish_creek_n.gif",
-      "category": "social_media",
-      "raw_bytes": 4335660,
-      "gzip_bytes": 4335660,
-      "load_stage": "on_demand_media",
-      "content_type": "image/gif",
-      "cache_control": "public, max-age=86400"
-    },
-    {
-      "path": "media/flow_vectors/flow_composite_all_annual.png",
-      "category": "social_media",
-      "raw_bytes": 1375776,
-      "gzip_bytes": 1375776,
+      "raw_bytes": 394499,
+      "gzip_bytes": 394499,
       "load_stage": "on_demand_media",
       "content_type": "image/png",
       "cache_control": "public, max-age=86400"
     },
     {
-      "path": "media/jac_pfas_poster.png",
+      "path": "media/card_pubplace.png",
       "category": "social_media",
-      "raw_bytes": 1335358,
-      "gzip_bytes": 1335358,
+      "raw_bytes": 238427,
+      "gzip_bytes": 238427,
       "load_stage": "on_demand_media",
       "content_type": "image/png",
       "cache_control": "public, max-age=86400"
     },
     {
-      "path": "media/flow_vectors/flow_d165_all_annual.png",
+      "path": "media/card_wells3d.png",
       "category": "social_media",
-      "raw_bytes": 1293470,
-      "gzip_bytes": 1293470,
+      "raw_bytes": 209474,
+      "gzip_bytes": 209474,
       "load_stage": "on_demand_media",
       "content_type": "image/png",
       "cache_control": "public, max-age=86400"
     },
     {
-      "path": "media/flow_vectors/flow_d95_all_annual.png",
+      "path": "media/card_pfas.png",
       "category": "social_media",
-      "raw_bytes": 1293290,
-      "gzip_bytes": 1293290,
+      "raw_bytes": 142044,
+      "gzip_bytes": 142044,
       "load_stage": "on_demand_media",
       "content_type": "image/png",
       "cache_control": "public, max-age=86400"
     },
     {
-      "path": "media/flow_vectors/flow_d320_all_annual.png",
+      "path": "media/card_mogul.png",
       "category": "social_media",
-      "raw_bytes": 1242252,
-      "gzip_bytes": 1242252,
+      "raw_bytes": 140306,
+      "gzip_bytes": 140306,
       "load_stage": "on_demand_media",
       "content_type": "image/png",
       "cache_control": "public, max-age=86400"
     },
     {
-      "path": "media/flow_vectors/flow_d25_all_annual.png",
+      "path": "media/card_lab.png",
       "category": "social_media",
-      "raw_bytes": 1178157,
-      "gzip_bytes": 1178157,
+      "raw_bytes": 122330,
+      "gzip_bytes": 122330,
       "load_stage": "on_demand_media",
       "content_type": "image/png",
       "cache_control": "public, max-age=86400"
     },
     {
-      "path": "media/fish_creek_n_2026.png",
+      "path": "media/card_capture.png",
       "category": "social_media",
-      "raw_bytes": 1001961,
-      "gzip_bytes": 1001961,
+      "raw_bytes": 117612,
+      "gzip_bytes": 117612,
       "load_stage": "on_demand_media",
       "content_type": "image/png",
       "cache_control": "public, max-age=86400"
     },
     {
-      "path": "media/south_park_n_2026.png",
+      "path": "media/card_hoback.png",
       "category": "social_media",
-      "raw_bytes": 917084,
-      "gzip_bytes": 917084,
+      "raw_bytes": 112251,
+      "gzip_bytes": 112251,
       "load_stage": "on_demand_media",
       "content_type": "image/png",
-      "cache_control": "public, max-age=86400"
-    },
-    {
-      "path": "media/jac_pfas_3way_2026_today.png",
-      "category": "social_media",
-      "raw_bytes": 772446,
-      "gzip_bytes": 772446,
-      "load_stage": "on_demand_media",
-      "content_type": "image/png",
-      "cache_control": "public, max-age=86400"
-    },
-    {
-      "path": "media/jac_pfas_3way_2036_outlook.png",
-      "category": "social_media",
-      "raw_bytes": 767693,
-      "gzip_bytes": 767693,
-      "load_stage": "on_demand_media",
-      "content_type": "image/png",
-      "cache_control": "public, max-age=86400"
-    },
-    {
-      "path": "media/jackson_benzene_dewater_2026.png",
-      "category": "social_media",
-      "raw_bytes": 735146,
-      "gzip_bytes": 735146,
-      "load_stage": "on_demand_media",
-      "content_type": "image/png",
-      "cache_control": "public, max-age=86400"
-    },
-    {
-      "path": "media/jackson_benzene_3way_compare.png",
-      "category": "social_media",
-      "raw_bytes": 678283,
-      "gzip_bytes": 678283,
-      "load_stage": "on_demand_media",
-      "content_type": "image/png",
-      "cache_control": "public, max-age=86400"
-    },
-    {
-      "path": "media/south_park_n_2036_ab.png",
-      "category": "social_media",
-      "raw_bytes": 596121,
-      "gzip_bytes": 596121,
-      "load_stage": "on_demand_media",
-      "content_type": "image/png",
-      "cache_control": "public, max-age=86400"
-    },
-    {
-      "path": "media/fish_creek_n_2036_ab.png",
-      "category": "social_media",
-      "raw_bytes": 589630,
-      "gzip_bytes": 589630,
-      "load_stage": "on_demand_media",
-      "content_type": "image/png",
-      "cache_control": "public, max-age=86400"
-    },
-    {
-      "path": "media/flow_vectors/manifest.json",
-      "category": "social_media",
-      "raw_bytes": 7280,
-      "gzip_bytes": 1649,
-      "load_stage": "on_demand_media",
-      "content_type": "application/json",
       "cache_control": "public, max-age=86400"
     }
   ],
@@ -1334,11 +1028,11 @@
       "explanation": "WebGL Three.js terrain and 3D well-casing viewer loads lazily on demand from static files."
     },
     {
-      "feature": "Briefing / Actions / Risks / PFAS Video",
+      "feature": "Briefing / Actions / Risks / Records",
       "status": "full",
       "status_label": "100% Static",
-      "runtime_dependency": "data/*.json + media/jac_pfas_plume.{mp4,gif} + media/jac_pfas_3way_compare.*",
-      "explanation": "All editorial tabs, 36-document POWJH synthesis, deploy guide, and HTTP Range-seekable PFAS MP4/GIF assets stream statically from Spaces."
+      "runtime_dependency": "data/*.json",
+      "explanation": "All editorial tabs, the 36-document POWJH synthesis, and the deploy guide load statically from Spaces."
     },
     {
       "feature": "112-Year 3D Valley Plumes (Two-Tier VPL1 + VPH2)",
