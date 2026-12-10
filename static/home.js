@@ -355,6 +355,48 @@ function ensureHomeStyles() {
     :where(.home-do-foot) {
       margin-top: 4px;
     }
+    :where(.home-contribute-card) {
+      margin: 0 0 28px 0;
+      padding: 15px 18px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-left: 3px solid var(--river);
+      border-radius: var(--radius);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 14px 20px;
+      flex-wrap: wrap;
+    }
+    :where(.home-contribute-text) {
+      flex: 1 1 320px;
+      min-width: 0;
+    }
+    :where(.home-contribute-title) {
+      margin: 0 0 4px 0;
+      font-size: 14.5px;
+      font-weight: 650;
+      color: var(--ink);
+    }
+    :where(.home-contribute-desc) {
+      margin: 0;
+      font-size: 12.8px;
+      line-height: 1.5;
+      color: var(--ink-secondary);
+      max-width: 68ch;
+    }
+    :where(.home-contribute-desc a) {
+      color: var(--river);
+      font-weight: 600;
+      text-decoration: underline;
+      text-underline-offset: 2px;
+    }
+    :where(.home-contribute-actions) {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
     :where(.home-data-footer) {
       margin-top: 28px;
       padding-top: 18px;
@@ -865,6 +907,23 @@ export function renderHomePage(
               </div>
             </div>
           </article>
+        </div>
+      </section>
+
+      <section class="home-contribute-card" aria-labelledby="home-contribute-heading">
+        <div class="home-contribute-text">
+          <h2 id="home-contribute-heading" class="home-contribute-title">Help Improve the Model</h2>
+          <p class="home-contribute-desc">
+            Have a private well water test (nitrate, PFAS, benzene, bacteria, or metals)? Submit your well test data—including
+            lab report, approximate location, and well depth if known—to
+            <a href="mailto:will@cornsnow.com?subject=Teton%20County%20Well%20Test%20Data">will@cornsnow.com</a>.
+            Personal names and exact street addresses are never published.
+          </p>
+        </div>
+        <div class="home-contribute-actions">
+          <a class="home-btn-primary" href="mailto:will@cornsnow.com?subject=Teton%20County%20Well%20Test%20Data" style="text-decoration:none;">
+            Email Well Data →
+          </a>
         </div>
       </section>
 
