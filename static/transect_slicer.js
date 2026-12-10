@@ -1,4 +1,4 @@
-// 100% Client-Side Static Port of server.py HydroCrossSectionEngine.compute
+// 100% client-side port of the former server-side cross-section engine (removed from server.py; see git history)
 // Lazily fetches data/hydro_grid.bin, data/hydro_grid_meta.json, data/wells_3d.json,
 // and data/faults.geojson with Promise memoization & AbortController support.
 

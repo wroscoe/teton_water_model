@@ -1899,18 +1899,6 @@ class ServerHttpSmokeTests(unittest.TestCase):
         self.assertGreaterEqual(len(story.get("wellfield_permits", [])), 5)
         self.assertGreaterEqual(len(story.get("timeline", [])), 5)
 
-    def test_api_cross_section_endpoint(self) -> None:
-        path = "/api/cross-section?lon1=-110.935&lat1=43.497&lon2=-110.810&lat2=43.501&corridor_m=500&samples=120"
-        status, _, body = self._get(path, accept_gzip=True)
-        self.assertEqual(status, 200)
-        payload = json.loads(body.decode("utf-8"))
-        profile = payload.get("profile") or {}
-        self.assertEqual(len(profile.get("dist_mi", [])), 120)
-        self.assertEqual(len(profile.get("ground_ft", [])), 120)
-        self.assertEqual(len(profile.get("wt_ft", [])), 120)
-        self.assertGreater(len(payload.get("geol_segments", [])), 3)
-        self.assertGreater(len(payload.get("wells", [])), 20)
-
     def test_base_path_subpath_deployment(self) -> None:
         servers = server.create_servers(
             ["127.0.0.1"], 0, base_dir=ROOT_DIR, base_path="/water"

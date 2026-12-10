@@ -195,7 +195,7 @@ function renderArchSvg(optionId, bucketName, region) {
       <rect x="14" y="64" width="150" height="84" rx="3" fill="#ffffff" stroke="#1d2320" stroke-width="1.2"></rect>
       <text x="89" y="88" text-anchor="middle" font-size="11.5" font-weight="600" fill="#1d2320">Reader Browser</text>
       <text x="89" y="106" text-anchor="middle" font-size="9.8" fill="#5a625e">Same static frontend</text>
-      <text x="89" y="121" text-anchor="middle" font-size="9.8" fill="#5a625e">+ /api/cross-section</text>
+      <text x="89" y="121" text-anchor="middle" font-size="9.8" fill="#5a625e">+ /api/health</text>
       <text x="89" y="136" text-anchor="middle" font-size="9.8" fill="#5a625e">+ /api/usgs-live</text>
 
       <rect x="224" y="52" width="174" height="106" rx="3" fill="#ffffff" stroke="#2c5d7c" stroke-width="1.3"></rect>
@@ -211,12 +211,12 @@ function renderArchSvg(optionId, bucketName, region) {
       <line x1="478" y1="68" x2="750" y2="68" stroke="#d8d5cd" stroke-width="1"></line>
       <text x="480" y="86" font-size="9.6" fill="#1d2320">• Serves static/ + data/ (~42 MiB on VPS disk)</text>
       <text x="480" y="102" font-size="9.6" fill="#1d2320">• Streams tiles from geology.mbtiles directly</text>
-      <text x="480" y="118" font-size="9.6" fill="#1d2320">• Live /api/cross-section slicer (hydro_grid.bin)</text>
+      <text x="480" y="118" font-size="9.6" fill="#1d2320">• Serves hydro_grid.bin to the in-browser transect slicer</text>
       <text x="480" y="134" font-size="9.6" fill="#1d2320">• Server-side 15-min TTL /api/usgs-live cache</text>
 
       <rect x="462" y="168" width="304" height="46" rx="3" fill="#f0eee7" stroke="#bbb6aa" stroke-width="1"></rect>
       <text x="614" y="188" text-anchor="middle" font-size="10" font-weight="600" fill="#434a46">When to pick Option C</text>
-      <text x="614" y="204" text-anchor="middle" font-size="9.4" fill="#5a625e">Only if arbitrary freehand cross-sections must run server-side</text>
+      <text x="614" y="204" text-anchor="middle" font-size="9.4" fill="#5a625e">Only if you want the /api/usgs-live cache or MBTiles streaming</text>
 
       <line x1="164" y1="106" x2="220" y2="106" stroke="#2c5d7c" stroke-width="1.6" marker-end="url(#dep-c-river)"></line>
       <line x1="398" y1="96" x2="458" y2="96" stroke="#9e6b24" stroke-width="1.6" marker-end="url(#dep-c-amber)"></line>
@@ -257,14 +257,14 @@ const ARCH_OPTIONS = [
     id: "option_c",
     badge: "Optional Dynamic Sidecar",
     title: "Option C — Python Stdlib Sidecar (127.0.0.1:9330) behind Caddy",
-    subtitle: "Only needed if you want arbitrary freehand custom cross-sections (/api/cross-section) server-side.",
+    subtitle: "Only needed if you want the server-side /api/usgs-live cache or direct MBTiles streaming.",
     vpsDeps: "1 systemd unit (Python 3.12 stdlib, ~50 MB RAM)",
     updateFlow: "rsync ~42 MiB to /srv/apps/water-map/ + reload",
     bullets: [
       "Runs server.py on loopback port 127.0.0.1:9330 with --base-path /water (zero pip packages or venv).",
-      "Serves geology.mbtiles directly from SQLite and keeps the 5.5 MiB hydro_grid.bin server-side for <10 ms custom transect slicing.",
+      "Serves geology.mbtiles directly from SQLite.",
       "Caches /api/usgs-live in memory with a 15-minute TTL.",
-      "If 5 valley cross-section presets are enough (or if the 60-line binary slicer is later ported to JS), Option A eliminates this process completely.",
+      "Custom transects already slice client-side (transect_slicer.js), so Option A covers every feature without this process.",
     ],
   },
 ];
