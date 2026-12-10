@@ -16,7 +16,7 @@ Writes (strict file ownership):
   - /srv/work/powjh-water-map/data/verified_sources.geojson  (128 features, ZERO personal PII)
   - /hd2/cache/powjh-water-map/valley1915/sources_catalog_1915.json
 
-Preserves EVERY cleanup rule from build_valley30yr_sources.py (Carbon Sections 2.2 & 2.3):
+Preserves EVERY cleanup rule from the retired 30-year source builder (build_valley30yr_sources.py, removed; see git history) (Carbon Sections 2.2 & 2.3):
   - All 6 sewered polygon masks (with pre-sewer well cutoff timing for 1915-2026)
   - Full harvest cleanup, deduplication, status reconciliation & coordinate overrides
     (Wilson Gas resolved 2024-07-23, Colter Bay moved out of valley, Gunsight Pass moved

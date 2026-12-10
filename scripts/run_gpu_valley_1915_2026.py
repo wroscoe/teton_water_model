@@ -346,7 +346,7 @@ def build_grid_mapping(grid: Any) -> dict[str, Any]:
 def compute_invariant_reference_wt(grid: Any, gmap: dict[str, Any]) -> dict[str, np.ndarray]:
     """
     Compute d_vad_ft_2d and v_pore_38 from gpu_flow_233sp.npz['h_l1'][168:192]
-    strictly identically to run_gpu_valley_30yr.py so 1996-2036 concentration
+    strictly identically to the retired 30-year runner (run_gpu_valley_30yr.py, removed; see git history) so 1996-2036 concentration
     denominators and E. coli vadose attenuation are 100.0% invariant!
     """
     top_m = grid["top_m"].astype(np.float32)
@@ -524,7 +524,7 @@ class ValleyHalfGPUFlowContext:
       - Half 1: gpu_flow_1915_1978_256sp.npz [0:256] (1915 Q1 .. 1978 Q4)
       - Half 2: gpu_flow_233sp.npz           [1:233] (1979 Q1 .. 2036 Q4)
 
-    Memory-lean optimizations (bit-exact with run_gpu_valley_30yr.py):
+    Memory-lean optimizations (bit-exact with the retired 30-year runner, removed; see git history):
       - Converts qx/qy/qz -> vx/vy/vz in-place one array at a time, del'ing numpy staging arrays
       - Stores sat_wet_l1_3_all as bool (sat > 1e-3) saving ~400 MB VRAM
       - Stores compact q_riv_raw (n_q, 2401) and scatters into reusable q_riv_sp buffer saving ~175 MB VRAM
@@ -4647,7 +4647,7 @@ def main(argv: list[str] | None = None) -> None:
     ):
         diff = abs(sub_parity_post[k] - sub_parity_pre[k])
         assert diff < 1e-3, f"Post-fusion parity drift on {k}: pre={sub_parity_pre[k]} post={sub_parity_post[k]}"
-    # Use pre-complement sub-model-only areas (matching run_gpu_valley_30yr.py) + verified post-fusion peaks
+    # Use pre-complement sub-model-only areas (matching the retired 30-year runner; see git history) + verified post-fusion peaks
     sub_parity_2026 = dict(sub_parity_pre)
     for k in (
         "fish_creek_no3_max_l1",
