@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "generated_at": "2026-12-10T03:19:57Z",
+  "generated_at": "2026-12-10T03:24:32Z",
   "bundle_dir": "./dist/spaces_dist",
   "target_url": "/water/",
   "spaces_region": "sfo3",
@@ -8,10 +8,10 @@
   "totals": {
     "files": 3969,
     "non_tile_files": 126,
-    "raw_bytes": 225755864,
-    "gzip_transfer_bytes": 197396820,
-    "initial_map_load_raw_bytes": 5940439,
-    "initial_map_load_gzip_bytes": 870776,
+    "raw_bytes": 225757169,
+    "gzip_transfer_bytes": 197397203,
+    "initial_map_load_raw_bytes": 5941744,
+    "initial_map_load_gzip_bytes": 871158,
     "tile_count": 3843,
     "tile_bytes": 11275722,
     "tiles_recompressed": 0,
@@ -49,13 +49,13 @@
   "breakdown": {
     "frontend": {
       "files": 44,
-      "raw_bytes": 2551017,
-      "gzip_bytes": 646663
+      "raw_bytes": 2552322,
+      "gzip_bytes": 647045
     },
     "core_data": {
       "files": 44,
       "raw_bytes": 24517773,
-      "gzip_bytes": 5924517
+      "gzip_bytes": 5924518
     },
     "lazy_data": {
       "files": 3,
@@ -78,8 +78,8 @@
       "id": "app_shell",
       "label": "App Shell (HTML, CSS, ES Modules)",
       "file_count": 35,
-      "raw_bytes": 1645820,
-      "gzip_bytes": 413101,
+      "raw_bytes": 1647125,
+      "gzip_bytes": 413483,
       "notes": "Zero-build static HTML/CSS and native browser ES modules.",
       "cache_control": "public, max-age=3600 (index.html: 300s)",
       "content_encoding": "CDN gzip / brotli"
@@ -99,7 +99,7 @@
       "label": "Core Runtime Data (JSON, GeoJSON, Flow Grid)",
       "file_count": 44,
       "raw_bytes": 24517773,
-      "gzip_bytes": 5924517,
+      "gzip_bytes": 5924518,
       "notes": "Initial map overlays, 5,847 WSEO wells, 3D MODFLOW 6 flow_field.bin, two-tier VPL1 (452 KB) + 6× compact VPH2 (~3.7 MB raw / ~1.7 MB gzip) valley plumes, 11 risk simulations, 5 cross-section presets, 3D terrain, on-demand 3D GPU & PFAS model datasets, and editorial datasets.",
       "cache_control": "public, max-age=3600",
       "content_encoding": "CDN gzip / brotli"
@@ -407,19 +407,19 @@
       "cache_control": "public, max-age=3600"
     },
     {
-      "path": "transect_slicer.js",
+      "path": "home.js",
       "category": "app_shell",
-      "raw_bytes": 23489,
-      "gzip_bytes": 6586,
+      "raw_bytes": 24519,
+      "gzip_bytes": 6628,
       "load_stage": "initial_map",
       "content_type": "application/javascript",
       "cache_control": "public, max-age=3600"
     },
     {
-      "path": "home.js",
+      "path": "transect_slicer.js",
       "category": "app_shell",
-      "raw_bytes": 23214,
-      "gzip_bytes": 6246,
+      "raw_bytes": 23489,
+      "gzip_bytes": 6586,
       "load_stage": "initial_map",
       "content_type": "application/javascript",
       "cache_control": "public, max-age=3600"
@@ -824,7 +824,7 @@
       "path": "data/deploy_manifest.json",
       "category": "core_data",
       "raw_bytes": 42273,
-      "gzip_bytes": 5771,
+      "gzip_bytes": 5772,
       "load_stage": "on_demand_tab",
       "content_type": "application/json",
       "cache_control": "public, max-age=3600"

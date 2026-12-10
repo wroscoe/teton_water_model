@@ -39,11 +39,26 @@ function ensureHomeStyles() {
       text-wrap: balance;
     }
     :where(.home-lead) {
-      margin: 0 0 18px 0;
+      margin: 0 0 12px 0;
       max-width: 72ch;
       font-size: 15px;
       line-height: 1.58;
       color: var(--ink-secondary);
+    }
+    :where(.home-proposal-note) {
+      margin: 0 0 18px 0;
+      padding: 11px 14px;
+      max-width: 74ch;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-left: 3px solid var(--amber);
+      border-radius: var(--radius);
+      font-size: 13.4px;
+      line-height: 1.54;
+      color: var(--ink-secondary);
+    }
+    :where(.home-proposal-note strong) {
+      color: var(--ink);
     }
     :where(.home-cta-row) {
       display: flex;
@@ -332,7 +347,7 @@ const HIGHLIGHT_CARDS = [
     image: "./media/jac_pfas_3way_2026_today.png",
     alt: "Jackson Hole Airport PFAS 3-way model comparison for 2026",
     summary:
-      "11/11 JAC wells verified against USGS SIR 2013-5184, outwash underflow modeling past West Gros Ventre Butte, and airport-funded residential filtration maintaining non-detect (ND) tap water.",
+      "Prototype 3D outwash transport past West Gros Ventre Butte checked against 11 JAC monitoring wells (USGS SIR 2013-5184), with airport-funded residential filtration keeping treated tap water at non-detect (ND).",
     exploreOpts: {
       contaminants: ["pfas"],
       focusArea: "all",
@@ -348,7 +363,7 @@ const HIGHLIGHT_CARDS = [
     image: "./media/fish_creek_n_2026.png",
     alt: "West Bank and Fish Creek 3D groundwater nitrogen concentration map for 2026",
     summary:
-      "Source-tagged nitrogen across TVWSD and APWSD Class V UICs, 30 years of unsewered septic buildout, golf and residential lawn loading, and a 2036 mitigation scenario.",
+      "Example source-tagged nitrogen model separating TVWSD and APWSD Class V UICs, 30 years of unsewered septic buildout, golf and residential lawn loading, and a hypothetical 2036 mitigation scenario.",
     exploreOpts: {
       contaminants: ["nitrate"],
       focusArea: "fish_creek",
@@ -362,7 +377,7 @@ const HIGHLIGHT_CARDS = [
     image: "./media/south_park_n_2026.png",
     alt: "South Park nitrate and WWTP ammonia 3D groundwater model for 2026",
     summary:
-      "Three-decade Pub Place nitrate climb (2.45 → 14.8 mg/L raw groundwater), clay/GCL-lined Town WWTP lagoon ammonia seepage (unverified liner integrity) and nitrification, contrasted with the sewered Rafter J control corridor.",
+      "Directional scenario of the Pub Place nitrate climb (2.45 → 14.8 mg/L raw groundwater), clay/GCL-lined Town WWTP lagoon ammonia seepage (unverified liner integrity) and nitrification, contrasted with the sewered Rafter J control corridor.",
     exploreOpts: {
       contaminants: ["nitrate", "ammonia"],
       focusArea: "flat_creek",
@@ -376,7 +391,7 @@ const HIGHLIGHT_CARDS = [
     image: "./media/jackson_benzene_dewater_2026.png",
     alt: "Downtown Jackson 10 m benzene plume and active construction dewatering model for 2026",
     summary:
-      "10 m 3D GPU model of the 375 N. Cache St. (WDEQ 0-003436) residual smear zone (356 ppb 2026 peak; 230 m ambient reach stopping at Flat Creek; West Snow King Well ND <0.5 ppb), Wilson Gas (Resolved 2024), and 150–400 GPM dewatering capture (46.1 / 18.4 ppb raw sump requiring GAC).",
+      "Site-scale 10 m screening model of the 375 N. Cache St. (WDEQ 0-003436) residual smear zone (230 m ambient reach stopping at Flat Creek; West Snow King Well ND <0.5 ppb), Wilson Gas (Resolved 2024), and 150–400 GPM construction dewatering capture.",
     exploreOpts: {
       contaminants: ["benzene"],
       focusArea: "jackson",
@@ -490,17 +505,23 @@ export function renderHomePage(
   rootEl.innerHTML = `
     <div class="home-page">
       <header class="home-hero">
-        <p class="home-kicker">JACKSON HOLE &amp; TETON COUNTY · 1915–2026 GROUNDWATER ATLAS</p>
+        <p class="home-kicker">DEMO &amp; PROPOSAL · LIVE TETON COUNTY GROUNDWATER MAP</p>
         <h1 class="home-title">Teton County Water Explorer</h1>
         <p class="home-lead">
-          An open hydrogeologic atlas combining 112 years of verified WDEQ, EPA, USGS, and WSEO public records
-          with historical USGS Snake River hydrology and a calibrated 6-layer 3D GPU groundwater flow and contaminant
-          transport model across Jackson Hole. Inspect plumes year by year, slice subsurface cross-sections, watch
-          short-form incident explainers, or copy ready-to-file public records requests.
+          This site is a working demo and proposal for building a live, public 3D groundwater map of Teton County.
+          It pairs public WDEQ, EPA, USGS, and WSEO records with a 6-layer groundwater flow and contaminant transport
+          prototype to show the features a live community tool could offer: year-by-year plume timelines, subsurface
+          cross-sections, short-form explainers, and public-records checklists.
+        </p>
+        <p class="home-proposal-note">
+          <strong>Accuracy &amp; data status:</strong> The model is largely untested against local private well tests
+          and should be read as <strong>directionally accurate</strong> rather than a substitute for sampling your own
+          well. With more well-test measurements and agency monitoring logs feeding into calibration, this approach
+          could become the strongest predictive tool available for local groundwater in Teton County.
         </p>
         <div class="home-cta-row">
           <button type="button" class="home-btn-primary" data-home-action="explore-all">
-            Open 1915–2026 Explorer →
+            Try the 1915–2026 Map Demo →
           </button>
           <button type="button" class="home-btn-secondary" data-home-action="watch-posts">
             Watch Story Posts
@@ -508,8 +529,8 @@ export function renderHomePage(
           <button type="button" class="home-btn-secondary" data-home-wiki="how-it-works">
             How the Model Works
           </button>
-          <button type="button" class="home-btn-secondary" data-home-action="browse-wiki">
-            Browse Research Wiki
+          <button type="button" class="home-btn-secondary" data-home-wiki="records">
+            Data Needed to Improve It
           </button>
         </div>
       </header>
@@ -548,8 +569,8 @@ export function renderHomePage(
 
       <section class="home-section" aria-labelledby="home-highlights-heading">
         <div class="home-section-head">
-          <h2 id="home-highlights-heading" class="home-section-title">Calibrated 3D Plume Studies</h2>
-          <p class="home-section-sub">Inspect each plume live in the Explorer or watch the animated story post</p>
+          <h2 id="home-highlights-heading" class="home-section-title">Example Plume Scenarios in This Demo</h2>
+          <p class="home-section-sub">Directionally modeled examples of what a live groundwater map could track</p>
         </div>
         <div class="home-highlights-grid">
           ${cardsHtml}
@@ -558,40 +579,40 @@ export function renderHomePage(
 
       <section class="home-section" aria-labelledby="home-do-heading">
         <div class="home-section-head">
-          <h2 id="home-do-heading" class="home-section-title">What You Can Do</h2>
-          <p class="home-section-sub">Three ways to explore Teton County groundwater records and models</p>
+          <h2 id="home-do-heading" class="home-section-title">Features Proposed &amp; Demonstrated</h2>
+          <p class="home-section-sub">Three capabilities a live Teton County groundwater platform could provide</p>
         </div>
         <div class="home-do-grid">
           <article class="home-do-card">
-            <span class="home-do-step">01 · Explorer</span>
-            <h3 class="home-do-title">Interactive 112-Year Explorer + Cross-Sections</h3>
+            <span class="home-do-step">01 · Interactive Map</span>
+            <h3 class="home-do-title">112-Year Timeline, 3D Flow &amp; Cross-Sections</h3>
             <p class="home-do-text">
-              Toggle contaminant layers, scrub annual groundwater transport from 1915 to 2026, inspect individual
-              wells and regulatory sources, and draw a valley transect on tablet or desktop.
+              Toggle contaminant layers, scrub modeled groundwater flow from 1915 to 2026, test hypothetical point
+              sources, inspect public well and facility records, and draw valley cross-sections on tablet or desktop.
             </p>
             <div class="home-do-foot">
-              <button type="button" class="btn-link" data-home-action="explore-all">Open Explorer →</button>
+              <button type="button" class="btn-link" data-home-action="explore-all">Open Map Demo →</button>
             </div>
           </article>
 
           <article class="home-do-card">
             <span class="home-do-step">02 · Story Posts</span>
-            <h3 class="home-do-title">Short-Form Story Posts</h3>
+            <h3 class="home-do-title">Short-Form Animated Explainers</h3>
             <p class="home-do-text">
-              Phone-first animated explainers for Airport PFAS, Town of Jackson E. coli, West Bank Fish Creek
-              nitrogen, South Park nitrate and ammonia, and Downtown Jackson benzene.
+              Phone-friendly animated summaries illustrating Airport PFAS, the Town of Jackson E. coli advisory,
+              West Bank Fish Creek nitrogen, South Park nitrate and ammonia, and Downtown Jackson benzene.
             </p>
             <div class="home-do-foot">
-              <button type="button" class="btn-link" data-home-action="posts-all">View All Posts →</button>
+              <button type="button" class="btn-link" data-home-action="posts-all">View Story Posts →</button>
             </div>
           </article>
 
           <article class="home-do-card">
-            <span class="home-do-step">03 · Research Wiki</span>
+            <span class="home-do-step">03 · Open Methods &amp; Data Gaps</span>
             <h3 class="home-do-title">Research Wiki &amp; Public Records Guide</h3>
             <p class="home-do-text">
-              Watershed Briefing, POWJH Actions Performed, 68 Identified Risks, copy-ready WDEQ Public Records
-              Requests, and full 3D model calibration methodology.
+              Plain-language model explanations, technical assumptions, Watershed Briefing, POWJH actions and risk
+              inventory, plus copy-ready WDEQ public records requests for the missing calibration data.
             </p>
             <div class="home-do-foot">
               <button type="button" class="btn-link" data-home-action="browse-wiki">Open Wiki →</button>
@@ -600,21 +621,23 @@ export function renderHomePage(
         </div>
       </section>
 
-      <aside class="home-transparency" aria-label="Verified versus estimated data note">
-        <h2 class="home-transparency-title">Verified Records vs. Estimated Screening Layers</h2>
+      <aside class="home-transparency" aria-label="Model accuracy and well-test data note">
+        <h2 class="home-transparency-title">Directional Today, Predictive With Local Well Tests</h2>
         <p class="home-transparency-text">
-          Every map layer separates <strong>verified regulatory records</strong> (WDEQ LUST, VRP, Class V UIC,
-          WYPDES, JAC PFAS monitoring, and calibrated 3D sub-models) from <strong>estimated screening proxies</strong>
-          (WSEO well-date unsewered septic buildout, tank-age UST screening, golf/turf loading, and shallow water-table
-          vulnerability). Use the Explorer&rsquo;s <em>Verified Only</em> toggle at any time to filter out screening
-          estimates, or inspect exact coordinates and calibration tables in the Wiki.
+          Valley-wide groundwater flow directions, surficial geology, and public-record locations give this prototype a
+          solid directional foundation, but modeled concentrations remain <strong>largely untested</strong> outside a
+          handful of public monitoring areas (such as JAC PFAS wells, Pub Place, and Town WWTP wells). Every layer
+          separates public regulatory records (<em>Verified Only</em> toggle) from screening proxies like septic
+          buildout and turf loading. Adding private well-test results (concentration, depth, and approximate location)
+          and full WDEQ monitoring logs is what would turn this demo into the best predictive tool available for local
+          groundwater.
         </p>
         <div class="home-transparency-links">
           <button type="button" class="btn-action btn-action-sm" data-home-wiki="methodology">
-            3D Model Methodology &amp; Sources →
+            Model Assumptions &amp; Calibration Status →
           </button>
           <button type="button" class="btn-link" data-home-wiki="records">
-            Public Records &amp; WDEQ Data Requests →
+            Public Records &amp; Well Data Needed →
           </button>
         </div>
       </aside>
