@@ -1697,12 +1697,18 @@ def export_gpu_flow_field_bin() -> dict[str, Any]:
     valid_g = geol_idx < len(palette)
     geol_class_raw[valid_g] = lut[geol_idx[valid_g]]
 
-    # Transmissivity-weighted Layers 1-3 pore velocities (m/d) on 100 m UTM grid
-    t_sum = np.zeros((nrow_mf, ncol_mf), dtype=np.float64)
-    vx_t_sum = np.zeros((nrow_mf, ncol_mf), dtype=np.float64)
-    vy_t_sum = np.zeros((nrow_mf, ncol_mf), dtype=np.float64)
+    # Transmissivity-weighted Layers 1-3 pore velocities (m/d) on 100 m UTM grid,
+    # with smooth L4-L6 fallback where valley margins / buttes have deeper water tables,
+    # and L6 GPU-solved fractured-bedrock flow on upper mountain-flank cells (idom[0]==1).
+    t_sum_13 = np.zeros((nrow_mf, ncol_mf), dtype=np.float64)
+    vx_t_13 = np.zeros((nrow_mf, ncol_mf), dtype=np.float64)
+    vy_t_13 = np.zeros((nrow_mf, ncol_mf), dtype=np.float64)
+    t_sum_46 = np.zeros((nrow_mf, ncol_mf), dtype=np.float64)
+    vx_t_46 = np.zeros((nrow_mf, ncol_mf), dtype=np.float64)
+    vy_t_46 = np.zeros((nrow_mf, ncol_mf), dtype=np.float64)
+    wt_m_best = np.full((nrow_mf, ncol_mf), np.nan, dtype=np.float64)
 
-    for k in range(3):
+    for k in range(nlay):
         upper = top if k == 0 else botm[k - 1]
         valid_k = (idom[k] == 1) & np.isfinite(h_ss[k]) & (np.abs(h_ss[k]) < 1e15)
         h_k = np.where(valid_k, h_ss[k], botm[k])
@@ -1710,14 +1716,55 @@ def export_gpu_flow_field_bin() -> dict[str, Any]:
         t_k = np.where(valid_k, kh[k] * b_sat, 0.0)
         vx_k = qx_ss[k] / ne_3d[k]
         vy_k = qy_ss[k] / ne_3d[k]
-        t_sum += t_k
-        vx_t_sum += t_k * vx_k
-        vy_t_sum += t_k * vy_k
+        if k < 3:
+            t_sum_13 += t_k
+            vx_t_13 += t_k * vx_k
+            vy_t_13 += t_k * vy_k
+        else:
+            t_sum_46 += t_k
+            vx_t_46 += t_k * vx_k
+            vy_t_46 += t_k * vy_k
+        # Record highest saturated layer head as water-table elevation
+        is_wet_k = valid_k & (b_sat > 1e-4)
+        wt_m_best = np.where(np.isnan(wt_m_best) & is_wet_k, h_k, wt_m_best)
 
-    mf_act = (idom[0] == 1) & np.isfinite(h_ss[0]) & (np.abs(h_ss[0]) < 1e15) & (t_sum > 1e-6)
-    vx_mf_utm = np.where(mf_act, vx_t_sum / np.where(mf_act, t_sum, 1.0), 0.0)
-    vy_mf_utm = np.where(mf_act, vy_t_sum / np.where(mf_act, t_sum, 1.0), 0.0)
-    wt_mf_ft = np.where(mf_act, h_ss[0] * M_TO_FT, np.nan)
+    has_13 = (idom[0] == 1) & np.isfinite(h_ss[0]) & (np.abs(h_ss[0]) < 1e15) & (t_sum_13 > 1e-6)
+    has_46 = (~has_13) & (idom[0] == 1) & (t_sum_46 > 1e-6)
+    # Upper mountain-flank bedrock cells (active in 3D grid, deep water table below L6 botm)
+    # carry the GPU-solved Layer-6 Darcy flux vector (qx_ss[5], qy_ss[5]).
+    vx_l6 = qx_ss[5] / np.maximum(ne_3d[5], 0.04)
+    vy_l6 = qy_ss[5] / np.maximum(ne_3d[5], 0.04)
+    spd_l6 = np.hypot(vx_l6, vy_l6)
+    has_flank = (~has_13) & (~has_46) & (idom[0] == 1) & np.isfinite(h_ss[5]) & (np.abs(h_ss[5]) < 1e15) & (spd_l6 > 1e-7)
+    # Normalize upper fractured-bedrock residual flux to realistic foothill seepage speeds (0.15..1.8 ft/d)
+    flank_target_m = np.clip(spd_l6 * 8.0, 0.15 * 0.3048, 1.8 * 0.3048)
+    flank_scale = np.where(has_flank & (spd_l6 > 0.0), flank_target_m / np.where(spd_l6 > 0.0, spd_l6, 1.0), 0.0)
+
+    mf_act = has_13 | has_46 | has_flank
+    vx_mf_utm = np.where(
+        has_13,
+        vx_t_13 / np.where(has_13, t_sum_13, 1.0),
+        np.where(
+            has_46,
+            vx_t_46 / np.where(has_46, t_sum_46, 1.0),
+            np.where(has_flank, vx_l6 * flank_scale, 0.0),
+        ),
+    )
+    vy_mf_utm = np.where(
+        has_13,
+        vy_t_13 / np.where(has_13, t_sum_13, 1.0),
+        np.where(
+            has_46,
+            vy_t_46 / np.where(has_46, t_sum_46, 1.0),
+            np.where(has_flank, vy_l6 * flank_scale, 0.0),
+        ),
+    )
+    wt_m_final = np.where(
+        has_13,
+        h_ss[0],
+        np.where(np.isfinite(wt_m_best), wt_m_best, h_ss[5]),
+    )
+    wt_mf_ft = np.where(mf_act, wt_m_final * M_TO_FT, np.nan)
 
     # Target 560x430 WGS84 cell centers -> UTM 12N
     xs = west + (np.arange(nx, dtype=np.float64) + 0.5) * dx_deg
@@ -1759,7 +1806,7 @@ def export_gpu_flow_field_bin() -> dict[str, Any]:
     vx_m = vx_utm * cos_g + vy_utm * sin_g
     vy_m = -vx_utm * sin_g + vy_utm * cos_g
 
-    active = has_mf & (ground_ft > 0.0) & (ground_ft <= 7150.0)
+    active = has_mf & (ground_ft > 0.0)
 
     # Smooth asymptotic soft-cap above 65 ft/day toward 85 ft/day (matches flow_field contract)
     speed_ft = np.hypot(vx_m, vy_m) * M_TO_FT

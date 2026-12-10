@@ -365,6 +365,7 @@ export function createVerifiedSourcesLayer({
   url = "data/verified_sources.geojson",
   onSelectSource = null,
   onCountsChange = null,
+  interceptClick = null,
 } = {}) {
   let attachedMap = null;
   let layerGroup = null;
@@ -565,6 +566,9 @@ function computeSourceZOffset(rec, evalState) {
         offset: [0, -9],
       });
       marker.on("click", (e) => {
+        if (typeof interceptClick === "function" && interceptClick(e)) {
+          return;
+        }
         markHandled(e);
         if (typeof onSelectSource === "function") {
           const ev = rec.currentEval || evaluateRecordAtYear(rec, Number(filter.year) || 2026);

@@ -429,19 +429,22 @@ def build_active_domain(
     valley_core = (base_zone <= 4) & (top_m <= 2200.0)
     dist_to_core_m = distance_transform_edt(~valley_core) * DELR
 
-    # Include valley fill, alluvial fans, terraces, lower foothills (<= 2260 m), and river corridors
-    cand = (top_m <= 2260.0) & (
-        (base_zone <= 4)
-        | has_wt
-        | ((base_zone == 5) & (dist_to_core_m <= 800.0))
-        | ((base_zone == 6) & (dist_to_core_m <= 400.0) & (top_m <= 2220.0))
+    # Include valley fill, alluvial fans, terraces, foothills, and mountain flanks
+    # up to 2,750 m (9,022 ft) within 2.2-2.6 km of the valley floor so edge neighborhoods
+    # (Teton Village, Wilson/Teton Pass, Spring Gulch, east Rafter J, Snow King, Hoback)
+    # resolve full upgradient mountain-front recharge while high alpine peaks stay masked.
+    cand = (
+        ((base_zone <= 4) & (top_m <= 2650.0))
+        | (has_wt & (top_m <= 2900.0))
+        | ((base_zone == 5) & (dist_to_core_m <= 2600.0) & (top_m <= 2750.0))
+        | ((base_zone == 6) & (dist_to_core_m <= 2200.0) & (top_m <= 2750.0))
     )
 
-    # Ensure all 5 valley river corridors (<= 2260 m) have a 1-cell active collar
+    # Ensure all 5 valley river corridors (<= 2350 m) have a 1-cell active collar
     all_riv_mask = np.zeros((NROW, NCOL), dtype=bool)
     for lines in rivers_utm.values():
         all_riv_mask |= rasterize_river_mask(lines)
-    riv_collar = binary_dilation(all_riv_mask & (top_m <= 2260.0), iterations=1) & (top_m <= 2260.0)
+    riv_collar = binary_dilation(all_riv_mask & (top_m <= 2350.0), iterations=1) & (top_m <= 2350.0)
     cand |= riv_collar
 
     # Keep the single 4-connected component containing Snake River @ Wilson Bridge
@@ -454,8 +457,8 @@ def build_active_domain(
         raise RuntimeError("Wilson Bridge is not active in candidate valley domain!")
     active = lbl == main_lbl
 
-    # Fill interior holes (West/East Gros Ventre Butte, Blacktail Butte summits!)
-    # Restrict filled holes to <= 600 cells so we never swallow a mountain range block.
+    # Fill interior holes (West/East Gros Ventre Butte, Blacktail Butte, Spring Gulch, foothills)
+    # Restrict filled holes to <= 1,500 cells & <= 2,850 m so we never swallow the high Teton range.
     filled = binary_fill_holes(active)
     holes = filled & (~active)
     hlbl, nholes = label(holes)
@@ -463,8 +466,11 @@ def build_active_domain(
         hm = hlbl == hid
         h_size = int(hm.sum())
         h_max_elev = float(top_m[hm].max())
-        if h_size <= 600 and h_max_elev <= 2400.0:
+        if h_size <= 1500 and h_max_elev <= 2850.0:
             active |= hm
+
+    # Keep high alpine NW Teton Range corner strictly inactive
+    assert not bool(active[0, 0]), "NW Teton Range alpine corner (0,0) unexpectedly became active!"
 
     # Re-verify single 4-connected component from Moose (y=4,836,300) to Hoback (y=4,788,600)
     lbl2, ncomp2 = label(active)

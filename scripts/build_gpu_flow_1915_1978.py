@@ -801,7 +801,7 @@ def main() -> int:
     assert qz_all.shape == (256, 6, 490, 355) and qz_all.dtype == np.float32
     assert h_l1_all.shape == (256, 490, 355) and h_l1_all.dtype == np.float32
     assert sat_l1_3_all.shape == (256, 3, 490, 355) and sat_l1_3_all.dtype == np.float32
-    assert q_riv_all.shape == (256, 2401) and q_riv_all.dtype == np.float32
+    assert q_riv_all.shape == (256, len(ctx["riv_valid"])) and q_riv_all.dtype == np.float32
     assert kh_f32.shape == (6, 490, 355) and kh_f32.dtype == np.float32
     assert kv_f32.shape == (6, 490, 355) and kv_f32.dtype == np.float32
     assert dlk_f32.shape == (6, 490, 355) and dlk_f32.dtype == np.float32

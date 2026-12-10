@@ -265,10 +265,9 @@ export function createCaptureZoneAnalysis({
   const mLon0 = metersPerDegLon(targetLat);
   const mLat0 = metersPerDegLat(targetLat);
 
-  // Sample trajectories for visitation grid & smooth flowline visualization
-  // Record every 3rd step (every 15 days) -> up to ~365 samples per particle
-  const recordEvery = 3;
-  const maxRecPerParticle = Math.floor(nSteps / recordEvery) + 2;
+  // Record every step (dt = 5 days) so fast outwash cells are never skipped between samples
+  const recordEvery = 1;
+  const maxRecPerParticle = nSteps + 2;
   const recLon = new Float32Array(N * maxRecPerParticle);
   const recLat = new Float32Array(N * maxRecPerParticle);
   const recDay = new Uint16Array(N * maxRecPerParticle);
@@ -303,6 +302,7 @@ export function createCaptureZoneAnalysis({
     const linePts = keepLine ? [[pLon, pLat, 0]] : null;
 
     let day = 0;
+    let particleTouchedLosing = false;
     for (let step = 1; step <= nSteps; step++) {
       const v1 = sampleVelocity(pLon, pLat);
       if (!v1 || v1.speedMday < 0.005) {
@@ -333,25 +333,33 @@ export function createCaptureZoneAnalysis({
       const ds = spd * dt;
 
       // Realistic aquifer macro-dispersivity scaled by geology class
-      // (coarse glacial outwash spreads wider; fine till narrower)
-      const isFine = v2.geolClass === 3 || v2.geolClass === 4;
-      const alphaL = isFine ? 10.0 : 18.0;
-      const alphaT = isFine ? 2.6 : 4.5;
+      // (broad enough to capture areal facilities like aprons/lagoons encoded as single points)
+      const isFine = v2.geolClass === 3 || v2.geolClass === 4 || v2.geolClass === 6;
+      const alphaL = isFine ? 12.0 : 20.0;
+      const alphaT = isFine ? 5.0 : 8.5;
       const sigmaL = Math.sqrt(2.0 * alphaL * ds);
-      const sigmaT = Math.sqrt(2.0 * alphaT * ds) + 0.16 * Math.sqrt(dt);
+      const sigmaT = Math.sqrt(2.0 * alphaT * ds) + 0.25 * Math.sqrt(dt);
 
       const dL = ds + randn() * sigmaL;
       const dT = randn() * sigmaT;
 
-      const dxM = ux * dL - uy * dT;
-      const dyM = uy * dL + ux * dT;
+      let dxM = ux * dL - uy * dT;
+      let dyM = uy * dL + ux * dT;
 
-      const nextLon = pLon + dxM / mLon;
-      const nextLat = pLat + dyM / mLat;
-      const checkNext = flowField.sampleAt(nextLon, nextLat);
+      let nextLon = pLon + dxM / mLon;
+      let nextLat = pLat + dyM / mLat;
+      let checkNext = flowField.sampleAt(nextLon, nextLat);
       if (!checkNext || !checkNext.active) {
-        boundaryOrigins++;
-        break;
+        // Reflect transverse dispersion off canyon/margin boundary before stopping particle
+        dxM = ux * ds;
+        dyM = uy * ds;
+        nextLon = pLon + dxM / mLon;
+        nextLat = pLat + dyM / mLat;
+        checkNext = flowField.sampleAt(nextLon, nextLat);
+        if (!checkNext || !checkNext.active) {
+          boundaryOrigins++;
+          break;
+        }
       }
 
       pLon = nextLon;
@@ -378,10 +386,10 @@ export function createCaptureZoneAnalysis({
         linePts.push([pLon, pLat, day]);
       }
 
-      // Check losing river reach (streamCode 6 = Snake River losing reach near Moose)
-      if (checkNext.streamCode === 6 && day > 60 && rng() < 0.04) {
+      // Track losing-river influence without artificially blocking underflow across the reach
+      if (checkNext.streamCode === 6 && day > 60 && !particleTouchedLosing) {
         losingRiverOrigins++;
-        break;
+        particleTouchedLosing = true;
       }
     }
 
@@ -485,23 +493,24 @@ export function createCaptureZoneAnalysis({
   }
 
   // Classify each cell into discrete tier grid: 0=outside, 1=15yr, 2=5yr, 3=1yr
-  // (Higher number = tighter/more urgent zone, which makes marching-squares thresholds monotonic!)
-  const threshold = 0.28;
+  // Preserve direct particle hits so 2-pass smoothing never erases valid sparse corridor hits
+  const threshold = 0.22;
+  const thresholdOuter = 0.12;
   const tierGrid = new Uint8Array(nPix);
   let cells1 = 0;
   let cells5 = 0;
   let cells15 = 0;
   for (let p = 0; p < nPix; p++) {
-    if (sm1[p] >= threshold) {
+    if (sm1[p] >= threshold || hits1[p] >= 2) {
       tierGrid[p] = 3;
       cells1++;
       cells5++;
       cells15++;
-    } else if (sm5[p] >= threshold) {
+    } else if (sm5[p] >= threshold || hits5[p] >= 2) {
       tierGrid[p] = 2;
       cells5++;
       cells15++;
-    } else if (sm15[p] >= threshold) {
+    } else if (sm15[p] >= thresholdOuter || hits15[p] >= 1) {
       tierGrid[p] = 1;
       cells15++;
     }
@@ -582,6 +591,8 @@ export function createCaptureZoneAnalysis({
     flowFromDeg,
     flowFromCompass,
     geolLabel: hydroInfo?.label || "Alluvial Aquifer",
+    geolClass: Number(s0.geolClass) || 0,
+    isMountainFlank: Number(s0.geolClass) === 6 || (Number(s0.groundFt) || 0) > 7415,
     boundaryOriginPct: Math.round((boundaryOrigins / N) * 100),
     losingRiverOriginPct: Math.round((losingRiverOrigins / N) * 100),
     zone1YrAcres: cells1 * cellAreaM2 * SQ_M_TO_ACRES,
@@ -920,7 +931,7 @@ export function createCaptureZoneOverlay(map) {
   }
 
   function drawFrame() {
-    if (!ctx || !canvas || !active || !currentAnalysis || !currentAnalysis.valid || isInteracting) {
+    if (!ctx || !canvas || !active || !currentAnalysis || isInteracting) {
       return;
     }
     syncLayout();
@@ -930,6 +941,15 @@ export function createCaptureZoneOverlay(map) {
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.clearRect(0, 0, canvas.width, canvas.height);
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+    if (!currentAnalysis.valid) {
+      if (Number.isFinite(currentAnalysis.lat) && Number.isFinite(currentAnalysis.lon)) {
+        const tgt = map.latLngToContainerPoint([currentAnalysis.lat, currentAnalysis.lon]);
+        drawTargetPin(tgt.x, tgt.y, "Outside aquifer");
+      }
+      ctx.restore();
+      return;
+    }
 
     const g = currentAnalysis.grid;
     const ptNW = map.latLngToContainerPoint([g.north, g.west]);
@@ -1083,7 +1103,7 @@ export function createCaptureZoneOverlay(map) {
 
   function onInteractEnd() {
     isInteracting = false;
-    if (active && currentAnalysis && currentAnalysis.valid) {
+    if (active && currentAnalysis) {
       drawFrame();
     }
   }
@@ -1093,10 +1113,16 @@ export function createCaptureZoneOverlay(map) {
 
   return {
     setAnalysis(analysis, upgradient = null) {
-      currentAnalysis = analysis && analysis.valid ? analysis : null;
+      const hasCoords = analysis && Number.isFinite(analysis.lat) && Number.isFinite(analysis.lon);
+      currentAnalysis = hasCoords ? analysis : null;
       currentUpgradient = upgradient || null;
       if (currentAnalysis) {
-        rebuildOffscreen(currentAnalysis);
+        if (currentAnalysis.valid) {
+          rebuildOffscreen(currentAnalysis);
+        } else {
+          offCanvas = null;
+          offCtx = null;
+        }
         if (active) {
           drawFrame();
           syncLoop();
@@ -1117,7 +1143,7 @@ export function createCaptureZoneOverlay(map) {
       if (!active) {
         clearCanvas();
         syncLoop();
-      } else if (currentAnalysis && currentAnalysis.valid) {
+      } else if (currentAnalysis) {
         drawFrame();
         syncLoop();
       }

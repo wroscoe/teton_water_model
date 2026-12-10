@@ -645,6 +645,7 @@ function init() {
   let captureDepthKey = "mid";
   let captureAnalysis = null;
   let captureUpgradient = null;
+  let captureRunSeq = 0;
   let explorerInitialized = false;
   let waterMap = null;
   let valleyPlumes = null;
@@ -2008,10 +2009,13 @@ function init() {
         if (titleEl) titleEl.textContent = `Water Flows From the ${a.flowFromCompass} (${Math.round(a.flowFromDeg)}°)`;
         if (bodyEl) {
           const dryNote = a.usedFallbackFromDryShallow
-            ? ` (Note: water table here is ~${Math.round(a.waterTableDepthFt)} ft deep, deeper than 25 ft, so flow uses the shallowest saturated horizon.)`
+            ? ` (Water table here is ~${Math.round(a.waterTableDepthFt)} ft deep, deeper than 25 ft, so flow uses the shallowest saturated horizon.)`
+            : "";
+          const flankNote = a.isMountainFlank
+            ? " Mountain-flank fractured bedrock has sparse well logs and lower calibration certainty than the valley alluvium."
             : "";
           bodyEl.textContent =
-            `At ${a.depthLabel.toLowerCase()}, groundwater moves ~${a.speedFtDay.toFixed(1)} ft/day from the ${a.flowFromCompass}. Activities inside the shaded ${areaText} upgradient zone can reach this spot within 1–15 years.${dryNote}`;
+            `At ${a.depthLabel.toLowerCase()}, groundwater moves ~${a.speedFtDay.toFixed(1)} ft/day from the ${a.flowFromCompass}. Activities inside the shaded ${areaText} upgradient zone can reach this spot within 1–15 years.${dryNote}${flankNote}`;
         }
 
         if (capReportEl) {
@@ -2034,8 +2038,7 @@ function init() {
           `;
           let listHtml = "";
           if (up.activeSources.length > 0) {
-            const shown = up.activeSources.slice(0, 8);
-            const items = shown
+            const items = up.activeSources
               .map((s, idx) => {
                 const tierCls = s.tier === 1 ? "is-t1" : s.tier === 2 ? "is-t2" : "is-t3";
                 const contamStr = s.contaminants.length ? s.contaminants.map((c) => c.toUpperCase()).join(", ") : s.category;
@@ -2050,25 +2053,46 @@ function init() {
                 `;
               })
               .join("");
-            const extra = up.activeSources.length > shown.length ? ` (+${up.activeSources.length - shown.length} more)` : "";
             listHtml = `
               <div class="fsc-cap-list-head">
                 <span>Upstream Mapped Sites (${up.counts.total})</span>
                 <span class="num">${up.counts.tier1} in 1-yr · ${up.counts.tier2} in 5-yr</span>
               </div>
               <div class="fsc-cap-list">${items}</div>
-              ${extra ? `<p class="fsc-cap-note num">${esc(extra)} · Click a site to inspect its WDEQ/EPA record.</p>` : ""}
             `;
           } else {
             listHtml = `
               <div class="fsc-cap-list-head">
-                <span>Upstream Mapped Sites (0)</span>
-                <span class="num">${up.counts.mitigated} closed</span>
+                <span>Upstream Mapped Sites (0 active)</span>
+                <span class="num">${up.counts.mitigated} historical</span>
               </div>
               <p class="fsc-cap-empty">No open WDEQ/EPA regulatory sites fall inside this 15-year capture zone. Watch for unmapped private septic systems, turf/fertilizer, or fuel storage inside the shaded upgradient area.</p>
             `;
           }
-          capReportEl.innerHTML = `${statsHtml}${listHtml}`;
+          let mitHtml = "";
+          if (up.mitigatedSources && up.mitigatedSources.length > 0) {
+            const mitItems = up.mitigatedSources
+              .map((s, idx) => {
+                const contamStr = s.contaminants.length ? s.contaminants.map((c) => c.toUpperCase()).join(", ") : s.category;
+                return `
+                  <button type="button" class="fsc-cap-src-btn is-mit" data-cap-mit-idx="${idx}">
+                    <span class="fsc-cap-src-main">
+                      <span class="fsc-cap-src-name">${esc(s.name)}</span>
+                      <span class="fsc-cap-src-sub num">${esc(contamStr)} · ${esc(s.status)}</span>
+                    </span>
+                    <span class="fsc-cap-tier-pill is-mit num">${esc(s.travelLabel)}</span>
+                  </button>
+                `;
+              })
+              .join("");
+            mitHtml = `
+              <details class="fsc-cap-mit-details">
+                <summary class="fsc-cap-mit-summary num">Historical / Resolved Sites (${up.mitigatedSources.length})</summary>
+                <div class="fsc-cap-list">${mitItems}</div>
+              </details>
+            `;
+          }
+          capReportEl.innerHTML = `${statsHtml}${listHtml}${mitHtml}`;
         }
       }
 
@@ -2409,9 +2433,10 @@ function init() {
       });
       captureOverlay?.setActive(true);
       renderFocusStoryCard();
+      const seq = ++captureRunSeq;
       Promise.all([ensureFlowField().catch(() => null), ensureFlowField3D().catch(() => null)])
         .then(() => {
-          if (focusedView !== "capture") return;
+          if (focusedView !== "capture" || seq !== captureRunSeq) return;
           runCaptureZoneAnalysis({ fitBounds: !skipFly });
         })
         .catch(() => null);
@@ -2870,9 +2895,12 @@ function init() {
           captureLon = latlng.lng;
           captureLat = latlng.lat;
           captureLocationLabel = `${latlng.lat.toFixed(3)}° N, ${Math.abs(latlng.lng).toFixed(3)}° W`;
-          ensureFlowField()
+          const seq = ++captureRunSeq;
+          Promise.all([ensureFlowField().catch(() => null), ensureFlowField3D().catch(() => null)])
             .then(() => {
-              if (focusedView === "capture") runCaptureZoneAnalysis({ fitBounds: false });
+              if (focusedView === "capture" && seq === captureRunSeq) {
+                runCaptureZoneAnalysis({ fitBounds: false });
+              }
             })
             .catch(() => null);
           return;
@@ -2998,6 +3026,7 @@ function init() {
     // 2. Verified Contamination Source Pins
     verifiedSources = createVerifiedSourcesLayer({
       map: waterMap.map,
+      interceptClick: (e) => waterMap.interceptPlumePick(e),
       onSelectSource: (props, latlng) => {
         waterMap.highlightPoint(latlng);
         inspector.showVerifiedSource(props);
@@ -4173,42 +4202,6 @@ function init() {
     });
     renderFocusStoryCard();
   });
-  $("fsc-capture-preset")?.addEventListener("change", (e) => {
-    const id = String(e.target.value || "wilson");
-    const preset = CAPTURE_LOCATION_PRESETS.find((p) => p.id === id);
-    if (!preset) return;
-    capturePresetId = preset.id;
-    captureLon = preset.lon;
-    captureLat = preset.lat;
-    captureLocationLabel = preset.label;
-    ensureFlowField()
-      .then(() => {
-        if (focusedView === "capture") runCaptureZoneAnalysis({ fitBounds: true });
-      })
-      .catch(() => null);
-  });
-  $("fsc-capture-depth-bar")?.addEventListener("click", (e) => {
-    const btn = e.target.closest("button[data-fsc-depth]");
-    if (!btn) return;
-    const dk = String(btn.getAttribute("data-fsc-depth") || "mid");
-    if (!CAPTURE_DEPTH_PRESETS[dk]) return;
-    captureDepthKey = dk;
-    ensureFlowField()
-      .then(() => {
-        if (focusedView === "capture") runCaptureZoneAnalysis({ fitBounds: false });
-      })
-      .catch(() => null);
-  });
-  $("fsc-capture-report")?.addEventListener("click", (e) => {
-    const btn = e.target.closest("button[data-cap-src-idx]");
-    if (!btn || !captureUpgradient) return;
-    const idx = Number(btn.getAttribute("data-cap-src-idx"));
-    const item = captureUpgradient.activeSources[idx];
-    if (!item || !item.feature) return;
-    const latlng = typeof L !== "undefined" ? L.latLng(item.lat, item.lon) : { lat: item.lat, lng: item.lon };
-    waterMap?.highlightPoint(latlng);
-    inspector.showVerifiedSource(item.feature.properties || {});
-  });
   $("fsc-lab-qty-bar")?.addEventListener("click", (e) => {
     const btn = e.target.closest("button[data-fsc-qty]");
     if (!btn) return;
@@ -4236,9 +4229,12 @@ function init() {
     captureLon = preset.lon;
     captureLat = preset.lat;
     captureLocationLabel = preset.label;
-    ensureFlowField()
+    const seq = ++captureRunSeq;
+    Promise.all([ensureFlowField().catch(() => null), ensureFlowField3D().catch(() => null)])
       .then(() => {
-        if (focusedView === "capture") runCaptureZoneAnalysis({ fitBounds: true });
+        if (focusedView === "capture" && seq === captureRunSeq) {
+          runCaptureZoneAnalysis({ fitBounds: true });
+        }
       })
       .catch(() => null);
   });
@@ -4248,17 +4244,22 @@ function init() {
     const dk = String(btn.getAttribute("data-fsc-depth") || "mid");
     if (!CAPTURE_DEPTH_PRESETS[dk]) return;
     captureDepthKey = dk;
-    ensureFlowField()
+    const seq = ++captureRunSeq;
+    Promise.all([ensureFlowField().catch(() => null), ensureFlowField3D().catch(() => null)])
       .then(() => {
-        if (focusedView === "capture") runCaptureZoneAnalysis({ fitBounds: false });
+        if (focusedView === "capture" && seq === captureRunSeq) {
+          runCaptureZoneAnalysis({ fitBounds: false });
+        }
       })
       .catch(() => null);
   });
   $("fsc-capture-report")?.addEventListener("click", (e) => {
-    const btn = e.target.closest("button[data-cap-src-idx]");
+    const btn = e.target.closest("button[data-cap-src-idx], button[data-cap-mit-idx]");
     if (!btn || !captureUpgradient) return;
-    const idx = Number(btn.getAttribute("data-cap-src-idx"));
-    const item = captureUpgradient.activeSources[idx];
+    const isMit = btn.hasAttribute("data-cap-mit-idx");
+    const idx = Number(btn.getAttribute(isMit ? "data-cap-mit-idx" : "data-cap-src-idx"));
+    const list = isMit ? captureUpgradient.mitigatedSources : captureUpgradient.activeSources;
+    const item = list?.[idx];
     if (!item || !item.feature) return;
     const latlng = typeof L !== "undefined" ? L.latLng(item.lat, item.lon) : { lat: item.lat, lng: item.lon };
     waterMap?.highlightPoint(latlng);
@@ -4321,7 +4322,9 @@ function init() {
         close3DSubsurfaceModal();
         return;
       }
-      if (flowStore.getState().pickMode) flowStore.setState({ pickMode: false });
+      if (flowStore.getState().pickMode && focusedView !== "capture" && focusedView !== "lab") {
+        flowStore.setState({ pickMode: false });
+      }
       closeMobileRail();
       inspector.hide();
     }

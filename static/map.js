@@ -1271,6 +1271,7 @@ export function createWaterMap({ containerId, inspector, onCountsChange, onPlume
     setGeologyOpacity,
     setPlumePickMode,
     setPlumeDropHandler,
+    interceptPlumePick,
     flyToArea,
     flyToLatLng,
     highlightPoint,

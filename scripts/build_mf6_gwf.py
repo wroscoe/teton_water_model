@@ -329,9 +329,17 @@ def load_static_context() -> dict[str, Any]:
     elev_norm = np.clip((top - 1880.0) / 250.0, 0.0, 2.0)
 
     # Localized mountain-front alluvial fan recharge masks (un-gaged perennial mountain streams:
-    # Teton Pass / Trail Creek entering west of Wilson, and Cache Creek entering east of Town of Jackson)
-    teton_pass_mfr_mask = act2d & (lon_grid <= -110.8755) & (lat_grid >= 43.475) & (lat_grid <= 43.535)
-    cache_creek_mfr_mask = act2d & (lon_grid >= -110.758) & (lat_grid >= 43.465) & (lat_grid <= 43.505) & (zone[0] <= 5)
+    # Teton Pass / Trail Creek entering west of Wilson, and Cache Creek entering east of Town of Jackson).
+    # Anchored to the alluvial fan apex (<= 2260 m, zone <= 5) so expanding active mountain-flank bedrock
+    # uphill does not over-multiply alluvial fan point inflow.
+    teton_pass_mfr_mask = (
+        act2d & (lon_grid <= -110.8755) & (lat_grid >= 43.475) & (lat_grid <= 43.535)
+        & (top <= 2260.0) & (zone[0] <= 5)
+    )
+    cache_creek_mfr_mask = (
+        act2d & (lon_grid >= -110.758) & (lat_grid >= 43.465) & (lat_grid <= 43.505)
+        & (top <= 2260.0) & (zone[0] <= 5)
+    )
 
     return {
         "top": top,
@@ -1563,8 +1571,8 @@ def export_flow_field_bin(ctx: dict[str, Any], gwf_res: dict[str, Any]) -> dict[
     vy_m = -vx_utm * sin_g + vy_utm * cos_g
 
     # Active mask: MODFLOW active cells within valley elevation / depth envelope (keeps uplands masked)
-    # Use nearest MODFLOW cell active check combined with ground_ft <= 7150 ft so uplands remain masked
-    active = has_mf & (ground_ft > 0.0) & (ground_ft <= 7150.0)
+    # Use nearest MODFLOW cell active check directly (including extended foothill & mountain-flank cells)
+    active = has_mf & (ground_ft > 0.0)
 
     # Smooth asymptotic soft-cap above 65 ft/day toward 85 ft/day (matches flow_field contract)
     speed_ft = np.hypot(vx_m, vy_m) * M_TO_FT
