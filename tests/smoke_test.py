@@ -1595,14 +1595,15 @@ class ServerHttpSmokeTests(unittest.TestCase):
         self.assertIn("Teton County Water Explorer", text)
         self.assertIn("./app.js", text)
         for needle in (
-            "tab-home",
+            "site-title-link",
             "tab-explore",
-            "tab-posts",
+            "tab-point-source-lab",
             "tab-wiki",
             "view-home",
             "view-explore",
-            "view-posts",
+            "view-wells3d",
             "view-wiki",
+            "focus-story-card",
         ):
             self.assertIn(needle, text)
 
@@ -1878,14 +1879,15 @@ class ServerHttpSmokeTests(unittest.TestCase):
         self.assertEqual(status, 200)
         text = html.decode("utf-8")
         for needle in (
-            "tab-home",
+            "site-title-link",
             "tab-explore",
-            "tab-posts",
+            "tab-point-source-lab",
             "tab-wiki",
             "view-home",
             "view-explore",
-            "view-posts",
+            "view-wells3d",
             "view-wiki",
+            "focus-story-card",
         ):
             self.assertIn(needle, text)
 
@@ -1981,7 +1983,7 @@ class ServerHttpSmokeTests(unittest.TestCase):
         status, _, html = self._get("/")
         self.assertEqual(status, 200)
         text = html.decode("utf-8")
-        for needle in ("tab-posts", "view-posts", "posts-root"):
+        for needle in ("site-title-link", "tab-explore", "tab-wiki"):
             self.assertIn(needle, text)
 
         for js_path in ("/ecoli_model.js", "/ecoli.js"):

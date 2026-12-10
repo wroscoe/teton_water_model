@@ -16,9 +16,13 @@ import {
 import { createWaterMap } from "./map.js";
 import { createInspector } from "./inspector.js";
 import { renderHomePage } from "./home.js";
-import { createPostsView } from "./posts.js";
 import { createWikiView } from "./wiki.js";
-import { createValleyPlumesController, getHazardBandSpecs } from "./valley_plumes.js";
+import {
+  AMMONIA_HAZARD_BAND_TIERS,
+  HAZARD_BAND_TIERS,
+  createValleyPlumesController,
+  getHazardBandSpecs,
+} from "./valley_plumes.js";
 import { createVerifiedSourcesLayer } from "./verified_sources.js";
 import {
   buildDrinkingWellIndex,
@@ -28,11 +32,19 @@ import {
 import { FLOW_3D_LEVELS, loadFlowField3D } from "./flow_model_3d.js";
 import { attachFlowPlaybackClock, mountFlowTimeline } from "./flow_controls.js";
 import { createMapFlowOverlay } from "./flow_overlay.js";
+import {
+  CAPTURE_DEPTH_PRESETS,
+  CAPTURE_LOCATION_PRESETS,
+  CAPTURE_TIERS,
+  createCaptureZoneAnalysis,
+  createCaptureZoneOverlay,
+  evaluateUpgradientSources,
+} from "./capture_zone.js";
 
 const $ = (id) => document.getElementById(id);
 
 const PHONE_MEDIA_QUERY = "(max-width: 759px)";
-const VALID_VIEWS = ["home", "explore", "posts", "wiki"];
+const VALID_VIEWS = ["home", "explore", "wells3d", "wiki"];
 const PLUME_IDS = ["nitrate", "pfas", "ammonia", "benzene", "pesticides", "ecoli"];
 
 const SCENARIO_EXPLORE_PRESETS = {
@@ -435,15 +447,33 @@ function parseHashRoute() {
     return { view: "home" };
   }
 
-  // Dedicated standalone focused map views (#pfas-plume, #flow-3d, #point-source-lab)
+  // Dedicated standalone focused map views (#pfas-plume, #pubplace-story, #hoback-story, #mogul-benzene, #flow-3d, #point-source-lab)
   if (lower === "pfas-plume" || lower === "pfas-map" || lower === "explore/pfas") {
     return { view: "explore", focusView: "pfas" };
+  }
+  if (lower === "pubplace-story" || lower === "pub-place-story" || lower === "south-park-story" || lower === "pubplace") {
+    return { view: "explore", focusView: "pubplace" };
+  }
+  if (lower === "hoback-story" || lower === "hoback-nitrate" || lower === "hoback") {
+    return { view: "explore", focusView: "hoback" };
+  }
+  if (lower === "mogul-benzene" || lower === "benzene-story" || lower === "jackson-benzene-story" || lower === "mogul") {
+    return { view: "explore", focusView: "mogul" };
   }
   if (lower === "flow-3d" || lower === "current-flow" || lower === "3d-flow" || lower === "flow3d" || lower === "explore/flow3d") {
     return { view: "explore", focusView: "flow3d" };
   }
   if (lower === "point-source-lab" || lower === "point-source" || lower === "lab" || lower === "explore/lab") {
     return { view: "explore", focusView: "lab" };
+  }
+  if (
+    lower === "capture-zone" ||
+    lower === "water-source" ||
+    lower === "water-source-lab" ||
+    lower === "where-water-comes-from" ||
+    lower === "explore/capture"
+  ) {
+    return { view: "explore", focusView: "capture" };
   }
 
   // Explorer & legacy map / simulation / subsurface aliases
@@ -462,26 +492,25 @@ function parseHashRoute() {
   if (lower === "sections" || lower === "subsurface") {
     return { view: "explore", openTransect: true };
   }
-  if (lower === "3d") {
-    return { view: "explore", open3d: true };
+  if (lower === "wells-3d" || lower === "3d-wells" || lower === "3d") {
+    return { view: "wells3d" };
   }
 
-  // Posts & legacy story aliases
+  // Legacy story/post aliases -> redirect cleanly to standalone stories or Explorer
+  if (lower === "pfas" || lower === "posts/pfas") {
+    return { view: "explore", focusView: "pfas" };
+  }
   if (lower === "posts" || lower.startsWith("posts/")) {
     const parts = raw.split("/");
-    const slug = parts[1] ? decodeURIComponent(parts[1]).trim().toLowerCase() : "all";
-    return { view: "posts", postSlug: slug || "all" };
-  }
-  if (lower === "pfas") {
-    return { view: "posts", postSlug: "pfas" };
+    const slug = parts[1] ? decodeURIComponent(parts[1]).trim().toLowerCase() : "";
+    if (slug === "pfas") return { view: "explore", focusView: "pfas" };
+    return { view: "home" };
   }
   if (lower === "ecoli" || lower === "town-water") {
-    return { view: "posts", postSlug: "ecoli" };
+    return { view: "explore", exploreMode: "timeline", focusView: null };
   }
   if (lower === "models" || lower.startsWith("models/")) {
-    const parts = raw.split("/");
-    const slug = parts[1] ? decodeURIComponent(parts[1]).trim().toLowerCase() : "fish-creek";
-    return { view: "posts", postSlug: slug || "fish-creek" };
+    return { view: "explore", exploreMode: "timeline", focusView: null };
   }
 
   // Wiki & legacy editorial aliases
@@ -542,17 +571,38 @@ function init() {
   const FOCUS_VIEW_META = {
     pfas: {
       hash: "#pfas-plume",
-      kicker: "Focused Map View · 1979–2036",
+      kicker: "Airport PFAS Story · 1979–2036",
       title: "Airport PFAS Plume (1979–2036)",
       desc: "Jackson Hole Airport AFFF releases (1979–Oct 2023) and modeled legacy transport through 2036.",
-      tabEl: $("tab-pfas-plume"),
+      tabEl: null,
+    },
+    pubplace: {
+      hash: "#pubplace-story",
+      kicker: "South Park & Pub Place Story · 1990–2036",
+      title: "Pub Place Nitrate & WWTP Ammonia",
+      desc: "Unsewered S. Hwy 89 septic nitrate and Town WWTP lagoon ammonia across South Park.",
+      tabEl: null,
+    },
+    hoback: {
+      hash: "#hoback-story",
+      kicker: "Hoback Junction Story · 1975–2036",
+      title: "Hoback Junction Nitrates",
+      desc: "Alluvial bench septic nitrate buildup over fractured shale and 2036 sewer recovery.",
+      tabEl: null,
+    },
+    mogul: {
+      hash: "#mogul-benzene",
+      kicker: "Downtown Jackson Story · 1986–2026",
+      title: "Downtown Jackson Benzene (Mogul / N. Cache)",
+      desc: "Shallow 375 N. Cache St. fuel smear zone, Flat Creek boundary, and dewatering capture.",
+      tabEl: null,
     },
     flow3d: {
       hash: "#flow-3d",
       kicker: "Focused Map View · 2026 Hydraulics",
       title: "3D Current Groundwater Flow",
       desc: "Animated 2026 velocity streamlines across shallow (25 ft), well-screen (95 ft), and deep (320 ft) aquifer depths.",
-      tabEl: $("tab-flow-3d"),
+      tabEl: null,
     },
     lab: {
       hash: "#point-source-lab",
@@ -560,6 +610,13 @@ function init() {
       title: "Point-Source Lab",
       desc: "Click anywhere on the valley floor or pick a preset to simulate downgradient transport and impacted wells.",
       tabEl: $("tab-point-source-lab"),
+    },
+    capture: {
+      hash: "#capture-zone",
+      kicker: "Water Source Lab · Upgradient Capture",
+      title: "Where Does My Water Come From?",
+      desc: "Click your location to trace upgradient groundwater back 1, 5, and 15 years and scan upstream regulatory sites.",
+      tabEl: null,
     },
   };
   const focusSelect = $("focus-area-select");
@@ -571,6 +628,23 @@ function init() {
   let currentView = "home";
   let focusedView = null; // null (full Explorer) | "pfas" | "flow3d" | "lab"
   let explorerSavedState = null;
+  let focusPfasStepIdx = 0;
+  let focusLabStepIdx = 0;
+  let focusAnimTimer = null;
+  let focusLabRaf = null;
+  let focusIsAnimating = false;
+  let focusLabLatestStats = null;
+  let focusLabLocationLabel = "Wilson";
+  let focusLabContaminant = "nitrate";
+  let focusLabQuantity = "medium";
+  let captureOverlay = null;
+  let capturePresetId = "wilson";
+  let captureLon = -110.8695;
+  let captureLat = 43.4855;
+  let captureLocationLabel = "Wilson (Fish Creek Rd)";
+  let captureDepthKey = "mid";
+  let captureAnalysis = null;
+  let captureUpgradient = null;
   let explorerInitialized = false;
   let waterMap = null;
   let valleyPlumes = null;
@@ -579,6 +653,7 @@ function init() {
   let transectModalPromise = null;
   let subsurface3DView = null;
   let subsurface3DModalOpen = false;
+  let wells3DToolView = null;
   let mapFlowOverlay = null;
   let valleySummaryCache = null;
 
@@ -1064,6 +1139,1071 @@ function init() {
     }
   }
 
+  const TIMELINE_STORIES = {
+    pfas: {
+      kicker: "Airport PFAS Story · 1979–2036",
+      hint: "Directional 3D model · JAC AFFF 1979–2023",
+      contaminants: ["pfas"],
+      renderStyle: "multilayer",
+      horizon: "WS",
+      showWells: true,
+      hideMitigatedSources: false,
+      center: [-110.77, 43.52],
+      zoom: 11,
+      minYear: 1979,
+      maxYear: 2036,
+      keyTitle: "PFAS Plume Key (ppt)",
+      keyItems: [
+        { color: "rgba(43, 92, 143, 0.28)", name: "Trace", range: "1–4 ppt" },
+        { color: "rgba(43, 92, 143, 0.58)", name: "Above MCL", range: "4–70 ppt" },
+        { color: "#173a5e", name: "EPA MCL Line", range: "4 ppt contour", kind: "contour" },
+        { color: "#1d4570", name: "High Core", range: "≥ 70 ppt" },
+      ],
+      keyNote: "Well-screen composite; JAC filtration keeps treated tap water ND.",
+      steps: [
+        {
+          year: 1979,
+          scenario: "baseline_2036",
+          badge: "1979",
+          title: "FAA Foam Testing Begins at the Airport",
+          body: "In 1979, FAA Part 139 certification began requiring regular AFFF firefighting foam tests at Jackson Hole Airport. Foam infiltrated porous Pinedale glacial outwash toward the water table ~95 ft below ground.",
+          nextLabel: "Next: Play 1979–1990 →",
+        },
+        {
+          year: 1990,
+          scenario: "baseline_2036",
+          badge: "1990",
+          title: "Fast Southwest Travel in Glacial Outwash",
+          body: "Driven by steep hydraulic gradients in coarse Snake River alluvium (~38 ft/day pore velocity), the modeled PFOS plume extends miles southwest of the airport runway while staying west of Downtown Jackson.",
+          nextLabel: "Next: Play 1990–2005 →",
+        },
+        {
+          year: 2005,
+          scenario: "baseline_2036",
+          badge: "2005",
+          title: "Deflection Around West Gros Ventre Butte",
+          body: "Low-permeability volcanic and sedimentary rock beneath West Gros Ventre Butte acts as a barrier, splitting and steering the groundwater plume southwest toward Wilson and South Park rather than into Jackson.",
+          nextLabel: "Next: Play 2005–2016 →",
+        },
+        {
+          year: 2016,
+          scenario: "baseline_2036",
+          badge: "2016",
+          title: "Off-Site Monitoring & Residential Filtration",
+          body: "Airport and agency monitoring wells confirm off-site PFOS detections along the downgradient outwash channel. Airport-funded point-of-entry GAC/RO filtration keeps treated residential tap water at non-detect (ND).",
+          nextLabel: "Next: Play 2016–2026 →",
+        },
+        {
+          year: 2026,
+          scenario: "baseline_2036",
+          badge: "2026 Today",
+          title: "AFFF Purged (Oct 2023), Legacy Plume Persists",
+          body: "Open AFFF testing ended in 2022 and the airport purged all AFFF trucks in October 2023 (switching to fluorine-free F3 foam). No new PFAS is being added, but decades of mass already in the aquifer continue migrating south.",
+          nextLabel: "Next: Play 2026–2036 →",
+        },
+        {
+          year: 2036,
+          scenario: "baseline_2036",
+          badge: "2036 Projected",
+          title: "Slow Flushing Without New Source Input",
+          body: "With source releases eliminated, modeled peak concentrations near the airport gradually decline while the diluted leading edge keeps moving downgradient. More private well tests along the southern fringe would tighten these projections.",
+          nextLabel: "Replay from 1979 ↺",
+        },
+      ],
+    },
+    pubplace: {
+      kicker: "South Park & Pub Place Story · 1990–2036",
+      hint: "50 m reactive N model · Dual hazard zones (NO₃ warm · NH₃ teal)",
+      contaminants: ["nitrate", "ammonia"],
+      renderStyle: "hazard",
+      distinctHazardColors: true,
+      horizon: "L1",
+      showWells: true,
+      hideMitigatedSources: true,
+      center: [-110.774, 43.412],
+      zoom: 13,
+      minYear: 1990,
+      maxYear: 2036,
+      keyTitle: "Dual Hazard Zones (NO₃-N vs NH₃-N)",
+      keyNote: "Dashed outline = Advisory · Solid outline = Exceeds MCL / Class I.",
+      steps: [
+        {
+          year: 1990,
+          scenario: "historical",
+          badge: "1990",
+          title: "S. Hwy 89 Septics & Town WWTP Lagoons",
+          body: "About 55 unsewered commercial and residential leachfields along S. Hwy 89, Pub Place, and O Bar B sit on a ~100 ft glacial bench east of Flat Creek, while the Town of Jackson WWTP (1978 bentonite clay & 1995 GCL lagoons, unverified liner integrity) operates to the south.",
+          nextLabel: "Next: Play 1990–2004 →",
+        },
+        {
+          year: 2004,
+          scenario: "historical",
+          badge: "2004",
+          title: "Rising Bench Nitrate & Lagoon Ammonia",
+          body: "Nitrate accumulates along the unsewered eastern bench (Pub Place raw water rises past 4.8 mg/L), while ammonium seeping beneath the WWTP lagoons nitrifies and migrates southeast toward the WGFD wetlands.",
+          nextLabel: "Next: Play 2004–2014 →",
+        },
+        {
+          year: 2014,
+          scenario: "historical",
+          badge: "2014",
+          title: "Approaching the 10 mg/L EPA Limit",
+          body: "Continued septic loading pushes Pub Place raw groundwater toward 7–10 mg/L NO₃-N along the east side of Flat Creek, while sewered Rafter J directly to the west stays near background (<0.2 mg/L).",
+          nextLabel: "Next: Play 2014–2026 →",
+        },
+        {
+          year: 2026,
+          scenario: "historical",
+          badge: "2026 Today",
+          title: "Pub Place Exceeds MCL; Wetlands Remove ~18% WWTP N",
+          body: "Pub Place raw groundwater reaches 14.8 mg/L observed (14.5 mg/L modeled) with the plume extending SSE toward Game Creek and Old West Cabins (5755 S Hwy 89). Downstream WGFD wetlands denitrify ~18% of lagoon nitrogen.",
+          nextLabel: "Next: 2036 Status Quo →",
+        },
+        {
+          year: 2036,
+          scenario: "baseline_2036",
+          badge: "2036 Status Quo",
+          title: "Plumes Persist Without Sewer & Liner Upgrades",
+          body: "Without municipal sewer connections along S. Hwy 89 or WWTP upgrades, Pub Place nitrate remains above the 10 mg/L drinking-water limit (~14.3 mg/L) and shallow lagoon ammonia stays near 5 mg/L.",
+          nextLabel: "Next: Compare 2036 Mitigated →",
+        },
+        {
+          year: 2036,
+          scenario: "mitigated_2036",
+          badge: "2036 Mitigated",
+          title: "Recovery Across a ~3.8-Year Vadose Lag",
+          body: "Staggered 2027–2031 S. Hwy 89 sewer hookups (−85%) and WWTP mechanical BNR/liner upgrades (−90%) drop Pub Place below 10 mg/L around 2031 and down to ~2.0 mg/L by 2036, while WWTP ammonia falls below 0.50 mg/L.",
+          nextLabel: "Replay from 1990 ↺",
+        },
+      ],
+    },
+    hoback: {
+      kicker: "Hoback Junction Story · 1975–2036",
+      hint: "25 m Hoback bench model · Nitrate hazard bands",
+      contaminants: ["nitrate"],
+      renderStyle: "hazard",
+      horizon: "L1",
+      showWells: true,
+      hideMitigatedSources: true,
+      center: [-110.730, 43.329],
+      zoom: 13.5,
+      minYear: 1975,
+      maxYear: 2036,
+      keyTitle: "Nitrate Hazard Levels (mg/L NO₃-N)",
+      keyNote: "EPA drinking-water MCL: 10 mg/L · Advisory: 2 mg/L",
+      steps: [
+        {
+          year: 1975,
+          scenario: "historical",
+          badge: "1975",
+          title: "Early Bench Homes Above Fractured Shale",
+          body: "Hoback Junction sits on a narrow alluvial terrace (~59 ft to groundwater) underlain by low-permeability Aspen/Bear River shale, where domestic wells and septic systems share a confined corridor above the Snake River.",
+          nextLabel: "Next: Play 1975–1995 →",
+        },
+        {
+          year: 1995,
+          scenario: "historical",
+          badge: "1995",
+          title: "Septic Density Builds Along the Terrace",
+          body: "As ~213 unsewered lots and commercial parcels develop across the bench, slow westward drainage (~263° toward the Snake River) concentrates septic nitrate in the thin saturated gravel.",
+          nextLabel: "Next: Play 1995–2010 →",
+        },
+        {
+          year: 2010,
+          scenario: "historical",
+          badge: "2010",
+          title: "Commercial Hotspots Push Past 10 mg/L",
+          body: "Higher-density septic loading around Hoback Market (SWF2016-0034) and Hoback RV Park (WDEQ NOV 6016-20) drives localized exceedances above the 10 mg/L EPA drinking-water limit.",
+          nextLabel: "Next: Play 2010–2026 →",
+        },
+        {
+          year: 2026,
+          scenario: "historical",
+          badge: "2026 Today",
+          title: "Widespread Terrace Nitrate Exceedances",
+          body: "Modeled shallow nitrate reaches 15–21 mg/L across the central Hoback service bench, aligning with community well exceedances that prompted safe-drinking-water advisories and point-of-use reverse osmosis.",
+          nextLabel: "Next: 2036 Status Quo →",
+        },
+        {
+          year: 2036,
+          scenario: "baseline_2036",
+          badge: "2036 Status Quo",
+          title: "Chronic Exceedance Without Public Sewer",
+          body: "Under continued septic-only operation, shallow bench nitrate holds near ~20 mg/L, leaving private wells reliant on household treatment or bottled water.",
+          nextLabel: "Next: Compare 2036 Sewer →",
+        },
+        {
+          year: 2036,
+          scenario: "mitigated_2036",
+          badge: "2036 Mitigated",
+          title: "Hoback Sewer District Cuts Bench Peak ~90%",
+          body: "Connecting the service bench to the proposed Hoback Junction Water & Sewer District (0.09 MGD WWTP, −90% septic load) drops modeled bench peaks from ~20 mg/L down to ~2.1 mg/L by 2036.",
+          nextLabel: "Replay from 1975 ↺",
+        },
+      ],
+    },
+    mogul: {
+      kicker: "Downtown Jackson Benzene · 1986–2026",
+      hint: "10 m 375 N. Cache St. model · Shallow LNAPL & dewatering",
+      contaminants: ["benzene"],
+      renderStyle: "multilayer",
+      horizon: "L1",
+      showWells: true,
+      hideMitigatedSources: true,
+      center: [-110.7615, 43.4812],
+      zoom: 15,
+      minYear: 1986,
+      maxYear: 2026,
+      keyTitle: "Benzene Plume Key (ppb)",
+      keyItems: [
+        { color: "rgba(140, 45, 82, 0.28)", name: "Dissolved", range: "0.5–5 ppb" },
+        { color: "rgba(140, 45, 82, 0.62)", name: "Above MCL", range: "5–50 ppb" },
+        { color: "#561430", name: "EPA MCL Line", range: "5 ppb contour", kind: "contour" },
+        { color: "#6d1b3d", name: "Smear Core", range: "> 50 ppb" },
+      ],
+      keyNote: "Shallow water-table smear (~2.5 m thick); WSK well stays ND (<0.5 ppb).",
+      steps: [
+        {
+          year: 1986,
+          scenario: "historical",
+          gpm: 0,
+          badge: "1986",
+          title: "Fuel Tank Releases on N. Cache Street",
+          body: "Leaking underground storage tanks at 375 N. Cache St. (WDEQ 0-003436, former Teton Texaco / Mogul site) release gasoline hydrocarbons onto the shallow water table beneath Downtown Jackson.",
+          nextLabel: "Next: Play 1986–1991 →",
+        },
+        {
+          year: 1991,
+          scenario: "historical",
+          gpm: 0,
+          badge: "1991 Peak",
+          title: "Historical Peak Before Tank Removals",
+          body: "Prior to 1990 tank removals and soil remediation, shallow groundwater benzene peaks near ~1,040 ppb at the water table and migrates southwest toward gaining Flat Creek.",
+          nextLabel: "Next: Play 1991–2004 →",
+        },
+        {
+          year: 2004,
+          scenario: "historical",
+          gpm: 0,
+          badge: "2004",
+          title: "Remediation & Fast Aerobic Biodegradation",
+          body: "Tank removals, 2003–2004 oxygen-release compound (ORC) treatment, and rapid aerobic decay (t½ ≈ 12 days in oxygenated gravels) shrink the plume; nearby 235 N. Cache (0-004305) reaches closure in 2010.",
+          nextLabel: "Next: Play 2004–2026 →",
+        },
+        {
+          year: 2026,
+          scenario: "historical",
+          gpm: 0,
+          badge: "2026 Ambient",
+          title: "Residual Smear Stops at Gaining Flat Creek",
+          body: "Today's residual smear peaks near ~356 ppb at the source, extends ~230 m (753 ft) above the 5 ppb EPA limit, and terminates at gaining Flat Creek—leaving West Snow King Well (P69746.0W) non-detect (<0.5 ppb).",
+          nextLabel: "Next: 150 GPM Dewatering →",
+        },
+        {
+          year: 2026,
+          scenario: "dewatering",
+          gpm: 150,
+          badge: "150 GPM Dewatering",
+          title: "Construction Dewatering Captures ~86% of Plume",
+          body: "Pumping 150 GPM from a downtown excavation pulls in ~86% of the shallow benzene plume (raw sump water hits ~46 ppb, 9.2× MCL), requiring granular activated carbon (GAC) treatment before discharge.",
+          nextLabel: "Next: 400 GPM Dewatering →",
+        },
+        {
+          year: 2026,
+          scenario: "dewatering",
+          gpm: 400,
+          badge: "400 GPM Dewatering",
+          title: "Heavy Dewatering: ~91% Capture, Diluted Sump",
+          body: "At 400 GPM, hydraulic capture rises to ~91% while higher clean-water inflow dilutes raw sump effluent to ~18.4 ppb (3.7× MCL)—still requiring permitted GAC treatment while keeping West Snow King Well non-detect.",
+          nextLabel: "Replay from 1986 ↺",
+        },
+      ],
+    },
+  };
+
+  function isTimelineStory(fv) {
+    return Boolean(fv && TIMELINE_STORIES[fv]);
+  }
+
+  const LAB_STORY_CATALOG = {
+    nitrate: {
+      label: "Nitrate (NO₃-N)",
+      quantities: {
+        small: { label: "Small", desc: "1 home septic (~45 g N/d)", scaleNote: "A single household leachfield dilutes quickly in fast gravel flow." },
+        medium: { label: "Medium", desc: "10-lot cluster (~450 g N/d)", scaleNote: "A multi-lot cluster sustains a coherent downgradient plume." },
+        large: { label: "Large", desc: "50-lot / WWTP scale (~2.5 kg N/d)", scaleNote: "Heavy loading pushes elevated nitrate well past nearby property lines." },
+      },
+      steps: [
+        {
+          day: 0,
+          badge: "Day 0",
+          title: "Nitrate Release Ready to Play",
+          body: "Dissolved nitrate moves at full groundwater speed (R = 1.0) with virtually no breakdown in oxygenated Jackson Hole gravels. Pick a quantity above or click anywhere on the valley floor, then press Next.",
+          nextLabel: "Next: Play 30 Days →",
+        },
+        {
+          day: 30,
+          badge: "30 Days",
+          title: "Percolation Into the Water Table",
+          body: "Nitrate passes through the unsaturated zone without binding to soil minerals and enters the shallow aquifer, aligning immediately with the local hydraulic gradient.",
+          nextLabel: "Next: Play to 6 Months →",
+        },
+        {
+          day: 180,
+          badge: "6 Months",
+          title: "Fast Alluvial Advection & Creek Capture",
+          body: "In coarse glacial gravel, nitrate advances hundreds of meters in six months. Shallow flow near gaining streams can discharge to surface water while deeper streamlines continue down-valley.",
+          nextLabel: "Next: Play to 2 Years →",
+        },
+        {
+          day: 730,
+          badge: "2 Years",
+          title: "Domestic Well-Zone Transit (10 mg/L MCL)",
+          body: "Because nitrate does not biodegrade in oxic outwash, concentrations only drop through dispersion and dilution as the plume crosses domestic well screen depths.",
+          nextLabel: "Next: Play to 5 Years →",
+        },
+        {
+          day: 1825,
+          badge: "5 Years",
+          title: "Long-Range Conservative Plume",
+          body: "Over five years, nitrate maps the full downgradient corridor from this release point. Try switching to Benzene or E. coli above to see how biodegradation changes the reach.",
+          nextLabel: "Replay from Day 0 ↺",
+        },
+      ],
+    },
+    pfas: {
+      label: "PFAS (PFOA/PFOS)",
+      quantities: {
+        small: { label: "Small", desc: "Single foam test (~10 gal AFFF)", scaleNote: "Even a small foam release can exceed the 4 ppt EPA MCL far downgradient." },
+        medium: { label: "Medium", desc: "Multi-year pad (~100 gal AFFF)", scaleNote: "Repeated discharges create a persistent, mile-scale plume." },
+        large: { label: "Large", desc: "Decades of AFFF (~1,000+ gal)", scaleNote: "Large historic releases leave decades of legacy mass in the aquifer." },
+      },
+      steps: [
+        {
+          day: 0,
+          badge: "Day 0",
+          title: "PFAS Release Ready to Play",
+          body: "PFAS compounds do not biodegrade in groundwater and have an ultra-low 4 ppt EPA drinking-water limit. Mild sorption (R ≈ 1.4) slows them slightly compared to water, but they persist for decades.",
+          nextLabel: "Next: Play 30 Days →",
+        },
+        {
+          day: 30,
+          badge: "30 Days",
+          title: "Infiltration & Early Sorption",
+          body: "PFAS moves down through the vadose zone and enters the water table. Slight adsorption onto soil grains slows the front to about 70% of groundwater velocity.",
+          nextLabel: "Next: Play to 6 Months →",
+        },
+        {
+          day: 180,
+          badge: "6 Months",
+          title: "Persistent Downgradient Core",
+          body: "Unlike fuel or bacteria, zero PFAS mass is lost to natural decay. The plume narrows along the dominant outwash flow path without shrinking.",
+          nextLabel: "Next: Play to 2 Years →",
+        },
+        {
+          day: 730,
+          badge: "2 Years",
+          title: "Multi-Well Corridor Exposure (4 ppt MCL)",
+          body: "Because health thresholds are measured in parts per trillion, even diluted margins of the 2-year plume remain above drinking-water standards and require GAC or RO filtration.",
+          nextLabel: "Next: Play to 5 Years →",
+        },
+        {
+          day: 1825,
+          badge: "5 Years",
+          title: "Multi-Year Legacy Footprint",
+          body: "Five years after release, PFAS remains intact across the downgradient channel. Even after a source is shut off, flushing legacy mass takes many years.",
+          nextLabel: "Replay from Day 0 ↺",
+        },
+      ],
+    },
+    benzene: {
+      label: "Benzene (Fuel Spill)",
+      quantities: {
+        small: { label: "Small", desc: "Minor leak (~50 gal fuel)", scaleNote: "Oxygenated groundwater rapidly biodegrades small dissolved plumes." },
+        medium: { label: "Medium", desc: "UST release (~500 gal fuel)", scaleNote: "Forms a shallow smear zone that stabilizes within a few hundred feet." },
+        large: { label: "Large", desc: "Major spill (~5,000 gal fuel)", scaleNote: "Heavy hydrocarbons can deplete oxygen locally and extend the plume farther." },
+      },
+      steps: [
+        {
+          day: 0,
+          badge: "Day 0",
+          title: "Fuel / Benzene Release Ready to Play",
+          body: "Gasoline hydrocarbons are lighter than water (LNAPL), staying within the top ~10 ft of the water table. Oxygenated Jackson Hole gravels support rapid aerobic biodegradation (t½ ≈ 12 days).",
+          nextLabel: "Next: Play 30 Days →",
+        },
+        {
+          day: 30,
+          badge: "30 Days",
+          title: "Shallow Water-Table Smear & Fast Decay",
+          body: "Dissolved benzene spreads right along the top of the water table while native microbes begin breaking it down rapidly, keeping deeper well screens insulated.",
+          nextLabel: "Next: Play to 6 Months →",
+        },
+        {
+          day: 180,
+          badge: "6 Months",
+          title: "Biodegradation Caps Plume Length",
+          body: "By six months, aerobic decay removes most dissolved mass well before it can travel miles down-valley—unlike conservative Nitrate or PFAS.",
+          nextLabel: "Next: Play to 2 Years →",
+        },
+        {
+          day: 730,
+          badge: "2 Years",
+          title: "Stabilized Local Footprint (5 ppb MCL)",
+          body: "Ambient benzene plumes typically stabilize short of distant wells, though nearby shallow wells or construction dewatering pumps can still draw in contaminated water.",
+          nextLabel: "Next: Play to 5 Years →",
+        },
+        {
+          day: 1825,
+          badge: "5 Years",
+          title: "Natural Attenuation Complete or Localized",
+          body: "Compared to Nitrate or PFAS at the exact same spot, benzene's shallow thickness and fast decay keep its 5-year reach sharply localized.",
+          nextLabel: "Replay from Day 0 ↺",
+        },
+      ],
+    },
+    ecoli: {
+      label: "E. coli (Sewage)",
+      quantities: {
+        small: { label: "Small", desc: "Failing single septic leachfield", scaleNote: "Localized risk mainly for very close, shallow domestic wells." },
+        medium: { label: "Medium", desc: "Sewer main break (~500 gal)", scaleNote: "Short-term pathogen pulse where groundwater is shallow and fast." },
+        large: { label: "Large", desc: "Raw sewage overflow (~5,000 gal)", scaleNote: "High acute load near creeks and shallow wells during the first few weeks." },
+      },
+      steps: [
+        {
+          day: 0,
+          badge: "Day 0",
+          title: "E. coli / Sewage Release Ready to Play",
+          body: "Bacteria are filtered by unsaturated soil and die off quickly in cold groundwater (t½ ≈ 14 days). The highest risk happens in the first few weeks where the water table is shallow.",
+          nextLabel: "Next: Play 30 Days →",
+        },
+        {
+          day: 30,
+          badge: "30 Days",
+          title: "Peak Acute Window (0 CFU MCL)",
+          body: "During the first 30 days, viable bacteria can travel through coarse shallow gravel to nearby wells or creeks before biological die-off eliminates the pulse.",
+          nextLabel: "Next: Play to 6 Months →",
+        },
+        {
+          day: 180,
+          badge: "6 Months",
+          title: "Rapid Biological Die-Off",
+          body: "After ~13 half-lives (six months), more than 99.9% of viable E. coli from a single release has died off, shrinking the active plume dramatically.",
+          nextLabel: "Next: Play to 2 Years →",
+        },
+        {
+          day: 730,
+          badge: "2 Years",
+          title: "No Long-Range Pathogen Persistence",
+          body: "Unlike nitrate from the same septic or sewer source, E. coli does not survive multi-year aquifer transit. Ongoing detections point to a nearby or continuous source.",
+          nextLabel: "Next: Play to 5 Years →",
+        },
+        {
+          day: 1825,
+          badge: "5 Years",
+          title: "Short-Lived Acute Hazard vs. Long-Term Nutrients",
+          body: "At five years, the pathogen signal has long since vanished. Switch to Nitrate at this same spot to see how far dissolved nitrogen travels from the very same sewage source.",
+          nextLabel: "Replay from Day 0 ↺",
+        },
+      ],
+    },
+    phosphorus: {
+      label: "Phosphorus (PO₄)",
+      quantities: {
+        small: { label: "Small", desc: "Single lawn / leachfield", scaleNote: "Almost all phosphorus binds tightly to soil minerals near the source." },
+        medium: { label: "Medium", desc: "Golf fairway / subdivision", scaleNote: "Slow-moving front that can gradually reach nearby creeks." },
+        large: { label: "Large", desc: "Large UIC / irrigated ag load", scaleNote: "Long-term loading can saturate local sorption capacity over decades." },
+      },
+      steps: [
+        {
+          day: 0,
+          badge: "Day 0",
+          title: "Phosphorus Release Ready to Play",
+          body: "Phosphorus binds strongly to iron, calcium, and clay minerals in aquifer sediments (retardation R = 3.5 in gravel to 9.0 in fine till), moving several times slower than groundwater.",
+          nextLabel: "Next: Play 30 Days →",
+        },
+        {
+          day: 30,
+          badge: "30 Days",
+          title: "Strong Mineral Sorption Near Source",
+          body: "Most dissolved phosphate attaches to sediment surfaces near the release point, advancing only a fraction of the distance nitrate covers in 30 days.",
+          nextLabel: "Next: Play to 6 Months →",
+        },
+        {
+          day: 180,
+          badge: "6 Months",
+          title: "Tight, Slow-Moving Nutrient Front",
+          body: "At six months, the plume remains compact near the release site. Where groundwater is close to creeks, however, even modest phosphate discharge can fuel algae blooms.",
+          nextLabel: "Next: Play to 2 Years →",
+        },
+        {
+          day: 730,
+          badge: "2 Years",
+          title: "Retarded Travel vs. Groundwater Speed",
+          body: "While water and nitrate have moved far down-valley, retarded phosphorus lags far behind—meaning past land-use loading can take years to show up in streams.",
+          nextLabel: "Next: Play to 5 Years →",
+        },
+        {
+          day: 1825,
+          badge: "5 Years",
+          title: "Compact 5-Year Footprint, Long Surface-Water Lag",
+          body: "Phosphorus stays much closer to its source than nitrate or PFAS, but because it does not decay, chronic loading near streams builds up a persistent nutrient bank.",
+          nextLabel: "Replay from Day 0 ↺",
+        },
+      ],
+    },
+  };
+
+  function getActiveLabStory() {
+    return LAB_STORY_CATALOG[focusLabContaminant] || LAB_STORY_CATALOG.nitrate;
+  }
+
+  function stopFocusAnimations() {
+    if (focusAnimTimer !== null) {
+      clearInterval(focusAnimTimer);
+      focusAnimTimer = null;
+    }
+    if (focusLabRaf !== null) {
+      cancelAnimationFrame(focusLabRaf);
+      focusLabRaf = null;
+    }
+    focusIsAnimating = false;
+  }
+
+  const LAB_CONTAM_COLORS = {
+    nitrate: "#a84a28",
+    pfas: "#6b4c9a",
+    benzene: "#9e6b24",
+    ecoli: "#8c2d52",
+    phosphorus: "#4a6b53",
+  };
+
+  function renderFocusStoryKeyHtml(title, items, note = "") {
+    const itemsHtml = items
+      .map((it) => {
+        let cls = "fsc-key-chip";
+        let styleAttr = `background:${esc(it.color)};`;
+        if (it.kind === "contour") {
+          cls = "fsc-key-chip is-contour";
+          styleAttr = `border-color:${esc(it.color)};`;
+        } else if (it.kind === "ring") {
+          cls = "fsc-key-chip is-ring";
+          styleAttr = `border-color:${esc(it.color)};`;
+        } else if (it.kind === "dot") {
+          cls = "fsc-key-chip is-dot";
+          styleAttr = `background:${esc(it.color)};`;
+        } else if (it.kind === "vadose") {
+          cls = "fsc-key-chip is-vadose";
+          styleAttr = `border-color:${esc(it.color)};`;
+        } else if (it.kind === "well-ring") {
+          cls = "fsc-key-chip is-well-ring";
+          styleAttr = `border-color:${esc(it.color)};`;
+        } else if (it.kind === "diamond") {
+          cls = "fsc-key-chip is-diamond";
+          styleAttr = `border-color:${esc(it.color)};`;
+        } else if (it.kind === "source") {
+          cls = "fsc-key-chip is-source";
+          styleAttr = `border-color:${esc(it.color)};`;
+        }
+        return `
+          <div class="fsc-key-item">
+            <span class="${cls}" style="${styleAttr}" aria-hidden="true"></span>
+            <div class="fsc-key-text">
+              <span class="fsc-key-name">${esc(it.name)}</span>
+              ${it.range ? `<span class="fsc-key-range num">${esc(it.range)}</span>` : ""}
+            </div>
+          </div>
+        `;
+      })
+      .join("");
+    return `
+      <div class="fsc-key-head"><span>${esc(title)}</span></div>
+      <div class="fsc-key-grid">${itemsHtml}</div>
+      ${note ? `<p class="fsc-key-note num">${esc(note)}</p>` : ""}
+    `;
+  }
+
+  function renderDualHazardKeyHtml(title, rows, note = "") {
+    const rowsHtml = rows
+      .map(
+        (row) => `
+        <div class="fsc-dual-row">
+          <div class="fsc-dual-label">${esc(row.label)} <span class="num">${esc(row.unit)}</span></div>
+          <div class="fsc-dual-bands">
+            ${row.tiers
+              .map(
+                (t) => `
+              <div class="fsc-dual-band">
+                <span class="fsc-dual-swatch" style="background:${esc(t.color)};" aria-hidden="true"></span>
+                <span class="fsc-dual-tier">${esc(t.short)}</span>
+                <span class="fsc-dual-range num">${esc(t.range)}</span>
+              </div>
+            `
+              )
+              .join("")}
+          </div>
+        </div>
+      `
+      )
+      .join("");
+    return `
+      <div class="fsc-key-head"><span>${esc(title)}</span></div>
+      <div class="fsc-dual-wrap">${rowsHtml}</div>
+      ${note ? `<p class="fsc-key-note num">${esc(note)}</p>` : ""}
+    `;
+  }
+
+  function renderFocusStoryCard() {
+    if (!focusedView) return;
+    const kickerEl = $("fsc-kicker");
+    const badgeEl = $("fsc-time-badge");
+    const progWrap = $("fsc-progress-wrap");
+    const progFill = $("fsc-progress-fill");
+    const labSetupEl = $("fsc-lab-setup");
+    const labContamSel = $("fsc-lab-contaminant");
+    const labQtyBar = $("fsc-lab-qty-bar");
+    const labQtyNote = $("fsc-lab-qty-note");
+    const capSetupEl = $("fsc-capture-setup");
+    const capPresetSel = $("fsc-capture-preset");
+    const capDepthBar = $("fsc-capture-depth-bar");
+    const capReportEl = $("fsc-capture-report");
+    const titleEl = $("fsc-title");
+    const bodyEl = $("fsc-body");
+    const keyEl = $("fsc-key");
+    const metaEl = $("fsc-meta");
+    const navEl = $("fsc-nav");
+    const prevBtn = $("btn-fsc-prev");
+    const nextBtn = $("btn-fsc-next");
+    const hintEl = $("fsc-hint");
+
+    if (focusedView !== "capture") {
+      capSetupEl?.classList.add("is-hidden");
+      capReportEl?.classList.add("is-hidden");
+    }
+
+    if (isTimelineStory(focusedView)) {
+      labSetupEl?.classList.add("is-hidden");
+      const cfg = TIMELINE_STORIES[focusedView];
+      const steps = cfg.steps;
+      const step = steps[focusPfasStepIdx] || steps[0];
+      const pct =
+        steps.length > 1
+          ? Math.max(0, Math.min(100, (focusPfasStepIdx / (steps.length - 1)) * 100))
+          : 100;
+      const animPct =
+        focusIsAnimating && cfg.maxYear > cfg.minYear
+          ? Math.max(0, Math.min(100, ((currentYear - cfg.minYear) / (cfg.maxYear - cfg.minYear)) * 100))
+          : pct;
+      if (kickerEl) kickerEl.textContent = cfg.kicker;
+      if (badgeEl) badgeEl.textContent = focusIsAnimating ? String(currentYear) : step.badge;
+      progWrap?.classList.remove("is-hidden");
+      if (progFill) progFill.style.width = `${animPct.toFixed(1)}%`;
+      if (titleEl) titleEl.textContent = step.title;
+      if (bodyEl) bodyEl.textContent = step.body;
+
+      if (keyEl) {
+        keyEl.classList.remove("is-hidden");
+        if (cfg.renderStyle === "hazard" && cfg.distinctHazardColors) {
+          keyEl.innerHTML = renderDualHazardKeyHtml(
+            cfg.keyTitle || "Dual Hazard Zones",
+            [
+              {
+                label: "Nitrate (NO₃-N)",
+                unit: "mg/L · Bench septic",
+                tiers: [
+                  { color: HAZARD_BAND_TIERS[0].color, short: "Trace", range: "< 2" },
+                  { color: HAZARD_BAND_TIERS[1].color, short: "Adv.", range: "2–10" },
+                  { color: HAZARD_BAND_TIERS[2].color, short: "> MCL", range: "10–30" },
+                  { color: HAZARD_BAND_TIERS[3].color, short: "Severe", range: "≥ 30" },
+                ],
+              },
+              {
+                label: "Ammonia (NH₃-N)",
+                unit: "mg/L · WWTP lagoons",
+                tiers: [
+                  { color: AMMONIA_HAZARD_BAND_TIERS[0].color, short: "Trace", range: "< 0.1" },
+                  { color: AMMONIA_HAZARD_BAND_TIERS[1].color, short: "Adv.", range: "0.1–0.5" },
+                  { color: AMMONIA_HAZARD_BAND_TIERS[2].color, short: "> Cl. I", range: "0.5–1.5" },
+                  { color: AMMONIA_HAZARD_BAND_TIERS[3].color, short: "Severe", range: "≥ 1.5" },
+                ],
+              },
+            ],
+            cfg.keyNote || ""
+          );
+        } else if (cfg.renderStyle === "hazard") {
+          const spec = valleyPlumes
+            ? valleyPlumes.getHazardBandSpecs(cfg.contaminants)
+            : getHazardBandSpecs(cfg.contaminants);
+          const hazardItems = (spec.bands || []).map((b) => ({
+            color: b.color,
+            name: b.shortLabel,
+            range: b.rangeLabel,
+          }));
+          keyEl.innerHTML = renderFocusStoryKeyHtml(cfg.keyTitle || "Hazard Levels", hazardItems, cfg.keyNote || "");
+        } else if (Array.isArray(cfg.keyItems) && cfg.keyItems.length) {
+          keyEl.innerHTML = renderFocusStoryKeyHtml(cfg.keyTitle || "Plume Color Key", cfg.keyItems, cfg.keyNote || "");
+        } else {
+          keyEl.classList.add("is-hidden");
+        }
+      }
+
+      const yrRow = lookupYearSummary(currentYear, step.scenario || "historical");
+      const dotsHtml = steps
+        .map((_, i) => `<span class="fsc-dot${i === focusPfasStepIdx ? " is-active" : ""}"></span>`)
+        .join("");
+      const metaParts = [`Step ${focusPfasStepIdx + 1} of ${steps.length}`];
+      if (focusedView === "pfas" && yrRow?.pfas?.ver_gt4_km2 != null) {
+        metaParts.push(`>4 ppt: ${formatPlumeArea(Number(yrRow.pfas.ver_gt4_km2))}`);
+      } else if (focusedView === "mogul" && step.scenario === "dewatering") {
+        metaParts.push(step.gpm === 400 ? "400 GPM · 91% capture · 18.4 ppb sump" : "150 GPM · 86% capture · 46.1 ppb sump");
+      }
+      if (yrRow?.wseo_wells_total != null && focusedView !== "mogul") {
+        metaParts.push(`${Number(yrRow.wseo_wells_total).toLocaleString("en-US")} wells`);
+      }
+      if (metaEl) metaEl.innerHTML = `<span class="fsc-dots">${dotsHtml}</span>${esc(metaParts.join(" · "))}`;
+      navEl?.classList.remove("is-hidden");
+      if (prevBtn) prevBtn.disabled = focusPfasStepIdx === 0 || focusIsAnimating;
+      if (nextBtn) {
+        nextBtn.textContent = focusIsAnimating ? `Playing (${currentYear})…` : step.nextLabel;
+      }
+      if (hintEl) hintEl.textContent = cfg.hint;
+    } else if (focusedView === "flow3d") {
+      labSetupEl?.classList.add("is-hidden");
+      if (kickerEl) kickerEl.textContent = "3D Groundwater Flow · 2026";
+      if (badgeEl) badgeEl.textContent = "3 Depths Live";
+      progWrap?.classList.add("is-hidden");
+      if (titleEl) titleEl.textContent = "Why Depth Changes Where Groundwater Goes";
+      if (bodyEl) {
+        bodyEl.textContent =
+          "Groundwater in Jackson Hole moves in layered paths rather than one flat sheet. Shallow water (25 ft) drains quickly toward local creeks, domestic well-zone water (95 ft) moves south-southwest through coarse glacial outwash at 10–40 ft/day, and deep basin flow (320 ft) moves slower and can cross beneath rivers.";
+      }
+      if (keyEl) {
+        keyEl.classList.remove("is-hidden");
+        keyEl.innerHTML = renderFocusStoryKeyHtml("Flow Depth Key", [
+          { color: "#c97a00", name: "25 ft Shallow", range: "Water table / creeks" },
+          { color: "#1472a4", name: "95 ft Well Zone", range: "Domestic screen zone" },
+          { color: "#a62c6f", name: "320 ft Deep", range: "Confined basin flow" },
+        ]);
+      }
+      if (metaEl) metaEl.innerHTML = "";
+      navEl?.classList.add("is-hidden");
+      if (hintEl) hintEl.textContent = "MODFLOW 6 directional flow field";
+    } else if (focusedView === "lab") {
+      const story = getActiveLabStory();
+      const steps = story.steps;
+      const step = steps[focusLabStepIdx] || steps[0];
+      const qInfo = story.quantities[focusLabQuantity] || story.quantities.medium;
+      const st = flowStore.getState();
+      const days = Math.max(0, Math.round(Number(st.timeDays) || 0));
+      const pct = Math.max(0, Math.min(100, (days / 1825) * 100));
+
+      labSetupEl?.classList.remove("is-hidden");
+      if (labContamSel && labContamSel.value !== focusLabContaminant) {
+        labContamSel.value = focusLabContaminant;
+      }
+      if (labQtyBar) {
+        labQtyBar.querySelectorAll("button[data-fsc-qty]").forEach((btn) => {
+          const active = btn.getAttribute("data-fsc-qty") === focusLabQuantity;
+          btn.classList.toggle("is-active", active);
+          btn.setAttribute("aria-pressed", String(active));
+        });
+      }
+      if (labQtyNote) {
+        labQtyNote.textContent = `${qInfo.label}: ${qInfo.desc} — ${qInfo.scaleNote}`;
+      }
+
+      if (kickerEl) kickerEl.textContent = `Point-Source Lab · ${focusLabLocationLabel}`;
+      if (badgeEl) {
+        if (focusIsAnimating) {
+          badgeEl.textContent =
+            days < 60
+              ? `Day ${days}`
+              : days < 365
+                ? `Mo ${(days / 30.4).toFixed(1)}`
+                : `Yr ${(days / 365).toFixed(1)}`;
+        } else {
+          badgeEl.textContent = step.badge;
+        }
+      }
+      progWrap?.classList.remove("is-hidden");
+      if (progFill) progFill.style.width = `${pct.toFixed(1)}%`;
+      if (titleEl) titleEl.textContent = step.title;
+      if (bodyEl) bodyEl.textContent = step.body;
+      if (keyEl) {
+        keyEl.classList.remove("is-hidden");
+        const cHex = LAB_CONTAM_COLORS[focusLabContaminant] || "#a84a28";
+        keyEl.innerHTML = renderFocusStoryKeyHtml(
+          "Map Dots & Markers Key",
+          [
+            { color: cHex, name: story.label, range: "Moving in groundwater", kind: "dot" },
+            { color: "#9e6b24", name: "Amber Dot", range: "Sinking above water table", kind: "vadose" },
+            { color: "#2c5d7c", name: "Blue-Ring Dot", range: "Discharged into creek", kind: "ring" },
+            { color: "#a84a28", name: "Large Orange Ring", range: "Drinking well in path", kind: "well-ring" },
+            { color: cHex, name: "Hollow Diamond", range: "Exited model grid", kind: "diamond" },
+            { color: cHex, name: "Source Pin", range: "Release origin", kind: "source" },
+          ],
+          "Blue rings & diamonds stay where particles enter creeks or leave the grid; large rings flag wells whose screen depth intersects the plume."
+        );
+      }
+
+      const dotsHtml = steps
+        .map((_, i) => `<span class="fsc-dot${i === focusLabStepIdx ? " is-active" : ""}"></span>`)
+        .join("");
+      const metaParts = [`Step ${focusLabStepIdx + 1} of ${steps.length}`];
+      if (focusLabLatestStats) {
+        if (focusLabLatestStats.travelM > 0) {
+          metaParts.push(
+            focusLabLatestStats.travelM >= 1000
+              ? `${(focusLabLatestStats.travelM / 1609.34).toFixed(2)} mi travel`
+              : `${Math.round(focusLabLatestStats.travelM)} m travel`
+          );
+        }
+        metaParts.push(`${focusLabLatestStats.wells} well${focusLabLatestStats.wells === 1 ? "" : "s"} near path`);
+      }
+      if (metaEl) metaEl.innerHTML = `<span class="fsc-dots">${dotsHtml}</span>${esc(metaParts.join(" · "))}`;
+      navEl?.classList.remove("is-hidden");
+      if (prevBtn) prevBtn.disabled = focusLabStepIdx === 0 || focusIsAnimating;
+      if (nextBtn) {
+        nextBtn.textContent = focusIsAnimating ? "Playing timeframe…" : step.nextLabel;
+      }
+      if (hintEl) hintEl.textContent = "Click anywhere on the valley floor to move release";
+    } else if (focusedView === "capture") {
+      labSetupEl?.classList.add("is-hidden");
+      capSetupEl?.classList.remove("is-hidden");
+      progWrap?.classList.add("is-hidden");
+      navEl?.classList.add("is-hidden");
+
+      if (capPresetSel && capPresetSel.value !== capturePresetId) {
+        capPresetSel.value = capturePresetId;
+      }
+      if (capDepthBar) {
+        capDepthBar.querySelectorAll("button[data-fsc-depth]").forEach((btn) => {
+          const active = btn.getAttribute("data-fsc-depth") === captureDepthKey;
+          btn.classList.toggle("is-active", active);
+          btn.setAttribute("aria-pressed", String(active));
+        });
+      }
+
+      const depthPreset = CAPTURE_DEPTH_PRESETS[captureDepthKey] || CAPTURE_DEPTH_PRESETS.mid;
+      if (kickerEl) kickerEl.textContent = `Water Source Lab · ${captureLocationLabel}`;
+      if (badgeEl) badgeEl.textContent = `${depthPreset.shortLabel} Well`;
+
+      if (!captureAnalysis) {
+        if (titleEl) titleEl.textContent = "Tracing Upgradient Water Sources…";
+        if (bodyEl) bodyEl.textContent = "Loading MODFLOW 6 groundwater flow fields to trace where water at your location originates.";
+        capReportEl?.classList.add("is-hidden");
+      } else if (!captureAnalysis.valid) {
+        if (titleEl) titleEl.textContent = "Outside Modeled Valley Aquifer";
+        if (bodyEl) {
+          bodyEl.textContent =
+            "That clicked point sits in bedrock uplands outside the modeled valley-floor aquifer. Click anywhere on the Jackson Hole valley floor (Wilson, South Park, Jackson, Teton Village, or Hoback) to trace its capture zone.";
+        }
+        capReportEl?.classList.add("is-hidden");
+      } else {
+        const a = captureAnalysis;
+        const up = captureUpgradient || { activeSources: [], mitigatedSources: [], counts: { total: 0, tier1: 0, tier2: 0, tier3: 0, mitigated: 0 } };
+        const areaText =
+          a.zone15YrSqMi >= 0.3
+            ? `${a.zone15YrSqMi.toFixed(2)} sq mi`
+            : `${Math.max(1, Math.round(a.zone15YrAcres))} acres`;
+        if (titleEl) titleEl.textContent = `Water Flows From the ${a.flowFromCompass} (${Math.round(a.flowFromDeg)}°)`;
+        if (bodyEl) {
+          const dryNote = a.usedFallbackFromDryShallow
+            ? ` (Note: water table here is ~${Math.round(a.waterTableDepthFt)} ft deep, deeper than 25 ft, so flow uses the shallowest saturated horizon.)`
+            : "";
+          bodyEl.textContent =
+            `At ${a.depthLabel.toLowerCase()}, groundwater moves ~${a.speedFtDay.toFixed(1)} ft/day from the ${a.flowFromCompass}. Activities inside the shaded ${areaText} upgradient zone can reach this spot within 1–15 years.${dryNote}`;
+        }
+
+        if (capReportEl) {
+          capReportEl.classList.remove("is-hidden");
+          const statsHtml = `
+            <div class="fsc-cap-stats num">
+              <div class="fsc-cap-stat">
+                <span class="fsc-cap-stat-val">${a.speedFtDay.toFixed(1)} ft/d</span>
+                <span class="fsc-cap-stat-lbl">Flow speed</span>
+              </div>
+              <div class="fsc-cap-stat">
+                <span class="fsc-cap-stat-val">~${Math.round(a.waterTableDepthFt)} ft</span>
+                <span class="fsc-cap-stat-lbl">Water table</span>
+              </div>
+              <div class="fsc-cap-stat">
+                <span class="fsc-cap-stat-val">${a.reach5YrMi >= 0.2 ? `${a.reach5YrMi.toFixed(1)} mi` : `${Math.round(a.reach5YrMi * 5280)} ft`}</span>
+                <span class="fsc-cap-stat-lbl">5-yr reach</span>
+              </div>
+            </div>
+          `;
+          let listHtml = "";
+          if (up.activeSources.length > 0) {
+            const shown = up.activeSources.slice(0, 8);
+            const items = shown
+              .map((s, idx) => {
+                const tierCls = s.tier === 1 ? "is-t1" : s.tier === 2 ? "is-t2" : "is-t3";
+                const contamStr = s.contaminants.length ? s.contaminants.map((c) => c.toUpperCase()).join(", ") : s.category;
+                return `
+                  <button type="button" class="fsc-cap-src-btn" data-cap-src-idx="${idx}">
+                    <span class="fsc-cap-src-main">
+                      <span class="fsc-cap-src-name">${esc(s.name)}</span>
+                      <span class="fsc-cap-src-sub num">${esc(contamStr)} · ${s.distanceMi.toFixed(2)} mi upgradient</span>
+                    </span>
+                    <span class="fsc-cap-tier-pill ${tierCls} num">${esc(s.travelLabel)}</span>
+                  </button>
+                `;
+              })
+              .join("");
+            const extra = up.activeSources.length > shown.length ? ` (+${up.activeSources.length - shown.length} more)` : "";
+            listHtml = `
+              <div class="fsc-cap-list-head">
+                <span>Upstream Mapped Sites (${up.counts.total})</span>
+                <span class="num">${up.counts.tier1} in 1-yr · ${up.counts.tier2} in 5-yr</span>
+              </div>
+              <div class="fsc-cap-list">${items}</div>
+              ${extra ? `<p class="fsc-cap-note num">${esc(extra)} · Click a site to inspect its WDEQ/EPA record.</p>` : ""}
+            `;
+          } else {
+            listHtml = `
+              <div class="fsc-cap-list-head">
+                <span>Upstream Mapped Sites (0)</span>
+                <span class="num">${up.counts.mitigated} closed</span>
+              </div>
+              <p class="fsc-cap-empty">No open WDEQ/EPA regulatory sites fall inside this 15-year capture zone. Watch for unmapped private septic systems, turf/fertilizer, or fuel storage inside the shaded upgradient area.</p>
+            `;
+          }
+          capReportEl.innerHTML = `${statsHtml}${listHtml}`;
+        }
+      }
+
+      if (keyEl) {
+        keyEl.classList.remove("is-hidden");
+        keyEl.innerHTML = renderFocusStoryKeyHtml(
+          "Capture Zone Key",
+          [
+            { color: CAPTURE_TIERS[0].chipHex, name: "1-Year Zone", range: "Immediate concern" },
+            { color: CAPTURE_TIERS[1].chipHex, name: "5-Year Zone", range: "Priority protection" },
+            { color: CAPTURE_TIERS[2].chipHex, name: "15-Year Area", range: "Recharge zone" },
+            { color: "#c93b2b", name: "Ringed Site", range: "Mapped upstream risk", kind: "ring" },
+          ],
+          "Animated blue dots show groundwater flowing upgradient → into your location."
+        );
+      }
+
+      if (metaEl) metaEl.innerHTML = "";
+      if (hintEl) hintEl.textContent = "Click anywhere on the valley floor to check your location";
+    }
+  }
+
+  function runCaptureZoneAnalysis({ fitBounds = false } = {}) {
+    if (!loadedFlowField) return;
+    const analysis = createCaptureZoneAnalysis({
+      flowField: loadedFlowField,
+      flowField3d: loadedFlowField3D,
+      lon: captureLon,
+      lat: captureLat,
+      depthKey: captureDepthKey,
+      maxYears: 15,
+      numParticles: 240,
+    });
+    captureAnalysis = analysis;
+    const features = verifiedSources?.getFeatures?.() || [];
+    captureUpgradient = evaluateUpgradientSources(analysis, { type: "FeatureCollection", features });
+    if (captureOverlay) {
+      captureOverlay.setActive(focusedView === "capture");
+      captureOverlay.setAnalysis(analysis, captureUpgradient);
+    }
+    renderFocusStoryCard();
+    if (fitBounds && analysis.valid && analysis.grid && waterMap?.map) {
+      const g = analysis.grid;
+      try {
+        waterMap.map.fitBounds(
+          [
+            [g.south, g.west],
+            [g.north, g.east],
+          ],
+          { paddingTopLeft: [48, 48], paddingBottomRight: [400, 48], maxZoom: 14, animate: true }
+        );
+      } catch (_err) {
+        waterMap?.flyToArea({ center: [captureLon, captureLat], zoom: 12.5 });
+      }
+    }
+  }
+
+  function stepTimelineStoryTo(nextIdx, { animate = true } = {}) {
+    stopFocusAnimations();
+    if (!isTimelineStory(focusedView)) return;
+    const cfg = TIMELINE_STORIES[focusedView];
+    const steps = cfg.steps;
+    const clamped = Math.max(0, Math.min(steps.length - 1, nextIdx));
+    const step = steps[clamped];
+    const targetYear = step.year;
+    const targetScenario = step.scenario || "historical";
+    const targetGpm = Number(step.gpm) || 0;
+
+    currentScenarioKey = targetScenario;
+    currentDewateringGpm = targetGpm;
+
+    if (!animate || targetYear <= currentYear) {
+      focusPfasStepIdx = clamped;
+      syncYearToLayers(targetYear, { scrubbing: false });
+      renderFocusStoryCard();
+      return;
+    }
+    focusIsAnimating = true;
+    renderFocusStoryCard();
+    const storyKey = focusedView;
+    const span = Math.max(1, targetYear - currentYear);
+    const stepMs = Math.max(70, Math.min(140, Math.round(1450 / span)));
+    focusAnimTimer = setInterval(() => {
+      if (focusedView !== storyKey) {
+        stopFocusAnimations();
+        return;
+      }
+      const nextYr = Math.min(targetYear, currentYear + 1);
+      syncYearToLayers(nextYr, { scrubbing: false });
+      if (nextYr >= targetYear) {
+        stopFocusAnimations();
+        focusPfasStepIdx = clamped;
+      }
+      renderFocusStoryCard();
+    }, stepMs);
+  }
+
+  function stepLabStoryTo(nextIdx, { animate = true } = {}) {
+    stopFocusAnimations();
+    const steps = getActiveLabStory().steps;
+    const clamped = Math.max(0, Math.min(steps.length - 1, nextIdx));
+    const targetDay = steps[clamped].day;
+    const startDay = Math.max(0, Number(flowStore.getState().timeDays) || 0);
+    if (!animate || targetDay <= startDay) {
+      focusLabStepIdx = clamped;
+      flowStore.setState({ timeDays: targetDay, playing: false });
+      renderFocusStoryCard();
+      return;
+    }
+    focusIsAnimating = true;
+    renderFocusStoryCard();
+    const durationMs = 1350;
+    const t0 = performance.now();
+    const tick = (now) => {
+      if (focusedView !== "lab") {
+        stopFocusAnimations();
+        return;
+      }
+      const frac = Math.min(1, (now - t0) / durationMs);
+      // Smooth ease-out curve across the timeframe
+      const eased = 1 - Math.pow(1 - frac, 2);
+      const dayNow = startDay + (targetDay - startDay) * eased;
+      flowStore.setState({ timeDays: dayNow, playing: false });
+      if (frac >= 1) {
+        stopFocusAnimations();
+        focusLabStepIdx = clamped;
+        flowStore.setState({ timeDays: targetDay, playing: false });
+      } else {
+        focusLabRaf = requestAnimationFrame(tick);
+      }
+      renderFocusStoryCard();
+    };
+    focusLabRaf = requestAnimationFrame(tick);
+  }
+
   function syncFocusedOverlayLayers() {
     if (!waterMap) return;
     if (focusedView) {
@@ -1072,12 +2212,11 @@ function init() {
       waterMap.setLayerVisible("usgsLive", false);
       waterMap.setLayerVisible("gwLevels", false);
       waterMap.setLayerVisible("springs", false);
-      if (focusedView === "flow3d") {
+      if (focusedView === "flow3d" || focusedView === "lab" || focusedView === "capture") {
         waterMap.setLayerVisible("wells", false);
-      } else if (focusedView === "pfas") {
-        waterMap.setLayerVisible("wells", Boolean($("toggle-wells")?.checked));
-      } else if (focusedView === "lab") {
-        waterMap.setLayerVisible("wells", true);
+      } else if (isTimelineStory(focusedView)) {
+        const cfg = TIMELINE_STORIES[focusedView];
+        waterMap.setLayerVisible("wells", Boolean(cfg.showWells));
       }
     } else {
       waterMap.setLayerVisible("wqp", Boolean($("toggle-wqp")?.checked));
@@ -1094,6 +2233,8 @@ function init() {
     if (nextFv && !focusedView && explorerInitialized) {
       explorerSavedState = {
         contaminants: getCheckedContaminants(),
+        horizon: valleyPlumes?.getState()?.horizon || "WS",
+        plumeStyle: currentPlumeStyle,
         scenarioKey: currentScenarioKey,
         year: currentYear,
         exploreMode,
@@ -1104,10 +2245,14 @@ function init() {
     }
 
     const prevFv = focusedView;
+    stopFocusAnimations();
     focusedView = nextFv;
-    document.body.classList.toggle("is-focus-pfas", focusedView === "pfas");
+    document.body.classList.toggle("is-focus-view", Boolean(focusedView));
+    document.body.classList.toggle("is-focus-pfas", isTimelineStory(focusedView));
 
     if (!focusedView) {
+      captureOverlay?.setActive(false);
+      captureOverlay?.clear();
       views.explore?.removeAttribute("data-focus-view");
       if (prevFv && explorerInitialized) {
         const sliderEl = $("valley-year-slider");
@@ -1124,7 +2269,13 @@ function init() {
         const restoreSources = saved ? saved.sourcesChecked : true;
         const cbSrc = $("toggle-verified-sources");
         if (cbSrc) cbSrc.checked = restoreSources;
-        valleyPlumes?.setState({ contaminants: restoreContams });
+        valleyPlumes?.setState({
+          contaminants: restoreContams,
+          horizon: saved?.horizon || "WS",
+          renderStyle: saved?.plumeStyle || "multilayer",
+          distinctHazardColors: false,
+        });
+        setPlumeRenderStyle(saved?.plumeStyle || "multilayer");
         verifiedSources?.setFilter({
           visible: restoreSources,
           activeContaminants: restoreContams,
@@ -1142,6 +2293,7 @@ function init() {
         }
         renderHazardBandLegend();
         explorerSavedState = null;
+        requestAnimationFrame(() => waterMap?.invalidateSize());
       }
       return;
     }
@@ -1157,37 +2309,46 @@ function init() {
 
     if (!explorerInitialized) return;
     transectModal?.close?.();
+    if (focusedView !== "capture") {
+      captureOverlay?.setActive(false);
+      captureOverlay?.clear();
+    }
 
-    if (focusedView === "pfas") {
+    if (isTimelineStory(focusedView)) {
+      const cfg = TIMELINE_STORIES[focusedView];
+      const firstStep = cfg.steps[0];
       setExploreMode("timeline", { autoPickLab: false });
-      const plumesHeading = $("plumes-section-heading");
-      if (plumesHeading) plumesHeading.textContent = "PFAS Plume Controls (1979–2036)";
-      currentScenarioKey = "baseline_2036";
-      currentDewateringGpm = 0;
+      currentScenarioKey = firstStep.scenario || "historical";
+      currentDewateringGpm = Number(firstStep.gpm) || 0;
       const sliderEl = $("valley-year-slider");
       if (sliderEl) {
-        sliderEl.min = "1979";
-        sliderEl.max = "2036";
+        sliderEl.min = String(cfg.minYear);
+        sliderEl.max = String(cfg.maxYear);
       }
       setScrubberLocked(false);
-      valleyPlumes?.setState({ contaminants: ["pfas"], confidence: "holistic" });
+      valleyPlumes?.setState({
+        contaminants: [...cfg.contaminants],
+        confidence: "holistic",
+        horizon: cfg.horizon || "WS",
+        renderStyle: cfg.renderStyle || "multilayer",
+        distinctHazardColors: Boolean(cfg.distinctHazardColors),
+      });
       verifiedSources?.setFilter({
         visible: true,
-        activeContaminants: ["pfas"],
+        activeContaminants: [...cfg.contaminants],
         filterByContaminant: true,
-        hideMitigated: false,
+        hideMitigated: Boolean(cfg.hideMitigatedSources),
       });
-      const cbWells = $("toggle-wells");
-      if (cbWells) cbWells.checked = true;
       syncFocusedOverlayLayers();
-      currentYear = currentYear >= 1979 && currentYear <= 2036 ? currentYear : 2026;
-      if (prevFv !== "pfas") currentYear = 2026;
-      updateQuickYearChips(2036);
+      focusPfasStepIdx = 0;
+      currentYear = firstStep.year;
       syncYearToLayers(currentYear, { scrubbing: false });
       renderHazardBandLegend();
-      if (!skipFly) {
-        requestAnimationFrame(() => waterMap?.flyToArea({ center: [-110.77, 43.52], zoom: 11 }));
-      }
+      renderFocusStoryCard();
+      requestAnimationFrame(() => {
+        waterMap?.invalidateSize();
+        if (!skipFly) waterMap?.flyToArea({ center: cfg.center, zoom: cfg.zoom });
+      });
     } else if (focusedView === "flow3d") {
       setExploreMode("flow3d", { autoPickLab: false });
       valleyPlumes?.setState({ contaminants: [] });
@@ -1195,9 +2356,11 @@ function init() {
       syncFocusedOverlayLayers();
       applyStreamDepthMode("all3", { remember: false });
       ensureFlowField3D();
-      if (!skipFly) {
-        requestAnimationFrame(() => waterMap?.flyToArea("all"));
-      }
+      renderFocusStoryCard();
+      requestAnimationFrame(() => {
+        waterMap?.invalidateSize();
+        if (!skipFly) waterMap?.flyToArea("all");
+      });
     } else if (focusedView === "lab") {
       setExploreMode("lab", { autoPickLab: true });
       valleyPlumes?.setState({ contaminants: [] });
@@ -1205,11 +2368,59 @@ function init() {
       syncFocusedOverlayLayers();
       syncWellsYearFilter();
       applyStreamDepthMode("off", { remember: false });
+      focusLabStepIdx = 0;
+      focusLabLatestStats = null;
+      focusLabLocationLabel = "Wilson";
       ensureFlowField().catch(() => null);
-      ensureFlowField3D();
-      if (!skipFly) {
-        requestAnimationFrame(() => waterMap?.flyToArea("all"));
-      }
+      loadRiskSimulations()
+        .then(() => {
+          if (focusedView !== "lab") return;
+          flowStore.applyScenario("wilson_septic");
+          flowStore.setState({
+            contaminantId: focusLabContaminant,
+            sourceQuantity: focusLabQuantity,
+            plumeEnabled: true,
+            pickMode: true,
+            playing: false,
+            timeDays: 0,
+          });
+          renderFocusStoryCard();
+        })
+        .catch(() => null);
+      renderFocusStoryCard();
+      requestAnimationFrame(() => {
+        waterMap?.invalidateSize();
+        if (!skipFly) waterMap?.flyToArea({ center: [-110.875, 43.488], zoom: 13 });
+      });
+    } else if (focusedView === "capture") {
+      setExploreMode("timeline", { autoPickLab: false });
+      valleyPlumes?.setState({ contaminants: [], distinctHazardColors: false });
+      verifiedSources?.setFilter({
+        visible: true,
+        filterByContaminant: false,
+        hideMitigated: true,
+      });
+      syncFocusedOverlayLayers();
+      applyStreamDepthMode("off", { remember: false });
+      flowStore.setState({
+        plumeEnabled: false,
+        playing: false,
+        pickMode: true,
+      });
+      captureOverlay?.setActive(true);
+      renderFocusStoryCard();
+      Promise.all([ensureFlowField().catch(() => null), ensureFlowField3D().catch(() => null)])
+        .then(() => {
+          if (focusedView !== "capture") return;
+          runCaptureZoneAnalysis({ fitBounds: !skipFly });
+        })
+        .catch(() => null);
+      requestAnimationFrame(() => {
+        waterMap?.invalidateSize();
+        if (!skipFly && !captureAnalysis) {
+          waterMap?.flyToArea({ center: [captureLon, captureLat], zoom: 12.5 });
+        }
+      });
     }
   }
 
@@ -1636,6 +2847,36 @@ function init() {
       },
       onPlumeDropClick: (latlng) => {
         if (!latlng) return;
+        if (focusedView === "lab") {
+          stopFocusAnimations();
+          focusLabStepIdx = 0;
+          focusLabLatestStats = null;
+          focusLabLocationLabel = `Custom (${latlng.lat.toFixed(3)}° N, ${Math.abs(latlng.lng).toFixed(3)}° W)`;
+          flowStore.dropAt(latlng.lng, latlng.lat, {
+            scenarioId: "custom",
+            contaminantId: focusLabContaminant,
+            sourceQuantity: focusLabQuantity,
+            plumeEnabled: true,
+            pickMode: true,
+            playing: false,
+            timeDays: 0,
+          });
+          triggerFlowFieldLoad();
+          renderFocusStoryCard();
+          return;
+        }
+        if (focusedView === "capture") {
+          capturePresetId = "custom";
+          captureLon = latlng.lng;
+          captureLat = latlng.lat;
+          captureLocationLabel = `${latlng.lat.toFixed(3)}° N, ${Math.abs(latlng.lng).toFixed(3)}° W`;
+          ensureFlowField()
+            .then(() => {
+              if (focusedView === "capture") runCaptureZoneAnalysis({ fitBounds: false });
+            })
+            .catch(() => null);
+          return;
+        }
         flowStore.dropAt(latlng.lng, latlng.lat, {
           scenarioId: "custom",
           plumeEnabled: true,
@@ -1733,6 +2974,7 @@ function init() {
       renderStyle: currentPlumeStyle,
     });
     valleyPlumes.attachToMap(waterMap.map);
+    captureOverlay = createCaptureZoneOverlay(waterMap.map);
     valleyPlumes.subscribe(() => {
       updateScrubberReadout();
     });
@@ -1742,6 +2984,7 @@ function init() {
         if (summary) valleySummaryCache = summary;
         updateScrubberReadout();
         renderHazardBandLegend();
+        if (isTimelineStory(focusedView)) renderFocusStoryCard();
         markGateStep("plumes", "done");
       })
       .catch((err) => {
@@ -1766,6 +3009,12 @@ function init() {
             : "0";
         }
         updateSourcesLifecycleReadout(counts);
+        if (focusedView === "capture" && captureAnalysis?.valid) {
+          const features = verifiedSources?.getFeatures?.() || [];
+          captureUpgradient = evaluateUpgradientSources(captureAnalysis, { type: "FeatureCollection", features });
+          captureOverlay?.setAnalysis(captureAnalysis, captureUpgradient);
+          renderFocusStoryCard();
+        }
       },
     });
     const initialConfMode =
@@ -2066,6 +3315,13 @@ function init() {
       const count = impacted?.count ?? 0;
       if (flowCountPlume) flowCountPlume.textContent = `${count} well${count === 1 ? "" : "s"}`;
       flowReadout.render({ sim, frame, impacted, state: st, force });
+      if (focusedView === "lab") {
+        focusLabLatestStats = {
+          wells: count,
+          travelM: Number(frame?.meanDistM ?? frame?.p50DistM ?? 0),
+        };
+        if (!focusIsAnimating) renderFocusStoryCard();
+      }
     }
 
     function triggerFlowFieldLoad() {
@@ -2641,13 +3897,60 @@ function init() {
     if (currentView === "explore") showMapDataNotice();
   }
 
+  function openLegacyStoryTarget(slug) {
+    const s = String(slug || "").trim().toLowerCase();
+    if (s === "pfas") {
+      setActiveView("explore", { focusView: "pfas", updateHash: true });
+      return;
+    }
+    if (s === "fish-creek" || s === "fish_creek") {
+      openExplore({ contaminants: ["nitrate"], focusArea: "fish_creek" });
+      return;
+    }
+    if (s === "south-park" || s === "south_park" || s === "pubplace") {
+      setActiveView("explore", { focusView: "pubplace", updateHash: true });
+      return;
+    }
+    if (s === "hoback" || s === "hoback-nitrate") {
+      setActiveView("explore", { focusView: "hoback", updateHash: true });
+      return;
+    }
+    if (s === "jackson-benzene" || s === "jackson_benzene" || s === "benzene" || s === "mogul") {
+      setActiveView("explore", { focusView: "mogul", updateHash: true });
+      return;
+    }
+    if (s === "ecoli" || s === "e-coli") {
+      openExplore({ contaminants: ["ecoli"], focusArea: "flat_creek" });
+      return;
+    }
+    setActiveView("explore", { focusView: "pfas", updateHash: true });
+  }
+
+  async function ensureWells3DToolActive() {
+    const root = $("wells3d-root");
+    if (!root) return;
+    try {
+      if (!wells3DToolView) {
+        const { createSubsurface3DView } = await import("./subsurface_3d.js");
+        wells3DToolView = createSubsurface3DView(root, {
+          loadTerrain3d,
+          loadWells3d,
+        });
+      }
+      wells3DToolView.setActive(true);
+      await wells3DToolView.init();
+    } catch (err) {
+      root.innerHTML = `<p class="briefing-p">Unable to load 3D well map (${esc(err?.message || "unknown error")}).</p>`;
+    }
+  }
+
   function renderHomeWithSummary() {
     renderHomePage($("home-root"), {
       summary: valleySummaryCache,
       dataUnavailable,
       onOpenExplore: (opts) => openExplore(opts),
       onOpenFocusView: (fv) => setActiveView("explore", { focusView: fv, updateHash: true }),
-      onOpenPost: (slug) => setActiveView("posts", { postSlug: slug || "all", updateHash: true }),
+      onOpenWells3D: () => setActiveView("wells3d", { updateHash: true }),
       onOpenWiki: (sec) => setActiveView("wiki", { wikiSection: sec || "how-it-works", updateHash: true }),
     });
   }
@@ -2671,25 +3974,6 @@ function init() {
     }
   }
 
-  const postsView = createPostsView($("posts-root"), {
-    loadPfasStory,
-    loadMf6Pfas3d,
-    loadGpuPfas3d,
-    loadEcoliStory,
-    loadGpuFishCreek,
-    loadGpuSouthPark,
-    loadGpuHobackNitrate,
-    loadGpuJacksonBenzene,
-    onOpenExplore: (opts) => openExplore(opts),
-    onOpenWiki: (sec) => setActiveView("wiki", { wikiSection: sec || "how-it-works", updateHash: true }),
-    onPostChange: (slug) => {
-      const nextHash = slug && slug !== "all" ? `#posts/${encodeURIComponent(slug)}` : "#posts";
-      if (window.location.hash !== nextHash) {
-        window.history.replaceState(null, "", nextHash);
-      }
-    },
-  });
-
   const wikiView = createWikiView($("wiki-root"), {
     loadBriefing,
     loadDocsSynthesis,
@@ -2698,7 +3982,7 @@ function init() {
     loadValleySummary,
     loadDeployManifest,
     onOpenExplore: (opts) => openExplore(opts),
-    onOpenPost: (slug) => setActiveView("posts", { postSlug: slug || "all", updateHash: true }),
+    onOpenPost: (slug) => openLegacyStoryTarget(slug),
     onSectionChange: (sec) => {
       const nextHash = sec ? `#wiki/${encodeURIComponent(sec)}` : "#wiki";
       if (window.location.hash !== nextHash) {
@@ -2729,7 +4013,7 @@ function init() {
         : null;
     currentView = targetView;
     const isExplore = targetView === "explore";
-    const isPosts = targetView === "posts";
+    const isWells3D = targetView === "wells3d";
     const isWiki = targetView === "wiki";
     const isHome = targetView === "home";
 
@@ -2749,6 +4033,8 @@ function init() {
     btnLayers?.classList.toggle("is-hidden", !isExplore);
     document.body.classList.toggle("is-non-map", !isExplore);
     if (!isExplore) {
+      stopFocusAnimations();
+      document.body.classList.remove("is-focus-view");
       document.body.classList.remove("is-focus-pfas");
     }
 
@@ -2757,28 +4043,27 @@ function init() {
       closeMobileRail();
       close3DSubsurfaceModal();
       mapFlowOverlay?.setActive(false);
+      captureOverlay?.setActive(false);
       const st = flowStore.getState();
       if (st.pickMode || st.playing) {
         flowStore.setState({ pickMode: false, playing: false });
       }
     }
-    if (isPosts && postSlug) {
-      postsView.selectPost(postSlug, { notifyParent: false });
-    }
     if (isWiki && wikiSection) {
       wikiView.selectSection(wikiSection, { notifyParent: false });
     }
 
-    postsView.setActive(isPosts);
     wikiView.setActive(isWiki);
+    if (!isWells3D) {
+      wells3DToolView?.setActive?.(false);
+    }
 
     if (updateHash) {
       let nextHash = `#${targetView}`;
-      if (isExplore && nextFocusView) {
+      if (isWells3D) {
+        nextHash = "#wells-3d";
+      } else if (isExplore && nextFocusView) {
         nextHash = FOCUS_VIEW_META[nextFocusView].hash;
-      } else if (isPosts) {
-        const slug = postSlug || postsView.getActivePost();
-        nextHash = slug && slug !== "all" ? `#posts/${encodeURIComponent(slug)}` : "#posts";
       } else if (isWiki) {
         const sec = wikiSection || wikiView.getActiveSection();
         nextHash = sec ? `#wiki/${encodeURIComponent(sec)}` : "#wiki";
@@ -2790,6 +4075,8 @@ function init() {
 
     if (isHome) {
       ensureHomeRendered();
+    } else if (isWells3D) {
+      ensureWells3DToolActive();
     } else if (isExplore) {
       ensureExplorerInitialized();
       applyFocusedView(nextFocusView, { skipFly: skipFocusFly });
@@ -2812,6 +4099,12 @@ function init() {
 
   // ---- Topbar & Global Event Listeners ----
 
+  $("site-title-link")?.addEventListener("click", (e) => {
+    e.preventDefault();
+    setActiveView("home", { updateHash: true, focusView: null });
+    closeMobileRail();
+  });
+
   for (const key of VALID_VIEWS) {
     tabs[key]?.addEventListener("click", () => setActiveView(key, { updateHash: true, focusView: null }));
   }
@@ -2823,6 +4116,160 @@ function init() {
   $("btn-open-full-explorer")?.addEventListener("click", () => {
     setActiveView("explore", { focusView: null, updateHash: true });
     closeMobileRail();
+  });
+  $("btn-fsc-home")?.addEventListener("click", () => {
+    setActiveView("home", { focusView: null, updateHash: true });
+  });
+  $("btn-wells3d-home")?.addEventListener("click", () => {
+    setActiveView("home", { focusView: null, updateHash: true });
+  });
+  $("btn-wells3d-explore")?.addEventListener("click", () => {
+    setActiveView("explore", { focusView: null, updateHash: true });
+  });
+  $("btn-fsc-explore")?.addEventListener("click", () => {
+    setActiveView("explore", { focusView: null, updateHash: true });
+  });
+  $("btn-fsc-next")?.addEventListener("click", () => {
+    if (isTimelineStory(focusedView)) {
+      const steps = TIMELINE_STORIES[focusedView].steps;
+      if (focusIsAnimating) {
+        const nextIdx = Math.min(steps.length - 1, focusPfasStepIdx + 1);
+        stepTimelineStoryTo(nextIdx, { animate: false });
+        return;
+      }
+      if (focusPfasStepIdx >= steps.length - 1) {
+        stepTimelineStoryTo(0, { animate: false });
+      } else {
+        stepTimelineStoryTo(focusPfasStepIdx + 1, { animate: true });
+      }
+    } else if (focusedView === "lab") {
+      const steps = getActiveLabStory().steps;
+      if (focusIsAnimating) {
+        const nextIdx = Math.min(steps.length - 1, focusLabStepIdx + 1);
+        stepLabStoryTo(nextIdx, { animate: false });
+        return;
+      }
+      if (focusLabStepIdx >= steps.length - 1) {
+        stepLabStoryTo(0, { animate: false });
+      } else {
+        stepLabStoryTo(focusLabStepIdx + 1, { animate: true });
+      }
+    }
+  });
+  $("fsc-lab-contaminant")?.addEventListener("change", (e) => {
+    const val = String(e.target.value || "nitrate").toLowerCase();
+    if (!LAB_STORY_CATALOG[val]) return;
+    stopFocusAnimations();
+    focusLabContaminant = val;
+    focusLabStepIdx = 0;
+    focusLabLatestStats = null;
+    flowStore.setState({
+      contaminantId: focusLabContaminant,
+      sourceQuantity: focusLabQuantity,
+      plumeEnabled: true,
+      pickMode: true,
+      playing: false,
+      timeDays: 0,
+    });
+    renderFocusStoryCard();
+  });
+  $("fsc-capture-preset")?.addEventListener("change", (e) => {
+    const id = String(e.target.value || "wilson");
+    const preset = CAPTURE_LOCATION_PRESETS.find((p) => p.id === id);
+    if (!preset) return;
+    capturePresetId = preset.id;
+    captureLon = preset.lon;
+    captureLat = preset.lat;
+    captureLocationLabel = preset.label;
+    ensureFlowField()
+      .then(() => {
+        if (focusedView === "capture") runCaptureZoneAnalysis({ fitBounds: true });
+      })
+      .catch(() => null);
+  });
+  $("fsc-capture-depth-bar")?.addEventListener("click", (e) => {
+    const btn = e.target.closest("button[data-fsc-depth]");
+    if (!btn) return;
+    const dk = String(btn.getAttribute("data-fsc-depth") || "mid");
+    if (!CAPTURE_DEPTH_PRESETS[dk]) return;
+    captureDepthKey = dk;
+    ensureFlowField()
+      .then(() => {
+        if (focusedView === "capture") runCaptureZoneAnalysis({ fitBounds: false });
+      })
+      .catch(() => null);
+  });
+  $("fsc-capture-report")?.addEventListener("click", (e) => {
+    const btn = e.target.closest("button[data-cap-src-idx]");
+    if (!btn || !captureUpgradient) return;
+    const idx = Number(btn.getAttribute("data-cap-src-idx"));
+    const item = captureUpgradient.activeSources[idx];
+    if (!item || !item.feature) return;
+    const latlng = typeof L !== "undefined" ? L.latLng(item.lat, item.lon) : { lat: item.lat, lng: item.lon };
+    waterMap?.highlightPoint(latlng);
+    inspector.showVerifiedSource(item.feature.properties || {});
+  });
+  $("fsc-lab-qty-bar")?.addEventListener("click", (e) => {
+    const btn = e.target.closest("button[data-fsc-qty]");
+    if (!btn) return;
+    const qty = String(btn.getAttribute("data-fsc-qty") || "medium").toLowerCase();
+    if (!["small", "medium", "large"].includes(qty)) return;
+    stopFocusAnimations();
+    focusLabQuantity = qty;
+    focusLabStepIdx = 0;
+    focusLabLatestStats = null;
+    flowStore.setState({
+      contaminantId: focusLabContaminant,
+      sourceQuantity: focusLabQuantity,
+      plumeEnabled: true,
+      pickMode: true,
+      playing: false,
+      timeDays: 0,
+    });
+    renderFocusStoryCard();
+  });
+  $("fsc-capture-preset")?.addEventListener("change", (e) => {
+    const id = String(e.target.value || "wilson");
+    const preset = CAPTURE_LOCATION_PRESETS.find((p) => p.id === id);
+    if (!preset) return;
+    capturePresetId = preset.id;
+    captureLon = preset.lon;
+    captureLat = preset.lat;
+    captureLocationLabel = preset.label;
+    ensureFlowField()
+      .then(() => {
+        if (focusedView === "capture") runCaptureZoneAnalysis({ fitBounds: true });
+      })
+      .catch(() => null);
+  });
+  $("fsc-capture-depth-bar")?.addEventListener("click", (e) => {
+    const btn = e.target.closest("button[data-fsc-depth]");
+    if (!btn) return;
+    const dk = String(btn.getAttribute("data-fsc-depth") || "mid");
+    if (!CAPTURE_DEPTH_PRESETS[dk]) return;
+    captureDepthKey = dk;
+    ensureFlowField()
+      .then(() => {
+        if (focusedView === "capture") runCaptureZoneAnalysis({ fitBounds: false });
+      })
+      .catch(() => null);
+  });
+  $("fsc-capture-report")?.addEventListener("click", (e) => {
+    const btn = e.target.closest("button[data-cap-src-idx]");
+    if (!btn || !captureUpgradient) return;
+    const idx = Number(btn.getAttribute("data-cap-src-idx"));
+    const item = captureUpgradient.activeSources[idx];
+    if (!item || !item.feature) return;
+    const latlng = typeof L !== "undefined" ? L.latLng(item.lat, item.lon) : { lat: item.lat, lng: item.lon };
+    waterMap?.highlightPoint(latlng);
+    inspector.showVerifiedSource(item.feature.properties || {});
+  });
+  $("btn-fsc-prev")?.addEventListener("click", () => {
+    if (isTimelineStory(focusedView) && focusPfasStepIdx > 0) {
+      stepTimelineStoryTo(focusPfasStepIdx - 1, { animate: false });
+    } else if (focusedView === "lab" && focusLabStepIdx > 0) {
+      stepLabStoryTo(focusLabStepIdx - 1, { animate: false });
+    }
   });
 
   focusSelect?.addEventListener("change", () => {

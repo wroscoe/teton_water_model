@@ -251,19 +251,61 @@ function ensureHomeStyles() {
       border-top: 1px solid var(--border);
       margin-top: 4px;
     }
-    :where(.home-do-grid) {
-      display: grid;
-      grid-template-columns: repeat(3, minmax(0, 1fr));
-      gap: 12px;
+    :where(.home-card-shelf) {
+      display: flex;
+      flex-wrap: nowrap;
+      gap: 14px;
+      overflow-x: auto;
+      scroll-snap-type: x proximity;
+      padding-bottom: 6px;
+      scrollbar-width: thin;
+      scrollbar-color: var(--border-strong) transparent;
+    }
+    :where(.home-card-shelf > .home-do-card) {
+      flex: 0 0 calc((100% - 28px) / 3);
+      min-width: 280px;
+      scroll-snap-align: start;
     }
     :where(.home-do-card) {
       background: var(--surface);
       border: 1px solid var(--border);
       border-radius: var(--radius);
-      padding: 14px 15px;
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+      transition: border-color 140ms ease, box-shadow 140ms ease;
+    }
+    :where(.home-do-card:hover) {
+      border-color: var(--river);
+      box-shadow: 0 4px 14px rgba(29, 35, 32, 0.07);
+    }
+    :where(.home-do-thumb-btn) {
+      display: block;
+      width: 100%;
+      padding: 0;
+      border: 0;
+      border-bottom: 1px solid var(--border);
+      background: var(--surface-subtle);
+      aspect-ratio: 16 / 10;
+      overflow: hidden;
+      cursor: pointer;
+    }
+    :where(.home-do-thumb-img) {
+      display: block;
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      transition: transform 220ms ease;
+    }
+    :where(.home-do-card:hover .home-do-thumb-img) {
+      transform: scale(1.02);
+    }
+    :where(.home-do-body) {
+      padding: 13px 15px 15px 15px;
       display: flex;
       flex-direction: column;
       gap: 7px;
+      flex: 1;
     }
     :where(.home-do-step) {
       font-size: 10.5px;
@@ -289,44 +331,91 @@ function ensureHomeStyles() {
     :where(.home-do-foot) {
       margin-top: 4px;
     }
-    :where(.home-transparency) {
-      background: var(--surface);
-      border: 1px solid var(--border);
-      border-left: 3px solid var(--amber);
-      border-radius: var(--radius);
-      padding: 14px 16px;
+    :where(.home-data-footer) {
+      margin-top: 28px;
+      padding-top: 18px;
+      border-top: 1px solid var(--border);
+      color: var(--ink-muted);
+      font-size: 12.2px;
+      line-height: 1.55;
     }
-    :where(.home-transparency-title) {
-      margin: 0 0 6px 0;
-      font-size: 13.5px;
-      font-weight: 650;
-      color: var(--ink);
-    }
-    :where(.home-transparency-text) {
+    :where(.home-data-footer-label) {
+      font-size: 10.5px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.07em;
+      color: var(--ink-muted);
       margin: 0 0 10px 0;
-      font-size: 13px;
-      line-height: 1.52;
+    }
+    :where(.home-data-cols) {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 14px 22px;
+      margin: 0 0 16px 0;
+    }
+    :where(.home-data-col-title) {
+      margin: 0 0 6px 0;
+      font-size: 11.8px;
+      font-weight: 650;
       color: var(--ink-secondary);
     }
-    :where(.home-transparency-links) {
+    :where(.home-data-bullets) {
+      margin: 0;
+      padding-left: 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+      color: var(--ink-muted);
+      font-size: 11.9px;
+      line-height: 1.48;
+    }
+    :where(.home-data-bullets strong) {
+      color: var(--ink-secondary);
+      font-weight: 600;
+    }
+    :where(.home-accuracy-note) {
+      margin: 0 0 12px 0;
+      padding: 10px 13px;
+      border-left: 3px solid var(--border-strong);
+      background: var(--surface-subtle);
+      border-radius: 0 var(--radius) var(--radius) 0;
+      color: var(--ink-secondary);
+      font-size: 12px;
+      line-height: 1.55;
+      max-width: 92ch;
+    }
+    :where(.home-accuracy-note strong) {
+      color: var(--ink);
+    }
+    :where(.home-data-footer-links) {
       display: flex;
       flex-wrap: wrap;
-      gap: 8px 16px;
+      gap: 6px 16px;
+      margin-top: 8px;
       align-items: center;
+    }
+    :where(.home-data-footer-links .btn-link) {
+      font-size: 12px;
+      color: var(--ink-secondary);
     }
     @media (max-width: 900px) {
       :where(.home-kpi-strip) {
         grid-template-columns: repeat(2, minmax(0, 1fr));
       }
-      :where(.home-do-grid) {
-        grid-template-columns: 1fr;
+      :where(.home-data-cols) {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+      }
+      :where(.home-card-shelf > .home-do-card) {
+        flex: 0 0 min(320px, 84%);
+        min-width: 260px;
       }
     }
     @media (max-width: 720px) {
       :where(.home-page) {
         padding: 18px 14px 48px 14px;
       }
-      :where(.home-highlights-grid) {
+      :where(.home-highlights-grid),
+      :where(.home-data-cols) {
         grid-template-columns: 1fr;
       }
     }
@@ -354,7 +443,7 @@ const HIGHLIGHT_CARDS = [
       center: [-110.755, 43.575],
       zoom: 12,
     },
-    postSlug: "pfas",
+    focusStory: "pfas",
   },
   {
     id: "fish-creek",
@@ -368,7 +457,6 @@ const HIGHLIGHT_CARDS = [
       contaminants: ["nitrate"],
       focusArea: "fish_creek",
     },
-    postSlug: "fish-creek",
   },
   {
     id: "south-park",
@@ -382,7 +470,6 @@ const HIGHLIGHT_CARDS = [
       contaminants: ["nitrate", "ammonia"],
       focusArea: "flat_creek",
     },
-    postSlug: "south-park",
   },
   {
     id: "jackson-benzene",
@@ -396,7 +483,6 @@ const HIGHLIGHT_CARDS = [
       contaminants: ["benzene"],
       focusArea: "jackson",
     },
-    postSlug: "jackson-benzene",
   },
 ];
 
@@ -466,7 +552,7 @@ export function renderHomePage(
     dataUnavailable = false,
     onOpenExplore = null,
     onOpenFocusView = null,
-    onOpenPost = null,
+    onOpenWells3D = null,
     onOpenWiki = null,
   } = {}
 ) {
@@ -474,40 +560,6 @@ export function renderHomePage(
   ensureHomeStyles();
 
   const metrics = extractSummaryMetrics(summary);
-
-  const cardsHtml = HIGHLIGHT_CARDS.map(
-    (card, idx) => `
-      <article class="home-story-card" data-home-card="${esc(card.id)}">
-        <div class="home-story-media">
-          <img
-            class="home-story-img"
-            src="${esc(card.image)}"
-            alt="${esc(card.alt)}"
-            loading="lazy"
-          >
-        </div>
-        <div class="home-story-body">
-          <div class="home-story-kicker-row">
-            <span class="home-story-tag">${esc(card.tag)}</span>
-          </div>
-          <h3 class="home-story-title">${esc(card.title)}</h3>
-          <p class="home-story-desc num">${esc(card.summary)}</p>
-          <div class="home-story-actions">
-            <button
-              type="button"
-              class="btn-action btn-action-sm"
-              data-home-explore-idx="${idx}"
-            >Inspect in Explorer</button>
-            <button
-              type="button"
-              class="home-btn-secondary btn-action-sm"
-              data-home-post="${esc(card.postSlug)}"
-            >Watch Post</button>
-          </div>
-        </div>
-      </article>
-    `
-  ).join("");
 
   rootEl.innerHTML = `
     <div class="home-page">
@@ -517,21 +569,12 @@ export function renderHomePage(
         <p class="home-lead">
           This site is a working demo and proposal for building a live, public 3D groundwater map of Teton County.
           It pairs public WDEQ, EPA, USGS, and WSEO records with a 6-layer groundwater flow and contaminant transport
-          prototype to show the features a live community tool could offer: year-by-year plume timelines, subsurface
-          cross-sections, short-form explainers, and public-records checklists.
-        </p>
-        <p class="home-proposal-note">
-          <strong>Accuracy &amp; data status:</strong> The model is largely untested against local private well tests
-          and should be read as <strong>directionally accurate</strong> rather than a substitute for sampling your own
-          well. With more well-test measurements and agency monitoring logs feeding into calibration, this approach
-          could become the strongest predictive tool available for local groundwater in Teton County.
+          prototype to show the features a live community tool could offer: interactive groundwater tools, guided map
+          stories, a full 112-year timeline, and subsurface cross-sections.
         </p>
         <div class="home-cta-row">
           <button type="button" class="home-btn-primary" data-home-action="explore-all">
-            Try the 1915–2026 Map Demo →
-          </button>
-          <button type="button" class="home-btn-secondary" data-home-action="watch-posts">
-            Watch Story Posts
+            Open Full Explorer →
           </button>
           <button type="button" class="home-btn-secondary" data-home-wiki="how-it-works">
             How the Model Works
@@ -546,7 +589,7 @@ export function renderHomePage(
         dataUnavailable
           ? `<div class="home-preview-banner" role="status">
               <div>
-                <strong>Static code preview:</strong> Large 3D plume binaries (<code>data/</code>) and story videos (<code>static/media/</code>) are excluded from this GitHub repository. The <strong>How the Model Works</strong> explainer and 3D methodology work in full here.
+                <strong>Static code preview:</strong> Large 3D plume binaries (<code>data/</code>) are excluded from this preview. The <strong>How the Model Works</strong> explainer and methodology work in full here.
               </div>
               <button type="button" class="btn-action btn-action-sm" data-home-wiki="how-it-works">
                 Read How the Model Works →
@@ -555,140 +598,191 @@ export function renderHomePage(
           : ""
       }
 
-      <section class="home-kpi-strip num" aria-label="Atlas key figures">
-        <div class="home-kpi-card">
-          <div class="home-kpi-val">${esc(metrics.yearsText)}</div>
-          <div class="home-kpi-lbl">Annual valley-wide groundwater timeline</div>
-        </div>
-        <div class="home-kpi-card">
-          <div class="home-kpi-val">${esc(metrics.wellsText)}</div>
-          <div class="home-kpi-lbl">WSEO permitted wells with priority dates &amp; depths</div>
-        </div>
-        <div class="home-kpi-card">
-          <div class="home-kpi-val">${esc(metrics.layersText)}</div>
-          <div class="home-kpi-lbl">PFAS, Nitrate, Ammonia, Benzene, Pesticides / Turf &amp; E. coli</div>
-        </div>
-        <div class="home-kpi-card">
-          <div class="home-kpi-val">${esc(metrics.sitesText)}</div>
-          <div class="home-kpi-lbl">${esc(metrics.sitesSub)}</div>
-        </div>
-      </section>
-
-      <section class="home-section" aria-labelledby="home-focused-heading">
+      <section class="home-section" aria-labelledby="home-tools-heading">
         <div class="home-section-head">
-          <h2 id="home-focused-heading" class="home-section-title">Focused Standalone Map Pages</h2>
-          <p class="home-section-sub">Single-purpose views you can open or share directly, alongside the full Explorer</p>
+          <h2 id="home-tools-heading" class="home-section-title">Tools</h2>
+          <p class="home-section-sub">Interactive maps for exploring local groundwater flow and testing scenarios</p>
         </div>
-        <div class="home-do-grid">
-          <article class="home-do-card">
-            <span class="home-do-step">PFAS · 1979–2036</span>
-            <h3 class="home-do-title">PFAS Plume Timeline</h3>
-            <p class="home-do-text">
-              PFAS-only map from 1979 through 2036 with depth horizon controls, hazard-band styling, and drilled-by-year wells.
-            </p>
-            <div class="home-do-foot">
-              <button type="button" class="btn-link" data-home-focus="pfas">Open PFAS Plume →</button>
+        <div class="home-card-shelf" role="list" aria-label="Groundwater tools">
+          <article class="home-do-card" role="listitem">
+            <button type="button" class="home-do-thumb-btn" data-home-focus="capture" aria-label="Open Where Does My Water Come From lab">
+              <img class="home-do-thumb-img" src="./media/card_capture.png" alt="Upgradient 1-year, 5-year, and 15-year groundwater capture zones showing where local drinking water comes from" loading="lazy">
+            </button>
+            <div class="home-do-body">
+              <span class="home-do-step">Capture Zone · 1–15 Yr</span>
+              <h3 class="home-do-title">Where My Water Comes From</h3>
+              <p class="home-do-text">
+                Click your home or well location to trace upgradient groundwater back 1, 5, and 15 years and see which upstream sites sit in your recharge zone.
+              </p>
+              <div class="home-do-foot">
+                <button type="button" class="btn-link" data-home-focus="capture">Open Water Source Lab →</button>
+              </div>
             </div>
           </article>
 
-          <article class="home-do-card">
-            <span class="home-do-step">3D Hydraulics · 2026</span>
-            <h3 class="home-do-title">3D Current Groundwater Flow</h3>
-            <p class="home-do-text">
-              Clean animated velocity streamlines showing how groundwater speed and direction change at 25 ft, 95 ft, and 320 ft.
-            </p>
-            <div class="home-do-foot">
-              <button type="button" class="btn-link" data-home-focus="flow3d">Open 3D Flow →</button>
+          <article class="home-do-card" role="listitem">
+            <button type="button" class="home-do-thumb-btn" data-home-focus="flow3d" aria-label="Open 3D Current Groundwater Flow tool">
+              <img class="home-do-thumb-img" src="./media/card_flow3d.png" alt="Animated 3-level 2026 groundwater flow streamlines across Jackson Hole" loading="lazy">
+            </button>
+            <div class="home-do-body">
+              <span class="home-do-step">3D Hydraulics · 2026</span>
+              <h3 class="home-do-title">3D Current Groundwater Flow</h3>
+              <p class="home-do-text">
+                Full-screen animated velocity streamlines showing how groundwater speed and direction change across 25 ft shallow, 95 ft well-zone, and 320 ft deep aquifers.
+              </p>
+              <div class="home-do-foot">
+                <button type="button" class="btn-link" data-home-focus="flow3d">Open 3D Flow →</button>
+              </div>
             </div>
           </article>
 
-          <article class="home-do-card">
-            <span class="home-do-step">Interactive Sandbox</span>
-            <h3 class="home-do-title">Point-Source Lab</h3>
-            <p class="home-do-text">
-              Click anywhere on the valley floor or choose a preset to drop a contaminant and watch 0–5 yr transport and impacted wells.
-            </p>
-            <div class="home-do-foot">
-              <button type="button" class="btn-link" data-home-focus="lab">Open Point-Source Lab →</button>
+          <article class="home-do-card" role="listitem">
+            <button type="button" class="home-do-thumb-btn" data-home-focus="lab" aria-label="Open Point-Source Lab tool">
+              <img class="home-do-thumb-img" src="./media/card_lab.png" alt="Simulated 2-year nitrate plume moving south from Wilson along Fish Creek" loading="lazy">
+            </button>
+            <div class="home-do-body">
+              <span class="home-do-step">Interactive · 0–5 Yr</span>
+              <h3 class="home-do-title">Point-Source Lab</h3>
+              <p class="home-do-text">
+                Pick a contaminant and release quantity, click anywhere on the valley floor, and step through 5 years of modeled transport with contaminant-specific explanations.
+              </p>
+              <div class="home-do-foot">
+                <button type="button" class="btn-link" data-home-focus="lab">Open Point-Source Lab →</button>
+              </div>
+            </div>
+          </article>
+
+          <article class="home-do-card" role="listitem">
+            <button type="button" class="home-do-thumb-btn" data-home-action="wells3d" aria-label="Open 3D Well Map tool">
+              <img class="home-do-thumb-img" src="./media/card_wells3d.png" alt="3D subsurface view of Jackson Hole terrain, water table, and 5,847 WSEO wellbores" loading="lazy">
+            </button>
+            <div class="home-do-body">
+              <span class="home-do-step">3D Subsurface · 5,847 Wells</span>
+              <h3 class="home-do-title">3D Well Map</h3>
+              <p class="home-do-text">
+                Orbit Jackson Hole terrain and 5,847 WSEO wellbores in 3D to inspect well depths, static water levels, and aquifer geometry.
+              </p>
+              <div class="home-do-foot">
+                <button type="button" class="btn-link" data-home-action="wells3d">Open 3D Well Map →</button>
+              </div>
             </div>
           </article>
         </div>
       </section>
 
-      <section class="home-section" aria-labelledby="home-highlights-heading">
+      <section class="home-section" aria-labelledby="home-stories-heading">
         <div class="home-section-head">
-          <h2 id="home-highlights-heading" class="home-section-title">Example Plume Scenarios in This Demo</h2>
-          <p class="home-section-sub">Directionally modeled examples of what a live groundwater map could track</p>
+          <h2 id="home-stories-heading" class="home-section-title">Stories</h2>
+          <p class="home-section-sub">Guided walkthroughs of Teton County groundwater events</p>
         </div>
-        <div class="home-highlights-grid">
-          ${cardsHtml}
+        <div class="home-card-shelf" role="list" aria-label="Groundwater stories">
+          <article class="home-do-card" role="listitem">
+            <button type="button" class="home-do-thumb-btn" data-home-focus="pfas" aria-label="Open Airport PFAS Plume story">
+              <img class="home-do-thumb-img" src="./media/card_pfas.png" alt="2026 Airport PFAS groundwater plume from Jackson Hole Airport past West Gros Ventre Butte" loading="lazy">
+            </button>
+            <div class="home-do-body">
+              <span class="home-do-step">PFAS · 1979–2036</span>
+              <h3 class="home-do-title">Airport PFAS Plume</h3>
+              <p class="home-do-text">
+                Step through six timeframes from 1979 to 2036 explaining how AFFF releases moved past West Gros Ventre Butte.
+              </p>
+              <div class="home-do-foot">
+                <button type="button" class="btn-link" data-home-focus="pfas">Open PFAS Story →</button>
+              </div>
+            </div>
+          </article>
+
+          <article class="home-do-card" role="listitem">
+            <button type="button" class="home-do-thumb-btn" data-home-focus="pubplace" aria-label="Open Pub Place & South Park Nitrogen story">
+              <img class="home-do-thumb-img" src="./media/card_pubplace.png" alt="2026 Pub Place nitrate and Town WWTP lagoon ammonia plumes in South Park" loading="lazy">
+            </button>
+            <div class="home-do-body">
+              <span class="home-do-step">Nitrate &amp; NH₃ · 1990–2036</span>
+              <h3 class="home-do-title">Pub Place &amp; South Park</h3>
+              <p class="home-do-text">
+                Track S. Hwy 89 septic nitrate, clay/GCL Town WWTP lagoon ammonia, WGFD wetland removal, and 2036 recovery.
+              </p>
+              <div class="home-do-foot">
+                <button type="button" class="btn-link" data-home-focus="pubplace">Open Pub Place Story →</button>
+              </div>
+            </div>
+          </article>
+
+          <article class="home-do-card" role="listitem">
+            <button type="button" class="home-do-thumb-btn" data-home-focus="hoback" aria-label="Open Hoback Junction Nitrates story">
+              <img class="home-do-thumb-img" src="./media/card_hoback.png" alt="2026 Hoback Junction alluvial bench nitrate plume above the Snake River" loading="lazy">
+            </button>
+            <div class="home-do-body">
+              <span class="home-do-step">Nitrate · 1975–2036</span>
+              <h3 class="home-do-title">Hoback Junction Nitrates</h3>
+              <p class="home-do-text">
+                See how ~213 unsewered lots on a thin gravel terrace over shale concentrate nitrate, and how a sewer district drops peaks ~90%.
+              </p>
+              <div class="home-do-foot">
+                <button type="button" class="btn-link" data-home-focus="hoback">Open Hoback Story →</button>
+              </div>
+            </div>
+          </article>
+
+          <article class="home-do-card" role="listitem">
+            <button type="button" class="home-do-thumb-btn" data-home-focus="mogul" aria-label="Open Downtown Jackson Benzene (Mogul) story">
+              <img class="home-do-thumb-img" src="./media/card_mogul.png" alt="2026 Downtown Jackson 375 N. Cache St. benzene plume terminating at Flat Creek" loading="lazy">
+            </button>
+            <div class="home-do-body">
+              <span class="home-do-step">Benzene · 1986–2026</span>
+              <h3 class="home-do-title">Downtown Jackson Benzene</h3>
+              <p class="home-do-text">
+                Follow the 375 N. Cache (Mogul) shallow fuel smear from 1986 to ambient stabilization at Flat Creek and 150/400 GPM dewatering.
+              </p>
+              <div class="home-do-foot">
+                <button type="button" class="btn-link" data-home-focus="mogul">Open Benzene Story →</button>
+              </div>
+            </div>
+          </article>
         </div>
       </section>
 
-      <section class="home-section" aria-labelledby="home-do-heading">
-        <div class="home-section-head">
-          <h2 id="home-do-heading" class="home-section-title">Features Proposed &amp; Demonstrated</h2>
-          <p class="home-section-sub">Three capabilities a live Teton County groundwater platform could provide</p>
+      <footer class="home-data-footer" aria-label="Prototype data scope and accuracy status">
+        <p class="home-data-footer-label">Prototype Data Scope</p>
+        <div class="home-data-cols">
+          <div>
+            <h3 class="home-data-col-title">Wells &amp; Water Samples</h3>
+            <ul class="home-data-bullets">
+              <li><strong>${esc(metrics.wellsText)}</strong> (WSEO permits with drill dates, depths, static water levels &amp; completion logs, 1915–2026).</li>
+              <li><strong>645 water quality stations</strong> with <strong>5,292 lab sample records</strong> from USGS, WDEQ, EPA, and local monitoring via WQP.</li>
+              <li><strong>465 mapped springs</strong> plus live USGS stream gauges and groundwater observation wells.</li>
+            </ul>
+          </div>
+          <div>
+            <h3 class="home-data-col-title">Regulatory Sites &amp; Geology</h3>
+            <ul class="home-data-bullets">
+              <li><strong>128 verified regulatory sites</strong> (${esc(metrics.sitesText)}; ${esc(metrics.sitesSub)}, plus JAC AFFF PFAS).</li>
+              <li><strong>6-layer 3D geology &amp; flow model</strong> built from WSGS surficial/bedrock maps, 881 faults, 34 aquifer units, and 1,725 landslides.</li>
+              <li><strong>${esc(metrics.layersText)}</strong> (${esc(metrics.yearsText)}): PFAS, Nitrate, Ammonia, Benzene, Pesticides/Turf, and E. coli.</li>
+            </ul>
+          </div>
+          <div>
+            <h3 class="home-data-col-title">Documents &amp; Public Records</h3>
+            <ul class="home-data-bullets">
+              <li><strong>36 synthesized technical documents</strong> (USGS hydro studies, WDEQ site investigations, JAC PFAS reports, and local water briefs).</li>
+              <li><strong>80 tracked actions &amp; 68 cataloged risks</strong> organized in the Research Wiki by watershed and contaminant.</li>
+              <li><strong>Public-records request guides</strong> with WDEQ permit IDs and Wyoming Public Records Act citations to fill monitoring gaps.</li>
+            </ul>
+          </div>
         </div>
-        <div class="home-do-grid">
-          <article class="home-do-card">
-            <span class="home-do-step">01 · Interactive Map</span>
-            <h3 class="home-do-title">112-Year Timeline, 3D Flow &amp; Cross-Sections</h3>
-            <p class="home-do-text">
-              Toggle contaminant layers, scrub modeled groundwater flow from 1915 to 2026, test hypothetical point
-              sources, inspect public well and facility records, and draw valley cross-sections on tablet or desktop.
-            </p>
-            <div class="home-do-foot">
-              <button type="button" class="btn-link" data-home-action="explore-all">Open Map Demo →</button>
-            </div>
-          </article>
-
-          <article class="home-do-card">
-            <span class="home-do-step">02 · Story Posts</span>
-            <h3 class="home-do-title">Short-Form Animated Explainers</h3>
-            <p class="home-do-text">
-              Phone-friendly animated summaries illustrating Airport PFAS, the Town of Jackson E. coli advisory,
-              West Bank Fish Creek nitrogen, South Park nitrate and ammonia, and Downtown Jackson benzene.
-            </p>
-            <div class="home-do-foot">
-              <button type="button" class="btn-link" data-home-action="posts-all">View Story Posts →</button>
-            </div>
-          </article>
-
-          <article class="home-do-card">
-            <span class="home-do-step">03 · Open Methods &amp; Data Gaps</span>
-            <h3 class="home-do-title">Research Wiki &amp; Public Records Guide</h3>
-            <p class="home-do-text">
-              Plain-language model explanations, technical assumptions, Watershed Briefing, POWJH actions and risk
-              inventory, plus copy-ready WDEQ public records requests for the missing calibration data.
-            </p>
-            <div class="home-do-foot">
-              <button type="button" class="btn-link" data-home-action="browse-wiki">Open Wiki →</button>
-            </div>
-          </article>
-        </div>
-      </section>
-
-      <aside class="home-transparency" aria-label="Model accuracy and well-test data note">
-        <h2 class="home-transparency-title">Directional Today, Predictive With Local Well Tests</h2>
-        <p class="home-transparency-text">
-          Valley-wide groundwater flow directions, surficial geology, and public-record locations give this prototype a
-          solid directional foundation, but modeled concentrations remain <strong>largely untested</strong> outside a
-          handful of public monitoring areas (such as JAC PFAS wells, Pub Place, and Town WWTP wells). Every layer
-          separates public regulatory records (<em>Verified Only</em> toggle) from screening proxies like septic
-          buildout and turf loading. Adding private well-test results (concentration, depth, and approximate location)
-          and full WDEQ monitoring logs is what would turn this demo into the best predictive tool available for local
-          groundwater.
+        <p class="home-accuracy-note">
+          <strong>Accuracy &amp; data status:</strong> Every layer separates public regulatory records from screening estimates
+          (unsewered septic buildout, turf/ag loading). The model is largely untested against local private well tests and
+          should be read as <strong>directionally accurate</strong> rather than a substitute for sampling your own well.
+          Adding local private well test results (concentration, depth, and approximate location) and agency monitoring logs
+          is the fastest way to calibrate and improve accuracy into the strongest predictive groundwater tool for Teton County.
         </p>
-        <div class="home-transparency-links">
-          <button type="button" class="btn-action btn-action-sm" data-home-wiki="methodology">
-            Model Assumptions &amp; Calibration Status →
-          </button>
-          <button type="button" class="btn-link" data-home-wiki="records">
-            Public Records &amp; Well Data Needed →
-          </button>
+        <div class="home-data-footer-links">
+          <button type="button" class="btn-link" data-home-wiki="methodology">Model Assumptions &amp; Calibration →</button>
+          <button type="button" class="btn-link" data-home-wiki="records">Public Records &amp; Well Data Needed →</button>
+          <button type="button" class="btn-link" data-home-action="browse-wiki">Research Wiki →</button>
         </div>
-      </aside>
+      </footer>
     </div>
   `;
 
@@ -716,12 +810,8 @@ export function renderHomePage(
       if (typeof onOpenExplore === "function") onOpenExplore({});
       return;
     }
-    if (action === "watch-posts") {
-      if (typeof onOpenPost === "function") onOpenPost("pfas");
-      return;
-    }
-    if (action === "posts-all") {
-      if (typeof onOpenPost === "function") onOpenPost("all");
+    if (action === "wells3d") {
+      if (typeof onOpenWells3D === "function") onOpenWells3D();
       return;
     }
     if (action === "browse-wiki") {
@@ -735,12 +825,6 @@ export function renderHomePage(
       if (card && typeof onOpenExplore === "function") {
         onOpenExplore({ ...card.exploreOpts });
       }
-      return;
-    }
-
-    const postSlug = target.getAttribute("data-home-post");
-    if (postSlug) {
-      if (typeof onOpenPost === "function") onOpenPost(postSlug);
       return;
     }
 

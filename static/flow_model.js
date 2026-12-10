@@ -2592,6 +2592,7 @@ export function createFlowStore(meta = null) {
     releaseLevel: defaultScen ? defaultScen.releaseLevel : "surface_4ft",
     customDepthFt: defaultScen ? defaultScen.customDepthFt : 25,
     contaminantId: defaultScen ? defaultScen.contaminantId : "nitrate",
+    sourceQuantity: "medium",
     timeDays: defaultScen ? defaultScen.timeDays : 365,
     playing: false,
     playSpeed: 1,

@@ -14,28 +14,15 @@
       <button type="button" id="btn-layers" class="btn-icon mobile-only is-hidden" aria-label="Toggle layers drawer" aria-expanded="false" aria-controls="layer-rail">
         Layers
       </button>
-      <h1 class="site-title">Teton County Water Explorer</h1>
+      <h1 class="site-title">
+        <a href="#home" id="site-title-link" class="site-title-link">Teton County Water Explorer</a>
+      </h1>
     </div>
 
     <div class="topbar-controls">
-      <label class="sr-only" for="focus-area-select">Focus area</label>
-      <select id="focus-area-select" class="select-compact" aria-label="Focus area">
-        <option value="all">All Valley</option>
-        <option value="wilson_fall_creek">Wilson &amp; Fall Creek</option>
-        <option value="fish_creek">Fish Creek</option>
-        <option value="flat_creek">Flat Creek</option>
-        <option value="hoback">Hoback</option>
-        <option value="jackson">Jackson</option>
-        <option value="grand_targhee">Grand Targhee / Alta</option>
-      </select>
-
       <div class="segmented topbar-tabs" role="tablist" aria-label="Primary view">
-        <button type="button" id="tab-home" class="segmented-btn is-active" role="tab" aria-selected="true" data-view="home">Home</button>
         <button type="button" id="tab-explore" class="segmented-btn" role="tab" aria-selected="false" data-view="explore">Explorer</button>
-        <button type="button" id="tab-pfas-plume" class="segmented-btn" role="tab" aria-selected="false" data-focus-page="pfas">PFAS</button>
-        <button type="button" id="tab-flow-3d" class="segmented-btn" role="tab" aria-selected="false" data-focus-page="flow3d">3D Flow</button>
         <button type="button" id="tab-point-source-lab" class="segmented-btn" role="tab" aria-selected="false" data-focus-page="lab">Lab</button>
-        <button type="button" id="tab-posts" class="segmented-btn" role="tab" aria-selected="false" data-view="posts">Posts</button>
         <button type="button" id="tab-wiki" class="segmented-btn" role="tab" aria-selected="false" data-view="wiki">Wiki</button>
       </div>
     </div>
@@ -549,6 +536,76 @@
           <!-- Cursor / Tap Concentration Readout Pill -->
           <div id="plume-cursor-pill" class="plume-cursor-pill is-hidden num" role="status" aria-live="polite"></div>
 
+          <!-- Standalone Story Card Overlay (shown only on #pfas-plume, #flow-3d, #point-source-lab) -->
+          <aside id="focus-story-card" class="focus-story-card" aria-live="polite" aria-label="Map story narrative">
+            <div class="fsc-top">
+              <span id="fsc-kicker" class="fsc-kicker">Story View</span>
+              <span id="fsc-time-badge" class="fsc-time-badge num"></span>
+            </div>
+            <div id="fsc-progress-wrap" class="fsc-progress-wrap is-hidden" aria-hidden="true">
+              <div id="fsc-progress-fill" class="fsc-progress-fill"></div>
+            </div>
+            <div id="fsc-lab-setup" class="fsc-lab-setup is-hidden">
+              <div class="fsc-lab-row">
+                <label class="fsc-lab-label" for="fsc-lab-contaminant">Contaminant</label>
+                <select id="fsc-lab-contaminant" class="fsc-lab-select">
+                  <option value="nitrate">Nitrate (Septic)</option>
+                  <option value="pfas">PFAS (Firefighting Foam)</option>
+                  <option value="benzene">Benzene (Fuel Spill)</option>
+                  <option value="ecoli">E. coli (Sewage)</option>
+                  <option value="phosphorus">Phosphorus (Nutrient)</option>
+                </select>
+              </div>
+              <div class="fsc-lab-row">
+                <span class="fsc-lab-label">Quantity</span>
+                <div id="fsc-lab-qty-bar" class="segmented fsc-qty-bar" role="group" aria-label="Release quantity">
+                  <button type="button" class="segmented-btn" data-fsc-qty="small" aria-pressed="false">Small</button>
+                  <button type="button" class="segmented-btn is-active" data-fsc-qty="medium" aria-pressed="true">Medium</button>
+                  <button type="button" class="segmented-btn" data-fsc-qty="large" aria-pressed="false">Large</button>
+                </div>
+              </div>
+              <div id="fsc-lab-qty-note" class="fsc-lab-qty-note num"></div>
+            </div>
+            <div id="fsc-capture-setup" class="fsc-lab-setup is-hidden">
+              <div class="fsc-lab-row">
+                <label class="fsc-lab-label" for="fsc-capture-preset">Location</label>
+                <select id="fsc-capture-preset" class="fsc-lab-select">
+                  <option value="wilson">Wilson</option>
+                  <option value="south_park">South Park / Pub Place</option>
+                  <option value="jackson">Jackson</option>
+                  <option value="teton_village">Teton Village / Aspens</option>
+                  <option value="hoback">Hoback</option>
+                  <option value="moose">Moose / Kelly Bench</option>
+                  <option value="custom">Custom clicked point</option>
+                </select>
+              </div>
+              <div class="fsc-lab-row">
+                <span class="fsc-lab-label">Well Depth</span>
+                <div id="fsc-capture-depth-bar" class="segmented fsc-qty-bar" role="group" aria-label="Well screen depth">
+                  <button type="button" class="segmented-btn" data-fsc-depth="shallow" aria-pressed="false">25 ft</button>
+                  <button type="button" class="segmented-btn is-active" data-fsc-depth="mid" aria-pressed="true">95 ft</button>
+                  <button type="button" class="segmented-btn" data-fsc-depth="deep" aria-pressed="false">320 ft</button>
+                </div>
+              </div>
+            </div>
+            <h2 id="fsc-title" class="fsc-title"></h2>
+            <p id="fsc-body" class="fsc-body"></p>
+            <div id="fsc-key" class="fsc-key is-hidden" aria-label="Plume color key"></div>
+            <div id="fsc-capture-report" class="fsc-capture-report is-hidden" aria-label="Upgradient water source report"></div>
+            <div id="fsc-meta" class="fsc-meta num"></div>
+            <div id="fsc-nav" class="fsc-nav is-hidden">
+              <button type="button" id="btn-fsc-prev" class="btn-fsc-prev">← Back</button>
+              <button type="button" id="btn-fsc-next" class="btn-fsc-next">Next →</button>
+            </div>
+            <div class="fsc-foot">
+              <span id="fsc-hint" class="fsc-hint"></span>
+              <span class="fsc-foot-links">
+                <button type="button" id="btn-fsc-home" class="btn-link fsc-home-link">← All Stories</button>
+                <button type="button" id="btn-fsc-explore" class="btn-link fsc-explore-link">Open Full Explorer →</button>
+              </span>
+            </div>
+          </aside>
+
           <!-- Bottom 112-Year Time Scrubber Pill -->
           <div id="valley-scrubber" class="valley-scrubber" role="region" aria-label="112-year groundwater timeline">
             <div class="valley-scrubber-top">
@@ -602,10 +659,23 @@
       </aside>
     </section>
 
-    <!-- 3. POSTS VIEW -->
-    <section id="view-posts" class="view-doc is-hidden" aria-label="Short-form story posts">
-      <div id="posts-root" class="briefing-container briefing-container-wide">
-        <p class="micro-note">Loading story posts…</p>
+    <!-- 3. STANDALONE 3D WELL MAP TOOL -->
+    <section id="view-wells3d" class="view-doc is-hidden" aria-label="3D Subsurface Well Map Tool">
+      <div class="wells3d-page">
+        <header class="wells3d-page-head">
+          <div>
+            <p class="wells3d-kicker">Interactive 3D Tool · NAVD88 Elevation</p>
+            <h2 class="wells3d-title">3D Subsurface Well &amp; Terrain Map</h2>
+            <p class="wells3d-sub num">5,847 WSEO permitted wells + 177 USGS groundwater sites + USGS 10 m 3DEP terrain</p>
+          </div>
+          <div class="wells3d-head-actions">
+            <button type="button" id="btn-wells3d-home" class="btn-link">← All Tools</button>
+            <button type="button" id="btn-wells3d-explore" class="btn-link">Open Full Explorer →</button>
+          </div>
+        </header>
+        <div id="wells3d-root" class="wells3d-root">
+          <p class="micro-note">Loading 3D subsurface well viewer…</p>
+        </div>
       </div>
     </section>
 

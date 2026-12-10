@@ -273,6 +273,7 @@ export function createMapFlowOverlay({
     plumeCtx.setTransform(1, 0, 0, 1, 0, 0);
     plumeCtx.clearRect(0, 0, plumeCanvas.width, plumeCanvas.height);
     plumeCtx.restore();
+    plumeCanvas.style.visibility = "hidden";
   }
 
   function seedParticle(i, ff, viewBbox, staggerAge) {
@@ -428,6 +429,17 @@ export function createMapFlowOverlay({
     plumeCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
   }
 
+  const QUANTITY_RENDER_PRESETS = {
+    small: { numParticles: 160, haloScale: 0.72, alphaScale: 0.72 },
+    medium: { numParticles: 360, haloScale: 1.0, alphaScale: 1.0 },
+    large: { numParticles: 650, haloScale: 1.3, alphaScale: 1.22 },
+  };
+
+  function getQuantityPreset(st) {
+    const q = String(st?.sourceQuantity || "medium").toLowerCase();
+    return QUANTITY_RENDER_PRESETS[q] || QUANTITY_RENDER_PRESETS.medium;
+  }
+
   function makeSimKey(st) {
     return [
       Number(st.lon).toFixed(6),
@@ -435,6 +447,7 @@ export function createMapFlowOverlay({
       st.releaseLevel,
       Number(st.customDepthFt).toFixed(1),
       st.contaminantId,
+      String(st.sourceQuantity || "medium").toLowerCase(),
     ].join("|");
   }
 
@@ -451,13 +464,14 @@ export function createMapFlowOverlay({
 
     const key = makeSimKey(st);
     if (forceRebuild || !currentSim || currentSimKey !== key || currentSimField !== ff) {
+      const qPreset = getQuantityPreset(st);
       currentSim = createPlumeSimulation(ff, {
         lon: st.lon,
         lat: st.lat,
         releaseLevel: st.releaseLevel,
         customDepthFt: st.customDepthFt,
         contaminantId: st.contaminantId,
-        numParticles: 360,
+        numParticles: qPreset.numParticles,
         maxDays: 1825,
         dtDays: 2,
         snapshotStepDays: 15,
@@ -488,6 +502,7 @@ export function createMapFlowOverlay({
     const sim = ensureSimulation(false);
     if (!sim) return;
 
+    plumeCanvas.style.visibility = "visible";
     const ctx = plumeCtx;
     ctx.save();
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -521,7 +536,8 @@ export function createMapFlowOverlay({
     const streamCodes = frame.streamCodes || null;
 
     // 1. Soft density halo around active saturated particles
-    const haloRadius = clamp(10 + (zoom - 11) * 2.2, 8, 22);
+    const qPreset = getQuantityPreset(st);
+    const haloRadius = clamp((10 + (zoom - 11) * 2.2) * qPreset.haloScale, 7, 28);
     const haloSize = haloRadius * 2;
     for (let i = 0; i < count; i++) {
       const off = i * stride;
@@ -533,7 +549,7 @@ export function createMapFlowOverlay({
       if (p.x < -haloSize || p.x > cssW + haloSize || p.y < -haloSize || p.y > cssH + haloSize) {
         continue;
       }
-      ctx.globalAlpha = clamp(0.14 + 0.42 * mass, 0.1, 0.56);
+      ctx.globalAlpha = clamp((0.14 + 0.42 * mass) * qPreset.alphaScale, 0.08, 0.68);
       ctx.drawImage(haloSprite, p.x - haloRadius, p.y - haloRadius, haloSize, haloSize);
     }
     ctx.globalAlpha = 1;

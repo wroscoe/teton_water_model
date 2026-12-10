@@ -189,6 +189,57 @@ export const HAZARD_BAND_TIERS = Object.freeze([
   }),
 ]);
 
+export const AMMONIA_HAZARD_BAND_TIERS = Object.freeze([
+  Object.freeze({
+    tier: 1,
+    id: "trace",
+    label: "Trace (< Advisory)",
+    shortLabel: "Trace",
+    color: "#72b8b0",
+    rgb: Object.freeze([114, 184, 176]),
+    alphaSolid: 122,
+    alphaEstHi: 104,
+    alphaEstLo: 56,
+    opacity: 0.48,
+  }),
+  Object.freeze({
+    tier: 2,
+    id: "advisory",
+    label: "Advisory (Adv – Class I)",
+    shortLabel: "Advisory",
+    color: "#1ca691",
+    rgb: Object.freeze([28, 166, 145]),
+    alphaSolid: 199,
+    alphaEstHi: 178,
+    alphaEstLo: 112,
+    opacity: 0.78,
+  }),
+  Object.freeze({
+    tier: 3,
+    id: "mcl",
+    label: "Exceeds Class I (1× – 3×)",
+    shortLabel: "Exceeds Class I",
+    color: "#0d746b",
+    rgb: Object.freeze([13, 116, 107]),
+    alphaSolid: 219,
+    alphaEstHi: 200,
+    alphaEstLo: 138,
+    opacity: 0.86,
+  }),
+  Object.freeze({
+    tier: 4,
+    id: "severe",
+    label: "Severe Core (≥ 3× Class I)",
+    shortLabel: "Severe Core",
+    color: "#064042",
+    rgb: Object.freeze([6, 64, 66]),
+    alphaSolid: 235,
+    alphaEstHi: 218,
+    alphaEstLo: 160,
+    opacity: 0.92,
+  }),
+]);
+
 const CID_BY_NAME = new Map(CONTAMINANT_DEFS.map((d) => [d.id, d.cid]));
 
 function formatThresholdVal(v) {
@@ -1252,6 +1303,9 @@ export function buildContaminantTables(meta) {
   const lutHazardSolid = new Uint32Array(256);
   const lutHazardEstHi = new Uint32Array(256);
   const lutHazardEstLo = new Uint32Array(256);
+  const lutHazardAltSolid = new Uint32Array(256);
+  const lutHazardAltEstHi = new Uint32Array(256);
+  const lutHazardAltEstLo = new Uint32Array(256);
 
   const tierSolidPacked = [
     0,
@@ -1275,6 +1329,29 @@ export function buildContaminantTables(meta) {
     packRgba(122, 22, 56, 160),
   ];
 
+  // Distinct cool teal-emerald 4-tier hazard palette (used for Ammonia alongside Nitrate)
+  const altTierSolidPacked = [
+    0,
+    packRgba(114, 184, 176, 122),
+    packRgba(28, 166, 145, 199),
+    packRgba(13, 116, 107, 219),
+    packRgba(6, 64, 66, 235),
+  ];
+  const altTierEstHiPacked = [
+    0,
+    packRgba(114, 184, 176, 104),
+    packRgba(28, 166, 145, 178),
+    packRgba(13, 116, 107, 200),
+    packRgba(6, 64, 66, 218),
+  ];
+  const altTierEstLoPacked = [
+    0,
+    packRgba(114, 184, 176, 56),
+    packRgba(28, 166, 145, 112),
+    packRgba(13, 116, 107, 138),
+    packRgba(6, 64, 66, 160),
+  ];
+
   lutSolid[0] = 0;
   lutEstHi[0] = 0;
   lutEstLo[0] = 0;
@@ -1283,6 +1360,9 @@ export function buildContaminantTables(meta) {
   lutHazardSolid[0] = 0;
   lutHazardEstHi[0] = 0;
   lutHazardEstLo[0] = 0;
+  lutHazardAltSolid[0] = 0;
+  lutHazardAltEstHi[0] = 0;
+  lutHazardAltEstLo[0] = 0;
 
   for (let q = 1; q < 256; q++) {
     const t = (q - 1) / 254;
@@ -1325,6 +1405,9 @@ export function buildContaminantTables(meta) {
     lutHazardSolid[q] = tierSolidPacked[tier];
     lutHazardEstHi[q] = tierEstHiPacked[tier];
     lutHazardEstLo[q] = tierEstLoPacked[tier];
+    lutHazardAltSolid[q] = altTierSolidPacked[tier];
+    lutHazardAltEstHi[q] = altTierEstHiPacked[tier];
+    lutHazardAltEstLo[q] = altTierEstLoPacked[tier];
   }
 
   return {
@@ -1342,6 +1425,9 @@ export function buildContaminantTables(meta) {
     lutHazardSolid,
     lutHazardEstHi,
     lutHazardEstLo,
+    lutHazardAltSolid,
+    lutHazardAltEstHi,
+    lutHazardAltEstLo,
   };
 }
 
@@ -1350,12 +1436,13 @@ export function buildContaminantTables(meta) {
  * Picks the checked contaminant with maximum qToRiskScore[qDisp] per pixel, writes hazardTierGrid[p],
  * and outputs prepacked ABGR pixels (solid when verified-backed, checkerboard stipple when estimated-boosted).
  */
-export function compositeHazardBands({ nx, ny, planes, isHolistic, outImg32, outTierGrid }) {
+export function compositeHazardBands({ nx, ny, planes, isHolistic, outImg32, outTierGrid, outAltTierGrid = null }) {
   const k = planes ? planes.length : 0;
   const nPix = nx * ny;
   if (k === 0) {
     outImg32.fill(0);
     outTierGrid.fill(0);
+    if (outAltTierGrid) outAltTierGrid.fill(0);
     return;
   }
 
@@ -1364,18 +1451,22 @@ export function compositeHazardBands({ nx, ny, planes, isHolistic, outImg32, out
     const verBuf = pl.verBuf;
     const dispBuf = isHolistic ? pl.totBuf : verBuf;
     const tierArr = pl.tables.qToHazardTier;
-    const lutSolid = pl.tables.lutHazardSolid;
-    const lutEstHi = pl.tables.lutHazardEstHi;
-    const lutEstLo = pl.tables.lutHazardEstLo;
+    const useAlt = Boolean(pl.useAltPalette && pl.tables.lutHazardAltSolid);
+    const lutSolid = useAlt ? pl.tables.lutHazardAltSolid : pl.tables.lutHazardSolid;
+    const lutEstHi = useAlt ? pl.tables.lutHazardAltEstHi : pl.tables.lutHazardEstHi;
+    const lutEstLo = useAlt ? pl.tables.lutHazardAltEstLo : pl.tables.lutHazardEstLo;
+    const targetTierGrid = useAlt && outAltTierGrid ? outAltTierGrid : outTierGrid;
+    if (useAlt && outAltTierGrid) outTierGrid.fill(0);
+    else if (outAltTierGrid) outAltTierGrid.fill(0);
 
     if (!isHolistic) {
       for (let p = 0; p < nPix; p++) {
         const q = dispBuf[p];
         if (!q) {
-          outTierGrid[p] = 0;
+          targetTierGrid[p] = 0;
           outImg32[p] = 0;
         } else {
-          outTierGrid[p] = tierArr[q];
+          targetTierGrid[p] = tierArr[q];
           outImg32[p] = lutSolid[q];
         }
       }
@@ -1385,11 +1476,11 @@ export function compositeHazardBands({ nx, ny, planes, isHolistic, outImg32, out
         for (let c = 0; c < nx; c++, p++) {
           const qDisp = dispBuf[p];
           if (!qDisp) {
-            outTierGrid[p] = 0;
+            targetTierGrid[p] = 0;
             outImg32[p] = 0;
             continue;
           }
-          outTierGrid[p] = tierArr[qDisp];
+          targetTierGrid[p] = tierArr[qDisp];
           if (verBuf[p] >= qDisp) {
             outImg32[p] = lutSolid[qDisp];
           } else {
@@ -1408,16 +1499,19 @@ export function compositeHazardBands({ nx, ny, planes, isHolistic, outImg32, out
   const solidLuts = new Array(k);
   const estHiLuts = new Array(k);
   const estLoLuts = new Array(k);
+  const isAltArr = new Uint8Array(k);
 
   for (let i = 0; i < k; i++) {
     const pl = planes[i];
+    const useAlt = Boolean(pl.useAltPalette && pl.tables.lutHazardAltSolid);
+    isAltArr[i] = useAlt ? 1 : 0;
     verBufs[i] = pl.verBuf;
     dispBufs[i] = isHolistic ? pl.totBuf : pl.verBuf;
     riskArrs[i] = pl.tables.qToRiskScore;
     tierArrs[i] = pl.tables.qToHazardTier;
-    solidLuts[i] = pl.tables.lutHazardSolid;
-    estHiLuts[i] = pl.tables.lutHazardEstHi;
-    estLoLuts[i] = pl.tables.lutHazardEstLo;
+    solidLuts[i] = useAlt ? pl.tables.lutHazardAltSolid : pl.tables.lutHazardSolid;
+    estHiLuts[i] = useAlt ? pl.tables.lutHazardAltEstHi : pl.tables.lutHazardEstHi;
+    estLoLuts[i] = useAlt ? pl.tables.lutHazardAltEstLo : pl.tables.lutHazardEstLo;
   }
 
   let p = 0;
@@ -1440,11 +1534,19 @@ export function compositeHazardBands({ nx, ny, planes, isHolistic, outImg32, out
 
       if (bestIdx < 0) {
         outTierGrid[p] = 0;
+        if (outAltTierGrid) outAltTierGrid[p] = 0;
         outImg32[p] = 0;
         continue;
       }
 
-      outTierGrid[p] = tierArrs[bestIdx][bestQ];
+      const tierVal = tierArrs[bestIdx][bestQ];
+      if (outAltTierGrid && isAltArr[bestIdx]) {
+        outTierGrid[p] = 0;
+        outAltTierGrid[p] = tierVal;
+      } else {
+        outTierGrid[p] = tierVal;
+        if (outAltTierGrid) outAltTierGrid[p] = 0;
+      }
       if (!isHolistic || verBufs[bestIdx][p] >= bestQ) {
         outImg32[p] = solidLuts[bestIdx][bestQ];
       } else {
@@ -1900,6 +2002,7 @@ export function createValleyPlumesController({ basePath = "" } = {}) {
   let vph2CoarseLo = null; // Reusable Uint8Array(nx*ny) for VPH2 coarse plane decode
   let vph2CoarseHi = null; // Reusable Uint8Array(nx*ny) for VPH2 keyframe linear blend
   let hazardTierGrid = null; // Reusable Uint8Array(nPix) for Hazard Bands compositing & contours
+  let hazardAltTierGrid = null; // Reusable Uint8Array(nPix) for distinct Ammonia hazard contours
 
   // Reusable 3-horizon vertical column cache for fast transect slicing
   let colCacheKey = "";
@@ -1933,6 +2036,7 @@ export function createValleyPlumesController({ basePath = "" } = {}) {
     horizon: 0, // 0=L1, 1=L2, 2=L3, 3=WS
     confidence: "verified", // "verified" | "holistic"
     renderStyle: "multilayer", // "multilayer" | "hazard"
+    distinctHazardColors: false, // When true in hazard mode, Ammonia renders with distinct teal-emerald tiers
     dewateringGpm: 0, // 0 | 150 | 400
     scrubbing: false,
     visible: true,
@@ -2277,6 +2381,7 @@ export function createValleyPlumesController({ basePath = "" } = {}) {
     if (checkedCids.length === 0) {
       offImg32.fill(0);
       if (hazardTierGrid) hazardTierGrid.fill(0);
+      if (hazardAltTierGrid) hazardAltTierGrid.fill(0);
       offCtx.putImageData(offImageData, 0, 0);
       return;
     }
@@ -2297,14 +2402,22 @@ export function createValleyPlumesController({ basePath = "" } = {}) {
       if (!hazardTierGrid || hazardTierGrid.length !== nPix) {
         hazardTierGrid = new Uint8Array(nPix);
       }
+      const useDistinct = Boolean(state.distinctHazardColors);
+      if (useDistinct && (!hazardAltTierGrid || hazardAltTierGrid.length !== nPix)) {
+        hazardAltTierGrid = new Uint8Array(nPix);
+      } else if (!useDistinct && hazardAltTierGrid) {
+        hazardAltTierGrid.fill(0);
+      }
       const planes = new Array(checkedCids.length);
       const useHolistic = isHolistic && tier1.nTracks > 1;
       for (let i = 0; i < checkedCids.length; i++) {
         const cid = checkedCids[i];
+        const meta = tier1.contamMeta[cid];
         planes[i] = {
           verBuf: scratchVer[cid],
           totBuf: useHolistic ? scratchTot[cid] : scratchVer[cid],
-          tables: tier1.contamMeta[cid].tables,
+          tables: meta.tables,
+          useAltPalette: useDistinct && meta.id === "ammonia",
         };
       }
       compositeHazardBands({
@@ -2314,6 +2427,7 @@ export function createValleyPlumesController({ basePath = "" } = {}) {
         isHolistic: useHolistic,
         outImg32: offImg32,
         outTierGrid: hazardTierGrid,
+        outAltTierGrid: useDistinct ? hazardAltTierGrid : null,
       });
       offCtx.putImageData(offImageData, 0, 0);
       return;
@@ -2468,12 +2582,8 @@ export function createValleyPlumesController({ basePath = "" } = {}) {
     visCtx.lineJoin = "round";
 
     if (state.renderStyle === "hazard") {
-      if (hazardTierGrid && hazardTierGrid.length === nx * ny) {
-        const hazardLevels = [
-          { thr: 2, iso: 1.5, color: "#9e640c", width: 1.1, dash: [4, 3], halo: false },
-          { thr: 3, iso: 2.5, color: "#7c1d13", width: 1.65, dash: null, halo: true },
-          { thr: 4, iso: 3.5, color: "#47091e", width: 1.85, dash: null, halo: false },
-        ];
+      const traceHazardGrid = (grid, hazardLevels) => {
+        if (!grid || grid.length !== nx * ny) return;
         for (let lv = 0; lv < hazardLevels.length; lv++) {
           const spec = hazardLevels[lv];
           const thr = spec.thr;
@@ -2483,10 +2593,10 @@ export function createValleyPlumesController({ basePath = "" } = {}) {
             const rowOff = r * nx;
             const nextRowOff = rowOff + nx;
             for (let c = cStart; c <= cEnd; c++) {
-              const v00 = hazardTierGrid[rowOff + c];
-              const v10 = hazardTierGrid[rowOff + c + 1];
-              const v11 = hazardTierGrid[nextRowOff + c + 1];
-              const v01 = hazardTierGrid[nextRowOff + c];
+              const v00 = grid[rowOff + c];
+              const v10 = grid[rowOff + c + 1];
+              const v11 = grid[nextRowOff + c + 1];
+              const v01 = grid[nextRowOff + c];
 
               const mask =
                 (v00 >= thr ? 8 : 0) |
@@ -2525,8 +2635,21 @@ export function createValleyPlumesController({ basePath = "" } = {}) {
           visCtx.lineWidth = spec.width;
           visCtx.stroke();
         }
-        visCtx.setLineDash([]);
+      };
+
+      traceHazardGrid(hazardTierGrid, [
+        { thr: 2, iso: 1.5, color: "#9e640c", width: 1.1, dash: [4, 3], halo: false },
+        { thr: 3, iso: 2.5, color: "#7c1d13", width: 1.65, dash: null, halo: true },
+        { thr: 4, iso: 3.5, color: "#47091e", width: 1.85, dash: null, halo: false },
+      ]);
+      if (state.distinctHazardColors && hazardAltTierGrid) {
+        traceHazardGrid(hazardAltTierGrid, [
+          { thr: 2, iso: 1.5, color: "#0c6e62", width: 1.1, dash: [4, 3], halo: false },
+          { thr: 3, iso: 2.5, color: "#074742", width: 1.65, dash: null, halo: true },
+          { thr: 4, iso: 3.5, color: "#022224", width: 1.85, dash: null, halo: false },
+        ]);
       }
+      visCtx.setLineDash([]);
       visCtx.restore();
       return;
     }
@@ -3146,8 +3269,10 @@ export function createValleyPlumesController({ basePath = "" } = {}) {
     visCtx.clearRect(0, 0, cssW, cssH);
 
     if (!state.visible || !tier1 || !offCanvas || state.contaminants.length === 0) {
+      visCanvas.style.visibility = "hidden";
       return;
     }
+    visCanvas.style.visibility = "visible";
 
     if (compositeDirty) {
       recompositeOffscreen();
@@ -3445,6 +3570,13 @@ export function createValleyPlumesController({ basePath = "" } = {}) {
         needsRecomposite = true;
       }
     }
+    if (patch.distinctHazardColors !== undefined) {
+      const dhc = Boolean(patch.distinctHazardColors);
+      if (dhc !== state.distinctHazardColors) {
+        state.distinctHazardColors = dhc;
+        needsRecomposite = true;
+      }
+    }
     if (patch.dewateringGpm !== undefined) {
       const gpm = Number(patch.dewateringGpm) || 0;
       if (gpm !== state.dewateringGpm) {
@@ -3495,6 +3627,7 @@ export function createValleyPlumesController({ basePath = "" } = {}) {
       horizonId: HORIZON_DEFS[state.horizon]?.id || "L1",
       confidence: state.confidence,
       renderStyle: state.renderStyle,
+      distinctHazardColors: state.distinctHazardColors,
       dewateringGpm: state.dewateringGpm,
       scrubbing: state.scrubbing,
       visible: state.visible,

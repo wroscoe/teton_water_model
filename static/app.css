@@ -155,6 +155,16 @@ summary:focus-visible {
   text-overflow: ellipsis;
 }
 
+.site-title-link {
+  color: inherit;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.site-title-link:hover {
+  color: var(--river);
+}
+
 .topbar-controls {
   display: flex;
   align-items: center;
@@ -7415,38 +7425,692 @@ body,
   padding: 0;
 }
 
-/* Hide full-Explorer chrome when viewing a focused standalone page */
-#view-explore[data-focus-view] #rail-section-mode,
-#view-explore[data-focus-view] #rail-panel-transect,
-#view-explore[data-focus-view] #rail-panel-wq-geol,
-#view-explore[data-focus-view] #basemap-geol-quick-row,
+/* Hide ALL controls & full-Explorer chrome on standalone story views (#pfas-plume, #flow-3d, #point-source-lab) */
+#view-explore[data-focus-view] #layer-rail,
+#view-explore[data-focus-view] #rail-backdrop,
+#view-explore[data-focus-view] #valley-scrubber,
 #view-explore[data-focus-view] .valley-transect-tools,
 #view-explore[data-focus-view] #transect-dock {
   display: none !important;
 }
 
-/* Focused PFAS (1979-2036): keep Plume Style, Depth Horizon, Wells toggle, Basemap, and 1979-2036 scrubber */
-#view-explore[data-focus-view="pfas"] .plume-check-list,
-#view-explore[data-focus-view="pfas"] #plume-confidence-block,
-#view-explore[data-focus-view="pfas"] #valley-scenario-block,
-#view-explore[data-focus-view="pfas"] #dewatering-gpm-wrap,
-#view-explore[data-focus-view="pfas"] #rail-sources-extra {
-  display: none;
+body.is-focus-view #btn-layers,
+body.is-focus-view #focus-area-select {
+  display: none !important;
 }
 
-/* Focused 3D Current Flow: keep ONLY 3-Level Groundwater Flow + Basemap */
-#view-explore[data-focus-view="flow3d"] #rail-panel-plumes,
-#view-explore[data-focus-view="flow3d"] #rail-panel-sources {
+/* Floating Editorial Story Card (visible only on focused standalone pages) */
+.focus-story-card {
   display: none;
+  position: absolute;
+  top: 16px;
+  right: 16px;
+  z-index: 540;
+  width: 364px;
+  max-width: calc(100% - 72px);
+  padding: 14px 16px 12px 16px;
+  background: rgba(252, 251, 248, 0.94);
+  backdrop-filter: blur(6px);
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--river);
+  border-radius: var(--radius);
+  box-shadow: 0 6px 22px rgba(29, 35, 32, 0.12);
+  color: var(--ink);
+  pointer-events: auto;
 }
 
-/* Focused Point-Source Lab: keep Point-Source Lab + optional 3-Level Flow + Basemap */
-#view-explore[data-focus-view="lab"] #rail-panel-sources {
-  display: none;
+#view-explore[data-focus-view] .focus-story-card {
+  display: block;
 }
 
-body.is-focus-pfas #focus-area-select {
-  display: none;
+.fsc-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+
+.fsc-kicker {
+  font-size: 10.2px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--river);
+}
+
+.fsc-time-badge {
+  font-size: 12px;
+  font-weight: 700;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--river-soft);
+  color: var(--river);
+  white-space: nowrap;
+}
+
+.fsc-progress-wrap {
+  height: 3px;
+  width: 100%;
+  background: var(--border);
+  border-radius: 999px;
+  overflow: hidden;
+  margin-bottom: 9px;
+}
+
+.fsc-progress-fill {
+  height: 100%;
+  width: 0%;
+  background: var(--river);
+  transition: width 260ms linear;
+}
+
+.fsc-lab-setup {
+  margin-bottom: 10px;
+  padding: 8px 10px;
+  background: var(--paper);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.fsc-lab-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.fsc-lab-label {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--ink-secondary);
+  white-space: nowrap;
+}
+
+.fsc-lab-select {
+  flex: 1;
+  min-width: 0;
+  background: var(--surface);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  padding: 4px 7px;
+  font-size: 12px;
+  color: var(--ink);
+  cursor: pointer;
+}
+
+.fsc-qty-bar {
+  flex: 1;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.fsc-qty-bar .segmented-btn {
+  padding: 3px 6px;
+  font-size: 11.4px;
+  text-align: center;
+}
+
+.fsc-lab-qty-note {
+  font-size: 11px;
+  color: var(--ink-muted);
+  line-height: 1.35;
+}
+
+.fsc-title {
+  margin: 0 0 6px 0;
+  font-size: 15.5px;
+  font-weight: 650;
+  line-height: 1.25;
+  color: var(--ink);
+}
+
+.fsc-body {
+  margin: 0 0 9px 0;
+  font-size: 12.8px;
+  line-height: 1.52;
+  color: var(--ink-secondary);
+}
+
+.fsc-key {
+  margin: 0 0 9px 0;
+  padding: 7px 9px;
+  background: var(--paper);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+
+.fsc-key-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 5px;
+  font-size: 10.2px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--ink-muted);
+}
+
+.fsc-key-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 5px 8px;
+}
+
+.fsc-key-item {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  font-size: 11px;
+  line-height: 1.25;
+  color: var(--ink-secondary);
+}
+
+.fsc-key-chip {
+  flex: 0 0 auto;
+  width: 11px;
+  height: 11px;
+  border-radius: 2px;
+  border: 1px solid rgba(29, 35, 32, 0.22);
+}
+
+.fsc-key-chip.is-contour {
+  background: transparent !important;
+  border-width: 2px;
+}
+
+.fsc-key-chip.is-ring {
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.88) !important;
+  border-width: 2px;
+}
+
+.fsc-key-chip.is-dot {
+  width: 9px;
+  height: 9px;
+  margin: 1px;
+  border-radius: 50%;
+  border: 1px solid rgba(255, 255, 255, 0.72);
+  box-shadow: 0 0 0 1px rgba(29, 35, 32, 0.16);
+}
+
+.fsc-key-chip.is-vadose {
+  width: 9px;
+  height: 9px;
+  margin: 1px;
+  border-radius: 50%;
+  background: rgba(158, 107, 36, 0.34) !important;
+  border-width: 1.6px;
+}
+
+.fsc-key-chip.is-well-ring {
+  width: 13px;
+  height: 13px;
+  border-radius: 50%;
+  background: rgba(168, 74, 40, 0.16) !important;
+  border-width: 2px;
+  box-shadow: 0 0 0 1.5px rgba(255, 255, 255, 0.9);
+}
+
+.fsc-key-chip.is-diamond {
+  width: 9px;
+  height: 9px;
+  margin: 1px;
+  border-radius: 1px;
+  background: rgba(255, 255, 255, 0.85) !important;
+  border-width: 1.8px;
+  transform: rotate(45deg);
+}
+
+.fsc-key-chip.is-source {
+  position: relative;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.94) !important;
+  border-width: 2px;
+}
+
+.fsc-key-chip.is-source::after {
+  content: "";
+  position: absolute;
+  inset: 2.5px;
+  border-radius: 50%;
+  background: #1d2320;
+}
+
+.fsc-dual-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.fsc-dual-row {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.fsc-dual-label {
+  font-size: 10.6px;
+  font-weight: 700;
+  color: var(--ink);
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.fsc-dual-label span {
+  font-weight: 500;
+  font-size: 9.8px;
+  color: var(--ink-muted);
+}
+
+.fsc-dual-bands {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 4px;
+}
+
+.fsc-dual-band {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 1px;
+  min-width: 0;
+}
+
+.fsc-dual-swatch {
+  width: 100%;
+  height: 7px;
+  border-radius: 2px;
+  border: 1px solid rgba(29, 35, 32, 0.16);
+}
+
+.fsc-dual-tier {
+  font-size: 9.8px;
+  font-weight: 600;
+  color: var(--ink);
+  line-height: 1.15;
+}
+
+.fsc-dual-range {
+  font-size: 9.2px;
+  color: var(--ink-muted);
+  line-height: 1.1;
+}
+
+.fsc-capture-report {
+  margin: 0 0 9px 0;
+  padding: 7px 9px;
+  background: var(--paper);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+
+.fsc-cap-stats {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 5px;
+  margin-bottom: 7px;
+}
+
+.fsc-cap-stat {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  padding: 4px 6px;
+}
+
+.fsc-cap-stat-val {
+  display: block;
+  font-size: 11.4px;
+  font-weight: 700;
+  color: var(--ink);
+  line-height: 1.2;
+}
+
+.fsc-cap-stat-lbl {
+  display: block;
+  font-size: 9.4px;
+  color: var(--ink-muted);
+  line-height: 1.15;
+}
+
+.fsc-cap-list-head {
+  font-size: 10.2px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--ink-muted);
+  margin: 0 0 5px 0;
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 6px;
+}
+
+.fsc-cap-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-height: 152px;
+  overflow-y: auto;
+}
+
+.fsc-cap-src-btn {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  width: 100%;
+  text-align: left;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  padding: 5px 7px;
+  cursor: pointer;
+  font-size: 11px;
+  color: var(--ink);
+  transition: border-color 120ms ease, background 120ms ease;
+}
+
+.fsc-cap-src-btn:hover {
+  border-color: var(--river);
+  background: #f5f9fb;
+}
+
+.fsc-cap-src-main {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.fsc-cap-src-name {
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.fsc-cap-src-sub {
+  font-size: 9.8px;
+  color: var(--ink-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.fsc-cap-tier-pill {
+  flex: 0 0 auto;
+  font-size: 9.6px;
+  font-weight: 700;
+  padding: 2px 5px;
+  border-radius: 999px;
+  color: #fff;
+}
+
+.fsc-cap-tier-pill.is-t1 {
+  background: #c93b2b;
+}
+
+.fsc-cap-tier-pill.is-t2 {
+  background: #c76e0a;
+}
+
+.fsc-cap-tier-pill.is-t3 {
+  background: #2c6e91;
+}
+
+.fsc-cap-empty {
+  margin: 0;
+  font-size: 11px;
+  line-height: 1.42;
+  color: var(--ink-secondary);
+}
+
+.fsc-cap-note {
+  margin: 5px 0 0 0;
+  font-size: 10px;
+  line-height: 1.35;
+  color: var(--ink-muted);
+}
+
+.fsc-key-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.fsc-key-name {
+  font-weight: 600;
+  color: var(--ink);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.fsc-key-range {
+  font-size: 10.2px;
+  color: var(--ink-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.fsc-key-note {
+  margin: 5px 0 0 0;
+  font-size: 10.3px;
+  line-height: 1.35;
+  color: var(--ink-muted);
+}
+
+.fsc-meta {
+  font-size: 11.4px;
+  line-height: 1.45;
+  color: var(--ink-muted);
+  padding-top: 7px;
+  border-top: 1px solid var(--border);
+  margin-bottom: 8px;
+}
+
+.fsc-dots {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-right: 8px;
+  vertical-align: middle;
+}
+
+.fsc-dot {
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--border-strong);
+}
+
+.fsc-dot.is-active {
+  background: var(--river);
+  transform: scale(1.2);
+}
+
+.fsc-legend-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  align-items: center;
+}
+
+.fsc-legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--ink-secondary);
+  font-weight: 500;
+}
+
+.fsc-legend-swatch {
+  display: inline-block;
+  width: 12px;
+  height: 3px;
+  border-radius: 2px;
+}
+
+.fsc-nav {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 9px;
+}
+
+.btn-fsc-prev {
+  background: var(--surface);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  color: var(--ink-secondary);
+  padding: 6px 11px;
+  font-size: 12.2px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.btn-fsc-prev:hover:not(:disabled) {
+  border-color: var(--river);
+  color: var(--river);
+}
+
+.btn-fsc-prev:disabled {
+  opacity: 0.42;
+  cursor: default;
+}
+
+.btn-fsc-next {
+  flex: 1;
+  background: var(--river);
+  border: 1px solid var(--river);
+  border-radius: var(--radius);
+  color: #ffffff;
+  padding: 6px 12px;
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+  text-align: center;
+}
+
+.btn-fsc-next:hover {
+  background: #234c66;
+  border-color: #234c66;
+}
+
+.fsc-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.fsc-hint {
+  font-size: 11px;
+  color: var(--ink-muted);
+}
+
+.fsc-foot-links {
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+  margin-left: auto;
+}
+
+.fsc-home-link,
+.fsc-explore-link {
+  font-size: 11.8px;
+  font-weight: 600;
+  padding: 0;
+}
+
+.fsc-home-link {
+  color: var(--ink-secondary);
+}
+
+/* Standalone 3D Well Map Tool (#wells-3d) */
+.wells3d-page {
+  max-width: 1240px;
+  margin: 0 auto;
+  padding: 18px 20px 40px 20px;
+}
+
+.wells3d-page-head {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--border);
+  margin-bottom: 14px;
+}
+
+.wells3d-kicker {
+  margin: 0 0 3px 0;
+  font-size: 10.5px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--river);
+}
+
+.wells3d-title {
+  margin: 0 0 3px 0;
+  font-size: 20px;
+  font-weight: 650;
+  color: var(--ink);
+  line-height: 1.2;
+}
+
+.wells3d-sub {
+  margin: 0;
+  font-size: 12px;
+  color: var(--ink-muted);
+}
+
+.wells3d-head-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 14px;
+}
+
+.wells3d-root {
+  min-height: 540px;
+}
+
+@media (max-width: 759px) {
+  .focus-story-card {
+    top: 10px;
+    right: 10px;
+    left: 52px;
+    width: auto;
+    max-width: none;
+    padding: 11px 12px 10px 12px;
+  }
+
+  .fsc-title {
+    font-size: 14px;
+  }
+
+  .fsc-body {
+    font-size: 12px;
+    line-height: 1.44;
+  }
 }
 
 /* 3-Level Groundwater Flow Controls */
