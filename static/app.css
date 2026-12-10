@@ -3596,6 +3596,11 @@ summary:focus-visible {
   color: var(--ink-muted);
 }
 
+#map.leaflet-interactive-canvas-hit,
+#map.leaflet-interactive-canvas-hit .leaflet-grab {
+  cursor: pointer;
+}
+
 #map.is-pick-plume,
 #map.is-pick-plume .leaflet-grab,
 #map.is-pick-plume .leaflet-interactive {

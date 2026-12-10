@@ -12,7 +12,7 @@ Architecture (Carbon Approved 112-Year Contract):
   1. Zero-Dilution Peak-Preserving Sub-Model Fusion (np.maximum.at) onto
      360x480 EPSG:3857 grid (dx=dy=142.0 m):
        - gpu_pfas_3d.npz         (1979-2036; strictly 0.0 for 1915-1978; -30% Scen B)
-       - gpu_south_park_n.npz    (1990-2036 NO3 L1/L2/alg-L3/WS & NH3 L1=WS)
+       - gpu_south_park_n.npz    (1990-2036 NO3 & NH3 explicit L1/L2/L3/WS, ver+est)
        - gpu_fish_creek_n.npz    (1995-2036 strip 0.14 mg/L bg; L1=max(l1a,l1b), L2, L3, WS)
        - gpu_jackson_benzene.npz (collinear ramp 1986..2000: clamp(0.02+0.07*(yr-1986),0,1),
                                   S0 1,040 ppb + S1 150 GPM + S2 400 GPM + Scen B -90%)
@@ -162,8 +162,8 @@ N_STEPS_TOTAL = N_Q_TOTAL * STEPS_PER_Q  # 4,392
 FORK_QI_GLOBAL = (2027 - START_YEAR) * 4  # 448 (Half 2 local qi = 192)
 FORK_STEP_GLOBAL = FORK_QI_GLOBAL * STEPS_PER_Q  # 4,032
 
-# Hydrogeologic lookup tables by MF6 zone (0..9) matching audited sub-models
-ZONE_NE = np.array([0.24, 0.24, 0.24, 0.24, 0.15, 0.10, 0.05, 0.30, 0.24, 0.05], dtype=np.float32)
+# Hydrogeologic lookup tables by MF6 zone (0..9) aligned with build_mf6_gwf.py & gpu_south_park_n.py
+ZONE_NE = np.array([0.24, 0.28, 0.26, 0.24, 0.18, 0.12, 0.06, 0.30, 0.28, 0.03], dtype=np.float32)
 ZONE_VVAD = np.array([0.80, 0.80, 0.80, 0.80, 0.30, 0.15, 0.15, 1.00, 0.80, 0.15], dtype=np.float32)
 D_MOL_M2D = 5.0e-5
 SEED = 20261209
@@ -461,8 +461,9 @@ def trilinear_vel_4(
     kf: torch.Tensor,
     nrow: int,
     ncol: int,
+    off4: torch.Tensor | None = None,
 ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
-    """8-corner trilinear velocity interpolation with dry/inactive corner masking."""
+    """8-corner trilinear velocity interpolation with dry/inactive corner masking (vectorized 4-corner gather)."""
     c0 = torch.floor(cf).clamp(0, ncol - 2).to(torch.int64)
     r0 = torch.floor(rf).clamp(0, nrow - 2).to(torch.int64)
     k0 = torch.floor(kf).clamp(0, 4).to(torch.int64)
@@ -470,21 +471,26 @@ def trilinear_vel_4(
     fr = (rf - r0.float()).clamp(0.0, 1.0)
     fk = (kf - k0.float()).clamp(0.0, 1.0)
 
+    om_fc = 1.0 - fc
+    om_fr = 1.0 - fr
+    w_xy = torch.stack((om_fr * om_fc, om_fr * fc, fr * om_fc, fr * fc), dim=1)  # (N, 4)
+
     stride_k = nrow * ncol
     base = k0 * stride_k + r0 * ncol + c0
-    v_sum = torch.zeros((cf.shape[0], 3), dtype=torch.float32, device=cf.device)
-    w_sum = torch.zeros(cf.shape[0], dtype=torch.float32, device=cf.device)
+    if off4 is None:
+        off4 = torch.tensor((0, 1, ncol, ncol + 1), dtype=torch.int64, device=cf.device)
 
-    for dk, wk in ((0, 1.0 - fk), (1, fk)):
-        off_k = base + dk * stride_k
-        for dr, wr in ((0, 1.0 - fr), (1, fr)):
-            off_kr = off_k + dr * ncol
-            wkr = wk * wr
-            for dc, wc in ((0, 1.0 - fc), (1, fc)):
-                v4 = vel_sp[off_kr + dc]
-                w = wkr * wc * v4[:, 3]
-                v_sum.addcmul_(v4[:, :3], w.unsqueeze(1))
-                w_sum.add_(w)
+    # Layer k0 (4 horizontal corners in one gather)
+    v4_0 = vel_sp[base.unsqueeze(1) + off4]  # (N, 4, 4)
+    w0 = (1.0 - fk).unsqueeze(1) * w_xy * v4_0[:, :, 3]  # (N, 4)
+    v_sum = (v4_0[:, :, :3] * w0.unsqueeze(2)).sum(dim=1)
+    w_sum = w0.sum(dim=1)
+
+    # Layer k0 + 1 (4 horizontal corners in one gather)
+    v4_1 = vel_sp[(base + stride_k).unsqueeze(1) + off4]  # (N, 4, 4)
+    w1 = fk.unsqueeze(1) * w_xy * v4_1[:, :, 3]  # (N, 4)
+    v_sum.add_((v4_1[:, :, :3] * w1.unsqueeze(2)).sum(dim=1))
+    w_sum.add_(w1.sum(dim=1))
 
     inv_w = 1.0 / w_sum.clamp(min=1e-8)
     return v_sum[:, 0] * inv_w, v_sum[:, 1] * inv_w, v_sum[:, 2] * inv_w
@@ -607,6 +613,10 @@ class ValleyHalfGPUFlowContext:
         self.act_flat = self.act_f_t.reshape(-1) > 0.5
         self.zone_flat = torch.from_numpy(self.zone_id).to(device).reshape(-1)
         self.is_bedrock_flat = (self.zone_flat == 6) | (self.zone_flat == 9)
+        self.is_alluv_flat = (
+            (self.zone_flat == 1) | (self.zone_flat == 2) | (self.zone_flat == 3)
+            | (self.zone_flat == 7) | (self.zone_flat == 8)
+        )
         self.vvad_flat = torch.from_numpy(vvad_2d).to(device).reshape(-1)
 
         self.z_mid_static = torch.empty((self.stride_k, self.nlay), dtype=torch.float32, device=device)
@@ -614,6 +624,12 @@ class ValleyHalfGPUFlowContext:
             self.z_mid_static[:, k] = 0.5 * (self.botm_t[k - 1] + self.botm_t[k])
 
         self.vel_sp = torch.empty((self.nlay * self.stride_k, 4), dtype=torch.float32, device=device)
+        self.act_s_buf = self.act_f_t.clone()
+        self.off4_t = torch.tensor((0, 1, self.ncol, self.ncol + 1), dtype=torch.int64, device=device)
+        self._k0_t = torch.zeros((), dtype=torch.int64, device=device)
+        self._k1_t = torch.ones((), dtype=torch.int64, device=device)
+        self._k2_t = torch.tensor(2, dtype=torch.int64, device=device)
+        self._k3_t = torch.tensor(3, dtype=torch.int64, device=device)
         self.z_mid_sp = self.z_mid_static.clone()
         self.q_riv_sp = torch.zeros(self.stride_k, dtype=torch.float32, device=device)
 
@@ -644,15 +660,15 @@ class ValleyHalfGPUFlowContext:
         w2 = self.sat_wet_all[qi, 2].reshape(-1)
         self.sat0_wet_sp, self.sat1_wet_sp, self.sat2_wet_sp = w0, w1, w2
 
-        act_s = self.act_f_t.clone()
-        act_s[0] = act_s[0] * self.sat_wet_all[qi, 0].float()
-        act_s[1] = act_s[1] * self.sat_wet_all[qi, 1].float()
-        act_s[2] = act_s[2] * self.sat_wet_all[qi, 2].float()
+        self.act_s_buf[:3].copy_(self.act_f_t[:3])
+        self.act_s_buf[0].mul_(self.sat_wet_all[qi, 0].float())
+        self.act_s_buf[1].mul_(self.sat_wet_all[qi, 1].float())
+        self.act_s_buf[2].mul_(self.sat_wet_all[qi, 2].float())
 
         self.vel_sp[:, 0] = self.vx_all[qi].reshape(-1)
         self.vel_sp[:, 1] = self.vy_all[qi].reshape(-1)
         self.vel_sp[:, 2] = self.vz_all[qi].reshape(-1)
-        self.vel_sp[:, 3] = act_s.reshape(-1)
+        self.vel_sp[:, 3] = self.act_s_buf.reshape(-1)
 
         self.q_riv_sp.zero_()
         self.q_riv_sp[self.riv_rc_t] = self.q_riv_raw[qi]
@@ -676,15 +692,11 @@ class ValleyHalfGPUFlowContext:
         )
         self.k_wet_sp = torch.where(
             w0,
-            torch.zeros(self.stride_k, dtype=torch.int64, device=self.device),
+            self._k0_t,
             torch.where(
                 w1,
-                torch.ones(self.stride_k, dtype=torch.int64, device=self.device),
-                torch.where(
-                    w2,
-                    torch.full((self.stride_k,), 2, dtype=torch.int64, device=self.device),
-                    torch.full((self.stride_k,), 3, dtype=torch.int64, device=self.device),
-                ),
+                self._k1_t,
+                torch.where(w2, self._k2_t, self._k3_t),
             ),
         )
         self.z_mid_sp[:, 0] = 0.5 * (torch.maximum(z_wt, self.botm_t[0] + 0.1) + self.botm_t[0])
@@ -773,26 +785,32 @@ def sample_step_births(
     y_lo: float,
     y_hi: float,
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
-    """Vectorized sampling of (bx, by, bmix, breg) for `cnt` particles at one step."""
+    """Vectorized multinomial sampling of (bx, by, bmix, breg) for `cnt` particles at one step."""
     w_sum = float(w_st.sum())
     probs = w_st / w_sum
-    chosen_s = rng.choice(len(sources), size=cnt, p=probs)
-    uniq_s, inv_s, counts_s = np.unique(chosen_s, return_inverse=True, return_counts=True)
+    counts_s = rng.multinomial(cnt, probs)
     out_x = np.empty(cnt, dtype=np.float32)
     out_y = np.empty(cnt, dtype=np.float32)
     out_m = np.empty(cnt, dtype=np.float32)
     out_r = np.empty(cnt, dtype=np.int8)
-    for ui, s_idx in enumerate(uniq_s):
-        src = sources[int(s_idx)]
+    pos = 0
+    for s_idx in np.nonzero(counts_s)[0].tolist():
+        c_n = int(counts_s[s_idx])
+        src = sources[s_idx]
         xy = src["xy"]
-        c_n = int(counts_s[ui])
-        pick = rng.integers(0, len(xy), size=c_n)
+        n_xy = len(xy)
+        end = pos + c_n
         jitter = float(src.get("jitter_m", 35.0))
-        mask_u = (inv_s == ui)
-        out_x[mask_u] = xy[pick, 0] + rng.normal(0.0, jitter, size=c_n)
-        out_y[mask_u] = xy[pick, 1] + rng.normal(0.0, jitter, size=c_n)
-        out_m[mask_u] = float(src.get("mix_m", 6.0))
-        out_r[mask_u] = int(src.get("src_region", 0))
+        if n_xy == 1:
+            out_x[pos:end] = xy[0, 0] + rng.normal(0.0, jitter, size=c_n)
+            out_y[pos:end] = xy[0, 1] + rng.normal(0.0, jitter, size=c_n)
+        else:
+            pick = rng.integers(0, n_xy, size=c_n)
+            out_x[pos:end] = xy[pick, 0] + rng.normal(0.0, jitter, size=c_n)
+            out_y[pos:end] = xy[pick, 1] + rng.normal(0.0, jitter, size=c_n)
+        out_m[pos:end] = float(src.get("mix_m", 6.0))
+        out_r[pos:end] = int(src.get("src_region", 0))
+        pos = end
     np.clip(out_x, x_lo + 10.0, x_hi - 10.0, out=out_x)
     np.clip(out_y, y_lo + 10.0, y_hi - 10.0, out=out_y)
     return out_x, out_y, out_m, out_r
@@ -1001,7 +1019,10 @@ class RWPTTrackPlan:
         dist: torch.Tensor = state["dist"]
         sreg: torch.Tensor = state["sreg"]
 
-        local_stalled_max = 0
+        local_stalled_max_t = torch.zeros((), dtype=torch.int64, device=device)
+        st5_t = torch.tensor(5, dtype=torch.int8, device=device)
+        st6_t = torch.tensor(6, dtype=torch.int8, device=device)
+        st4_t = torch.tensor(4, dtype=torch.int8, device=device)
         acc_l1 = torch.zeros(N_PIX, dtype=torch.float32, device=device)
         acc_l2 = torch.zeros(N_PIX, dtype=torch.float32, device=device)
         acc_l3 = torch.zeros(N_PIX, dtype=torch.float32, device=device)
@@ -1153,7 +1174,7 @@ class RWPTTrackPlan:
                         kf1, k1i = compute_kf(z3, rc1i, ctx.z_mid_sp, ctx.botm_t, ctx.k_wet_sp)
                         flat1 = k1i * ctx.stride_k + rc1i
 
-                        vx1, vy1, vz1 = trilinear_vel_4(ctx.vel_sp, cf1, rf1, kf1, ctx.nrow, ctx.ncol)
+                        vx1, vy1, vz1 = trilinear_vel_4(ctx.vel_sp, cf1, rf1, kf1, ctx.nrow, ctx.ncol, ctx.off4_t)
                         inv_R1 = 1.0 / r_flat[flat1]
                         half_dt = 0.5 * DT_STD
 
@@ -1170,7 +1191,7 @@ class RWPTTrackPlan:
                         kfm, kmi = compute_kf(zm_ev, rcmi, ctx.z_mid_sp, ctx.botm_t, ctx.k_wet_sp)
                         flatm = kmi * ctx.stride_k + rcmi
 
-                        vx2, vy2, vz2 = trilinear_vel_4(ctx.vel_sp, cfm, rfm, kfm, ctx.nrow, ctx.ncol)
+                        vx2, vy2, vz2 = trilinear_vel_4(ctx.vel_sp, cfm, rfm, kfm, ctx.nrow, ctx.ncol, ctx.off4_t)
                         inv_R2 = 1.0 / r_flat[flatm]
                         vxe = vx2 * inv_R2
                         vye = vy2 * inv_R2
@@ -1218,14 +1239,19 @@ class RWPTTrackPlan:
                         _, kn2 = compute_kf(zn_ev2, rcn2, ctx.z_mid_sp, ctx.botm_t, ctx.k_wet_sp)
                         flat2 = kn2 * ctx.stride_k + rcn2
 
-                        # Lateral no-flow & bedrock reflection (exclude open-boundary outflow particles)
-                        bad_dest = (~oob) & ((~ctx.act_flat[flat2]) | ((~ctx.is_bedrock_flat[flat1]) & ctx.is_bedrock_flat[flat2]))
-                        if bad_dest.any():
-                            xn = torch.where(bad_dest, x3, xn)
-                            yn = torch.where(bad_dest, y3, yn)
-                            cn2 = torch.round((xn - ctx.x0) / ctx.dx).clamp(0, ctx.ncol - 1).to(torch.int64)
-                            rn2 = torch.round((ctx.y0 - yn) / ctx.dy).clamp(0, ctx.nrow - 1).to(torch.int64)
-                            rcn2 = rn2 * ctx.ncol + cn2
+                        # Lateral no-flow, bedrock, & alluvium -> zero-velocity zone=5 canyon-wall reflection
+                        # Prevents fast alluvial (zone 1,2,3,7,8) particles from dispersing sideways into
+                        # stagnant zone=5 canyon walls (e.g. Hoback East), while letting zone=4/5 flow naturally.
+                        bad_dest = (~oob) & (
+                            (~ctx.act_flat[flat2])
+                            | ((~ctx.is_bedrock_flat[flat1]) & ctx.is_bedrock_flat[flat2])
+                            | (ctx.is_alluv_flat[flat1] & (ctx.zone_flat[flat2] == 5))
+                        )
+                        xn = torch.where(bad_dest, x3, xn)
+                        yn = torch.where(bad_dest, y3, yn)
+                        cn2 = torch.round((xn - ctx.x0) / ctx.dx).clamp(0, ctx.ncol - 1).to(torch.int64)
+                        rn2 = torch.round((ctx.y0 - yn) / ctx.dy).clamp(0, ctx.nrow - 1).to(torch.int64)
+                        rcn2 = rn2 * ctx.ncol + cn2
 
                         z_top_cap = ctx.z_top_wet_sp[rcn2]
                         z_bot_cap = ctx.botm_t[5, rcn2] + 0.5
@@ -1237,35 +1263,30 @@ class RWPTTrackPlan:
                         z_sub[idx3] = zn
                         L_sub[idx3] = L3_n
 
-                        if oob.any():
-                            s_sub[idx3[oob]] = 6
+                        s3_cur = torch.where(oob, st6_t, s_sub[idx3])
 
-                        # Verify ZERO active particles stalled in dry L1!
+                        # Verify ZERO active particles stalled in dry L1 (branchless GPU max, 0 per-step sync!)
                         in_dry_l1 = (~oob) & (~ctx.sat0_wet_sp[rcn2]) & (zn >= ctx.botm_t[0, rcn2])
-                        n_dry = int(in_dry_l1.sum().item())
-                        if n_dry > local_stalled_max:
-                            local_stalled_max = n_dry
+                        local_stalled_max_t = torch.maximum(local_stalled_max_t, in_dry_l1.sum())
 
                         # (C) Continuous first-order mass decay: pw *= exp(-k * dt)
                         if self.k_decay_day > 0.0:
                             w_sub[idx3] = w_sub[idx3] * self.decay_factor
 
-                        # (D) Gaining river capture (Q_riv < 0) in L1 -> state 5
+                        # (D) Gaining river capture (Q_riv < 0) in L1 -> state 5 (branchless)
                         qr_p = ctx.q_riv_sp[rcn2]
                         in_l1 = zn >= ctx.botm_t[0, rcn2]
                         gain = (~oob) & (qr_p < -10.0) & in_l1
-                        if gain.any():
-                            p_cap = (1.0 - torch.exp(-(-qr_p / 30000.0).clamp(0.0, 2.0) * (DT_STD / 10.0))).clamp(0.0, 0.85)
-                            cap = gain & (torch.rand(n3, device=device) < p_cap)
-                            if cap.any():
-                                s_sub[idx3[cap]] = 5
+                        p_cap = (1.0 - torch.exp(-(-qr_p / 30000.0).clamp(0.0, 2.0) * (DT_STD / 10.0))).clamp(0.0, 0.85)
+                        cap = gain & (torch.rand(n3, device=device) < p_cap)
+                        s3_cur = torch.where(cap, st5_t, s3_cur)
 
-                        # (E) Optional IST mobile <-> immobile (state 3 <-> state 4)
+                        # (E) Optional IST mobile <-> immobile (state 3 <-> state 4, branchless)
                         if self.use_ist:
-                            alive2 = (s_sub[idx3] == 3)
-                            to_im = alive2 & (torch.rand(n3, device=device) < self.p34)
-                            if to_im.any():
-                                s_sub[idx3[to_im]] = 4
+                            to_im = (s3_cur == 3) & (torch.rand(n3, device=device) < self.p34)
+                            s3_cur = torch.where(to_im, st4_t, s3_cur)
+
+                        s_sub[idx3] = s3_cur
 
                     if self.use_ist:
                         idx4 = torch.nonzero(s_sub == 4, as_tuple=False).squeeze(1)
@@ -1333,7 +1354,7 @@ class RWPTTrackPlan:
 
             flush_slot(cur_slot, cur_yr)
 
-        return local_stalled_max
+        return int(local_stalled_max_t.item())
 
     def run_half1(self, ctx: ValleyHalfGPUFlowContext) -> None:
         if self.empty or self.half2_only:
@@ -2319,11 +2340,13 @@ def fuse_nitrate_submodels(
     tr_utm_3857: Transformer,
     active_flat: np.ndarray,
     ver_nh3: np.ndarray | None = None,
+    est_nh3: np.ndarray | None = None,
 ) -> dict[str, Any]:
     """
     Zero-dilution peak-preserving fusion (np.maximum.at) of Fish Creek, South Park,
     and Hoback Junction nitrate sub-models onto the 360x480 EPSG:3857 valley grid.
-    Optionally also fuses South Park NH3 into `ver_nh3` when provided.
+    When `ver_nh3` / `est_nh3` are provided, also fuses all 4 explicit South Park NH3
+    horizons (`l1`, `l2`, `l3`, `ws`) cleanly with ZERO L1->WS copy artifact.
     """
     # 1A) Fish Creek Nitrate (gpu_fish_creek_n.npz) — 1995..2036 (slots 80..131), strip 0.14 mg/L bg
     with np.load(FC_NPZ) as fc:
@@ -2358,30 +2381,45 @@ def fuse_nitrate_submodels(
     print(f"  Fused gpu_fish_creek_n.npz (1995-2036, bg 0.14 stripped) | 1995={ver_no3[80,0].max():.2f}, 2026={ver_no3[111,0].max():.3f} mg/L")
 
     # 1B) South Park Nitrate & Ammonia (gpu_south_park_n.npz) — 1990..2036 (slots 75..131)
+    # Pool ALL 4 explicit horizons (l1, l2, l3, ws) for BOTH ver and est, and BOTH NO3 and NH3!
     with np.load(SP_NPZ) as sp:
         sp_valid, sp_p38 = build_submodel_p38_map(sp["xc_50"], sp["yc_50"], tr_utm_3857, active_flat)
         sp_bbox_utm = (float(sp["x_min"]), float(sp["y_min"]), float(sp["x_max"]), float(sp["y_max"]))
-        sp_no3_ref = float(sp["conc_no3_l1_a"][147].max())
-        sp_nh3_ref = float(sp["conc_nh3_l1_a"][147].max())
-        sp_w = sp["well_screen_weights"].astype(np.float32)
-        w0_sp, w1_sp, w2_sp = sp_w[0], sp_w[1], sp_w[2]
-        w2_ok = w2_sp > 0.05
+
+        sp_no3_v26_l1 = np.maximum(sp["conc_no3_ver_l1_a"][147].astype(np.float32), 0.0)
+        sp_no3_e26_l1 = np.maximum(sp["conc_no3_est_l1_a"][147].astype(np.float32), 0.0)
+        sp_no3_v26_ws = np.maximum(sp["conc_no3_ver_ws_a"][147].astype(np.float32), 0.0)
+        sp_nh3_v26_l1 = np.maximum(sp["conc_nh3_ver_l1_a"][147].astype(np.float32), 0.0)
+        sp_nh3_v26_ws = np.maximum(sp["conc_nh3_ver_ws_a"][147].astype(np.float32), 0.0)
+
+        sp_no3_ver_ref = float(sp_no3_v26_l1.max())
+        sp_no3_hol_ref = float((sp_no3_v26_l1 + sp_no3_e26_l1).max())
+        sp_no3_ws_ref = float(sp_no3_v26_ws.max())
+        sp_nh3_ver_l1_ref = float(sp_nh3_v26_l1.max())
+        sp_nh3_ver_ws_ref = float(sp_nh3_v26_ws.max())
+
+        # Exact SP-only 2026 Q4 pooled area checks (no FC corner overlap)
+        sp_only_no3_ws_26 = np.zeros((NY, NX), dtype=np.float32)
+        max_pool_sub_to_3857(sp_only_no3_ws_26, sp_no3_v26_ws, sp_valid, sp_p38)
+        sp_only_no3_ws_area_gt2_km2 = float((sp_only_no3_ws_26 >= 2.0).sum() * PIXEL_AREA_KM2)
+        sp_only_nh3_l1_26 = np.zeros((NY, NX), dtype=np.float32)
+        max_pool_sub_to_3857(sp_only_nh3_l1_26, sp_nh3_v26_l1, sp_valid, sp_p38)
+        sp_only_nh3_area_gt05_km2 = float((sp_only_nh3_l1_26 >= 0.5).sum() * PIXEL_AREA_KM2)
 
         def sp_fuse_step(slot: int, qidx: int, sfx: str) -> None:
-            l1 = sp[f"conc_no3_l1_{sfx}"][qidx].astype(np.float32)
-            l2 = sp[f"conc_no3_l2_{sfx}"][qidx].astype(np.float32)
-            ws = sp[f"conc_no3_ws_{sfx}"][qidx].astype(np.float32)
-            l3 = np.where(
-                w2_ok,
-                np.clip((ws - w0_sp * l1 - w1_sp * l2) / np.maximum(w2_sp, 1e-6), 0.0, np.maximum(l1, l2)),
-                0.0,
-            )
-            for h, arr in enumerate((l1, l2, l3, ws)):
-                max_pool_sub_to_3857(ver_no3[slot, h], arr, sp_valid, sp_p38)
+            for h, hkey in enumerate(("l1", "l2", "l3", "ws")):
+                v_no3 = np.maximum(sp[f"conc_no3_ver_{hkey}_{sfx}"][qidx].astype(np.float32), 0.0)
+                e_no3 = np.maximum(sp[f"conc_no3_est_{hkey}_{sfx}"][qidx].astype(np.float32), 0.0)
+                max_pool_sub_to_3857(ver_no3[slot, h], v_no3, sp_valid, sp_p38)
+                max_pool_sub_to_3857(est_no3[slot, h], e_no3, sp_valid, sp_p38)
             if ver_nh3 is not None:
-                nh3 = sp[f"conc_nh3_l1_{sfx}"][qidx].astype(np.float32)
-                max_pool_sub_to_3857(ver_nh3[slot, 0], nh3, sp_valid, sp_p38)
-                max_pool_sub_to_3857(ver_nh3[slot, 3], nh3, sp_valid, sp_p38)
+                for h, hkey in enumerate(("l1", "l2", "l3", "ws")):
+                    v_nh3 = np.maximum(sp[f"conc_nh3_ver_{hkey}_{sfx}"][qidx].astype(np.float32), 0.0)
+                    max_pool_sub_to_3857(ver_nh3[slot, h], v_nh3, sp_valid, sp_p38)
+            if est_nh3 is not None:
+                for h, hkey in enumerate(("l1", "l2", "l3", "ws")):
+                    e_nh3 = np.maximum(sp[f"conc_nh3_est_{hkey}_{sfx}"][qidx].astype(np.float32), 0.0)
+                    max_pool_sub_to_3857(est_nh3[slot, h], e_nh3, sp_valid, sp_p38)
 
         for yr in range(1990, 2027):
             sp_fuse_step(yr - START_YEAR, (yr - 1990) * 4 + 3, "a")
@@ -2389,8 +2427,16 @@ def fuse_nitrate_submodels(
             q = (yr - 1990) * 4 + 3
             sp_fuse_step(112 + i, q, "a")
             sp_fuse_step(122 + i, q, "b")
-    nh3_msg = f", NH3={ver_nh3[111,0].max():.3f}" if ver_nh3 is not None else ""
-    print(f"  Fused gpu_south_park_n.npz (1990-2036) | 1990 NO3={ver_no3[75,0].max():.2f} | 2026 NO3={ver_no3[111,0].max():.3f}{nh3_msg} mg/L")
+    nh3_msg = (
+        f", NH3_L1={ver_nh3[111,0].max():.3f}, NH3_WS={ver_nh3[111,3].max():.3f}"
+        if ver_nh3 is not None
+        else ""
+    )
+    print(
+        f"  Fused gpu_south_park_n.npz (1990-2036, 4 explicit horizons ver+est) | "
+        f"1990 NO3={ver_no3[75,0].max():.2f} | 2026 NO3_L1={ver_no3[111,0].max():.3f}, "
+        f"NO3_WS={ver_no3[111,3].max():.3f}{nh3_msg} mg/L"
+    )
 
     # 1C) Hoback Junction Nitrate (gpu_hoback_nitrate.npz) — 1955..2036 (slots 40..131), excess NO3-N (no 0.14 bg!)
     with np.load(HB_NPZ) as hb:
@@ -2455,8 +2501,15 @@ def fuse_nitrate_submodels(
         "sp_bbox_utm": sp_bbox_utm,
         "hb_bbox_utm": hb_bbox_utm,
         "fc_ref": fc_ref,
-        "sp_no3_ref": sp_no3_ref,
-        "sp_nh3_ref": sp_nh3_ref,
+        "sp_no3_ref": sp_no3_ver_ref,
+        "sp_no3_ver_ref": sp_no3_ver_ref,
+        "sp_no3_hol_ref": sp_no3_hol_ref,
+        "sp_no3_ws_ref": sp_no3_ws_ref,
+        "sp_nh3_ref": sp_nh3_ver_l1_ref,
+        "sp_nh3_ver_l1_ref": sp_nh3_ver_l1_ref,
+        "sp_nh3_ver_ws_ref": sp_nh3_ver_ws_ref,
+        "sp_only_no3_ws_area_gt2_km2": sp_only_no3_ws_area_gt2_km2,
+        "sp_only_nh3_area_gt05_km2": sp_only_nh3_area_gt05_km2,
         "hb_ver_l1_ref": hb_ver_l1_ref,
         "hb_hol_l1_ref": hb_hol_l1_ref,
         "hb_ver_ws_ref": hb_ver_ws_ref,
@@ -2574,7 +2627,19 @@ def build_nitrate_sources(
 
     no3_ver_sources: list[dict[str, Any]] = []
     # 1) Unsewered WSEO DOM wells outside FC, SP, & HB (true historical priority date >= 1915!)
+    # Detect stacked 40-acre PLSS QQ centroids (>= 4 wells at identical rounded lon/lat) on low-K
+    # zones (4, 5, 6, 9) and apply true 40-acre QQ spatial spread (jitter_m=180 m) to prevent
+    # artificial single-cell stacking spikes (e.g. 16 wells at (-110.74026, 43.53618) in zone 5).
+    plss_counts: dict[tuple[float, float], int] = {}
+    for w in catalog["unsewered_dom_wells"]:
+        ux, uy = tr_wgs_utm.transform(w["lon"], w["lat"])
+        if not (x_lo < ux < x_hi and y_lo < uy < y_hi) or in_fc_sp_or_hb(ux, uy):
+            continue
+        key_ll = (round(float(w["lon"]), 4), round(float(w["lat"]), 4))
+        plss_counts[key_ll] = plss_counts.get(key_ll, 0) + 1
+
     dom_cohorts: dict[tuple[int, int], list[tuple[float, float]]] = {}
+    dom_cohorts_plss_lowk: dict[tuple[int, int], list[tuple[float, float]]] = {}
     for w in catalog["unsewered_dom_wells"]:
         ux, uy = tr_wgs_utm.transform(w["lon"], w["lat"])
         if not (x_lo < ux < x_hi and y_lo < uy < y_hi):
@@ -2584,7 +2649,14 @@ def build_nitrate_sources(
         sy = max(1915, min(2026, int(w["year"])))
         sy_bin = (sy // 2) * 2
         ey = int(w["sewer_cutoff_year"]) if w["sewer_cutoff_year"] else 2037
-        dom_cohorts.setdefault((sy_bin, ey), []).append((ux, uy))
+        c_mf = int(np.clip(round((ux - xc[0]) / 100.0), 0, len(xc) - 1))
+        r_mf = int(np.clip(round((yc[0] - uy) / 100.0), 0, len(yc) - 1))
+        z_dom = int(zone0[r_mf, c_mf])
+        key_ll = (round(float(w["lon"]), 4), round(float(w["lat"]), 4))
+        if z_dom in (4, 5, 6, 9) and plss_counts.get(key_ll, 0) >= 4:
+            dom_cohorts_plss_lowk.setdefault((sy_bin, ey), []).append((ux, uy))
+        else:
+            dom_cohorts.setdefault((sy_bin, ey), []).append((ux, uy))
     for (sy_bin, ey), pts in dom_cohorts.items():
         no3_ver_sources.append({
             "xy": np.array(pts, dtype=np.float64),
@@ -2594,6 +2666,17 @@ def build_nitrate_sources(
             "scen_b_mult": 0.45,
             "jitter_m": 40.0,
             "mix_m": 8.0,
+            "src_region": 0,
+        })
+    for (sy_bin, ey), pts in dom_cohorts_plss_lowk.items():
+        no3_ver_sources.append({
+            "xy": np.array(pts, dtype=np.float64),
+            "weight": len(pts) * 14.5 * 0.40,
+            "start_year": float(sy_bin),
+            "end_year": float(ey),
+            "scen_b_mult": 0.45,
+            "jitter_m": 220.0,
+            "mix_m": 10.0,
             "src_region": 0,
         })
 
@@ -2626,10 +2709,11 @@ def build_nitrate_sources(
                 jitter_u = 45.0
                 mix_u = 8.0
             else:
-                # True low-K moraine/till UIC (ne=0.10-0.15): distribute over 130 m footprint;
-                # w_scale=0.50 for moderate (Wildlife Art Museum ~4.4 mg/L) and 0.25 for high stagnant till (Flat Creek Motel ~12 mg/L)
+                # True low-K moraine/till UIC (ne=0.12-0.18): distribute over 130 m footprint;
+                # w_scale=0.50 for moderate (Wildlife Art Museum ~4.4 mg/L) and 0.12 for high stagnant till
+                # (Flat Creek Motel ~312 g N/d -> ~5.8 mg/L in 2026, realistic 14-unit seasonal motel)
                 xy_u = sample_local_active_footprint(ux, uy, 130.0, xc, yc, idom0)
-                w_scale = 0.25 if u["load_tier"] == "high" else 0.50
+                w_scale = 0.12 if u["load_tier"] == "high" else 0.50
                 jitter_u = 95.0
                 mix_u = 12.0
         else:
@@ -2648,32 +2732,39 @@ def build_nitrate_sources(
             "src_region": 0,
         })
 
-    # 3) WYPDES outside HB (Fish Hatchery 1958; SRMHP MBR WY0095320 is inside HB sub-model!)
+    # 3) WYPDES outside HB (Fish Hatchery 1958 is a surface-water raceway with minor pond seepage;
+    #    SRMHP MBR WY0095320 is inside HB sub-model!)
     for wy in catalog["wypdes"]:
         if "nitrate" not in wy["contaminants"] or wy["modeled_in"] != "valley_rwpt" or not wy["mf6_active"]:
             continue
         ux, uy = tr_wgs_utm.transform(wy["lon"], wy["lat"])
         if in_hb(ux, uy):
             continue
+        is_hatchery = wy["permit_no"] == "WY0000019"
         no3_ver_sources.append({
-            "xy": np.array([[ux, uy]], dtype=np.float64),
-            "weight": 1800.0 if wy["permit_no"] == "WY0095320" else 600.0,
+            "xy": sample_local_active_footprint(ux, uy, 120.0, xc, yc, idom0) if is_hatchery else np.array([[ux, uy]], dtype=np.float64),
+            "weight": 1800.0 if wy["permit_no"] == "WY0095320" else (180.0 if is_hatchery else 600.0),
             "start_year": float(wy["start_year"]),
             "end_year": 2037.0,
-            "scen_b_mult": 0.60,
-            "jitter_m": 45.0,
-            "mix_m": 8.0,
+            "scen_b_mult": 0.50 if is_hatchery else 0.60,
+            "jitter_m": 90.0 if is_hatchery else 45.0,
+            "mix_m": 10.0 if is_hatchery else 8.0,
             "src_region": 0,
         })
 
-    # 4) 3 Golf Courses outside Fish Creek (true opened_year: 1964 JH Golf, 2004 3 Creek, 2007 Sporting Club)
+    # 4) Golf Courses outside Fish Creek (true opened_year: 1964 JH Golf, 2004 3 Creek, 2007 Sporting Club)
+    # Clip any overlap with SP_50m (3 Creek Ranch has ~69% east of x=514000 owned by gpu_south_park_n Tag 4!)
     for gc_item in catalog["golf_courses"]:
         if gc_item["nitrate_modeled_in"] != "valley_rwpt":
             continue
         pts_gc = sample_polygon_utm_cells(gc_item["coords"], tr_wgs_utm, xc, yc, idom0)
+        pts_out = [(float(x), float(y)) for x, y in pts_gc if not in_sp(float(x), float(y))]
+        if not pts_out:
+            continue
+        frac_out = len(pts_out) / max(len(pts_gc), 1)
         no3_ver_sources.append({
-            "xy": pts_gc,
-            "weight": float(gc_item["acres_irrigated"]) * 9.5,
+            "xy": np.array(pts_out, dtype=np.float64),
+            "weight": float(gc_item["acres_irrigated"]) * 9.5 * frac_out,
             "start_year": float(gc_item["opened_year"]),
             "end_year": 2037.0,
             "scen_b_mult": 0.50,
@@ -2695,7 +2786,8 @@ def build_nitrate_sources(
         "src_region": 0,
     })
 
-    # 6) SP Pre-1990 Verified Bridge: WWTP Lagoons (1978..1989.99, src_region=1)
+    # 6) SP Pre-1990 Verified Bridges (src_region=1, end_year=1990.0):
+    #    (a) WWTP Lagoons (1978..1989.99)
     for pts_cell, cell_frac in sp_lagoon_parts:
         no3_ver_sources.append({
             "xy": pts_cell,
@@ -2708,6 +2800,45 @@ def build_nitrate_sources(
             "mix_m": 6.0,
             "src_region": 1,
         })
+    #    (b) S. Hwy 89 / Pub Place / O Bar B / SP Village / Big Trails septics (1960..1989.99)
+    h89_b = bridge_sp["hwy89_septics"]
+    h89_wtot = sum(float(sc["weight"]) for sc in h89_b["subclusters"])
+    for sc in h89_b["subclusters"]:
+        ux, uy = tr_wgs_utm.transform(sc["center"][0], sc["center"][1])
+        no3_ver_sources.append({
+            "xy": np.array([[ux, uy]], dtype=np.float64),
+            "annual_rate_by_year": h89_b["load_g_n_day_by_year"],
+            "rate_scale": float(sc["weight"]) / h89_wtot,
+            "start_year": float(h89_b["start_year"]),
+            "end_year": 1990.0,
+            "scen_b_mult": 0.0,
+            "jitter_m": float(sc.get("radius_m", 160.0)) * 0.5,
+            "mix_m": 6.0,
+            "src_region": 1,
+        })
+    #    (c) South Park unsewered WSEO DOM wells (1956..1989.99, synced to Tag 3 1990 handoff)
+    sp_dom_b = bridge_sp.get("sp_unsewered_doms")
+    if sp_dom_b is not None:
+        sp_dom_pts = []
+        for w in catalog["unsewered_dom_wells"]:
+            ux, uy = tr_wgs_utm.transform(w["lon"], w["lat"])
+            if not (in_sp(ux, uy) and x_lo < ux < x_hi and y_lo < uy < y_hi):
+                continue
+            sy = int(w["year"])
+            ey = int(w["sewer_cutoff_year"]) if w.get("sewer_cutoff_year") else 2037
+            if sy <= 1990 and ey > 1989:
+                sp_dom_pts.append((ux, uy))
+        if sp_dom_pts:
+            no3_ver_sources.append({
+                "xy": np.array(sp_dom_pts, dtype=np.float64),
+                "annual_rate_by_year": sp_dom_b["load_g_n_day_by_year"],
+                "start_year": float(sp_dom_b["start_year"]),
+                "end_year": 1990.0,
+                "scen_b_mult": 0.0,
+                "jitter_m": 45.0,
+                "mix_m": 8.0,
+                "src_region": 1,
+            })
 
     # 7) FC Pre-1995 Verified Bridges: TVWSD (1969), APWSD (1972), Teton Pines (1987) (src_region=2)
     for bkey in ("tvwsd_uic", "apwsd_uic"):
@@ -2802,22 +2933,57 @@ def build_nitrate_sources(
                 "mix_m": 6.0,
                 "src_region": rtag,
             })
-    # SP Pre-1990 Estimated Bridge: S. Hwy 89 septics (1960..1989.99, src_region=1)
-    h89_b = bridge_sp["hwy89_septics"]
-    h89_wtot = sum(float(sc["weight"]) for sc in h89_b["subclusters"])
-    for sc in h89_b["subclusters"]:
-        ux, uy = tr_wgs_utm.transform(sc["center"][0], sc["center"][1])
-        no3_est_sources.append({
-            "xy": np.array([[ux, uy]], dtype=np.float64),
-            "annual_rate_by_year": h89_b["load_g_n_day_by_year"],
-            "rate_scale": float(sc["weight"]) / h89_wtot,
-            "start_year": float(h89_b["start_year"]),
-            "end_year": 1990.0,
-            "scen_b_mult": 0.0,
-            "jitter_m": float(sc.get("radius_m", 160.0)) * 0.5,
-            "mix_m": 6.0,
-            "src_region": 1,
-        })
+    # SP Pre-1990 Estimated Bridge: sp_ag_elk (Elk Feedground + Irrigated Ag + Flat Creek Urban Margin, src_region=1)
+    sp_ag_b = bridge_sp.get("sp_ag_elk")
+    if sp_ag_b is not None:
+        comps = sp_ag_b.get("components") or {}
+        sp_mf_mask = (
+            (UX_mf >= sp_bbox_utm[0]) & (UX_mf <= sp_bbox_utm[2])
+            & (UY_mf >= sp_bbox_utm[1]) & (UY_mf <= sp_bbox_utm[3])
+            & (idom0 > 0)
+        )
+        elk_c = comps.get("elk_feedground")
+        if elk_c is not None:
+            sp_elk_xy = sample_polygon_utm_cells(elk_c["coords"], tr_wgs_utm, xc, yc, idom0)
+            no3_est_sources.append({
+                "xy": sp_elk_xy,
+                "annual_rate_by_year": elk_c["load_g_n_day_by_year"],
+                "seasonal_weights": elk_c.get("seasonal_weights"),
+                "start_year": 1915.0,
+                "end_year": 1990.0,
+                "scen_b_mult": 0.0,
+                "jitter_m": 55.0,
+                "mix_m": 6.0,
+                "src_region": 1,
+            })
+        ag_c = comps.get("irrigated_ag")
+        if ag_c is not None:
+            si_r, si_c = np.nonzero(sp_mf_mask & irrig_mask)
+            if len(si_r) > 0:
+                sp_irrig_xy = np.column_stack([xc[si_c], yc[si_r]])
+                no3_est_sources.append({
+                    "xy": sp_irrig_xy,
+                    "annual_rate_by_year": ag_c["load_g_n_day_by_year"],
+                    "start_year": 1915.0,
+                    "end_year": 1990.0,
+                    "scen_b_mult": 0.0,
+                    "jitter_m": 55.0,
+                    "mix_m": 6.0,
+                    "src_region": 1,
+                })
+        urb_c = comps.get("flat_creek_urban_margin")
+        if urb_c is not None:
+            sp_urb_xy = sample_polygon_utm_cells(urb_c["coords"], tr_wgs_utm, xc, yc, idom0)
+            no3_est_sources.append({
+                "xy": sp_urb_xy,
+                "annual_rate_by_year": urb_c["load_g_n_day_by_year"],
+                "start_year": 1915.0,
+                "end_year": 1990.0,
+                "scen_b_mult": 0.0,
+                "jitter_m": 50.0,
+                "mix_m": 6.0,
+                "src_region": 1,
+            })
     # FC Pre-1995 Estimated Bridges: Livestock (1915..1994), West Bank Septics (1955..1994), Lawns (1965..1994)
     no3_est_sources.append({
         "xy": fc_live_xy,
@@ -2852,6 +3018,255 @@ def build_nitrate_sources(
         "src_region": 2,
     })
     return no3_ver_sources, no3_est_sources
+
+
+def build_sp_lagoon_parts(
+    catalog: dict[str, Any],
+    grid: Any,
+    gmap: dict[str, Any],
+) -> list[tuple[np.ndarray, float]]:
+    """Sample South Park WWTP lagoon cells weighted by cell load weights."""
+    tr_wgs_utm = gmap["tr_wgs_utm"]
+    xc = grid["xc"].astype(np.float64)
+    yc = grid["yc"].astype(np.float64)
+    idom0 = grid["idomain"][0]
+    lagoon_cells = catalog["bridge_sources"]["south_park_pre1990"]["sources"]["wwtp_lagoons"]["lagoon_cells_wgs84"]
+    w_tot = sum(float(c["weight"]) for c in lagoon_cells)
+    out: list[tuple[np.ndarray, float]] = []
+    for lc in lagoon_cells:
+        lon0, lon1 = float(lc["lon_min"]), float(lc["lon_max"])
+        lat0, lat1 = float(lc["lat_min"]), float(lc["lat_max"])
+        coords = [[lon0, lat0], [lon1, lat0], [lon1, lat1], [lon0, lat1], [lon0, lat0]]
+        pts = sample_polygon_utm_cells(coords, tr_wgs_utm, xc, yc, idom0)
+        out.append((pts, float(lc["weight"]) / w_tot))
+    return out
+
+
+def build_ammonia_sources(
+    catalog: dict[str, Any],
+    grid: Any,
+    gmap: dict[str, Any],
+    ref_wt: dict[str, np.ndarray],
+    sp_bbox_utm: tuple[float, float, float, float],
+    sp_lagoon_parts: list[tuple[np.ndarray, float]] | None = None,
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """
+    Shared 112-year Ammonia (NH3-N, cid=2) verified & estimated source schedules
+    used identically by `main()` and `reconcile_south_park_only()`.
+    Excludes South Park (`sp_bbox_utm`) post-1990 for BOTH `ver` and `est` (owned by
+    `gpu_south_park_n.npz`), while providing pre-1990 `src_region=1` bridges synced to
+    the 1989 -> 1990 South Park NH3 handoff.
+    """
+    tr_wgs_utm = gmap["tr_wgs_utm"]
+    xc = grid["xc"].astype(np.float64)
+    yc = grid["yc"].astype(np.float64)
+    idom0 = grid["idomain"][0]
+    zone0 = grid["zone_id"][0]
+    irrig_mask = grid["irrig_mask"].astype(bool)
+    x_lo, x_hi = float(xc[0] + 50.0), float(xc[-1] - 50.0)
+    y_lo, y_hi = float(yc[-1] + 50.0), float(yc[0] - 50.0)
+    alluv_mf = (idom0 > 0) & np.isin(zone0, [1, 2, 3, 7, 8])
+    d_vad_ft_2d = ref_wt["d_vad_ft_2d"]
+
+    census_pop = catalog["census_teton_county"]["by_year"]
+    bridge_sp = catalog["bridge_sources"]["south_park_pre1990"]["sources"]
+    anchors_by_id = {a["id"]: a for a in catalog["anchors"]}
+    landscape_by_id = {s["id"]: s for s in catalog["historic_landscape_sources"]}
+
+    if sp_lagoon_parts is None:
+        sp_lagoon_parts = build_sp_lagoon_parts(catalog, grid, gmap)
+
+    def in_sp(ux: float, uy: float) -> bool:
+        return (sp_bbox_utm[0] <= ux <= sp_bbox_utm[2]) and (sp_bbox_utm[1] <= uy <= sp_bbox_utm[3])
+
+    sew78 = anchors_by_id["toj_pre1978_sewer"]
+    sew78_ux, sew78_uy = tr_wgs_utm.transform(sew78["lon"], sew78["lat"])
+    sew78_xy = np.array([[sew78_ux, sew78_uy]], dtype=np.float64)
+    pop_1977 = float(census_pop["1977"])
+    sew78_mult = {
+        str(y): (float(census_pop[str(y)]) / pop_1977 if 1919 <= y <= 1977 else 0.0)
+        for y in range(1915, 2037)
+    }
+
+    elk_src = landscape_by_id["elk_refuge_feedground"]
+    elk_xy = sample_polygon_utm_cells(elk_src["coords"], tr_wgs_utm, xc, yc, idom0, extra_mask=alluv_mf)
+    wwtp_b = bridge_sp["wwtp_lagoons"]
+
+    nh3_ver_sources: list[dict[str, Any]] = []
+    for u in catalog["uics"]:
+        if "ammonia" not in u["contaminants"] or u["modeled_in"] != "valley_rwpt" or not u["mf6_active"]:
+            continue
+        ux, uy = tr_wgs_utm.transform(u["lon"], u["lat"])
+        if in_sp(ux, uy):
+            continue
+        nh3_ver_sources.append({
+            "xy": np.array([[ux, uy]], dtype=np.float64),
+            "weight": 1400.0 if u["load_tier"] == "high" else 320.0,
+            "start_year": float(u["start_year"]),
+            "end_year": float(u["end_year"]),
+            "scen_b_mult": 0.40,
+            "jitter_m": 40.0,
+            "mix_m": 5.0,
+            "src_region": 0,
+        })
+    for wy in catalog["wypdes"]:
+        if wy["permit_no"] == "WY0095320":
+            ux, uy = tr_wgs_utm.transform(wy["lon"], wy["lat"])
+            nh3_ver_sources.append({
+                "xy": np.array([[ux, uy]], dtype=np.float64),
+                "weight": 1100.0,
+                "start_year": float(wy["start_year"]),
+                "end_year": 2037.0,
+                "scen_b_mult": 0.45,
+                "jitter_m": 40.0,
+                "mix_m": 5.0,
+                "src_region": 0,
+            })
+    # Pre-1978 Town Flat Creek raw sewage NH3 (1919..1977 -> shuts off at 1978.0!)
+    nh3_ver_sources.append({
+        "xy": sew78_xy,
+        "weight": 5400.0,
+        "mult_by_year": sew78_mult,
+        "start_year": 1919.0,
+        "end_year": 1978.0,
+        "scen_b_mult": 0.0,
+        "jitter_m": 55.0,
+        "mix_m": 5.0,
+        "src_region": 0,
+    })
+    # SP Pre-1990 WWTP Lagoon NH3 Bridge (1978..1989.99, calibrated smoothly to 1990 SP handoff, src_region=1)
+    for pts_cell, cell_frac in sp_lagoon_parts:
+        nh3_ver_sources.append({
+            "xy": pts_cell,
+            "annual_rate_by_year": wwtp_b["load_g_n_day_by_year"],
+            "rate_scale": 8.5 * cell_frac,
+            "start_year": 1978.0,
+            "end_year": 1990.0,
+            "scen_b_mult": 0.0,
+            "jitter_m": 28.0,
+            "mix_m": 4.5,
+            "src_region": 1,
+        })
+
+    # Estimated ammonia: shallow-WT unsewered WSEO DOM outside SP + pre-1990 SP bridges + pre-1975 settlements + Elk Refuge
+    nh3_est_sources: list[dict[str, Any]] = []
+    sh_dom_cohorts_out: dict[tuple[int, int], list[tuple[float, float]]] = {}
+    sh_dom_cohorts_sp_pre90: dict[tuple[int, int], list[tuple[float, float]]] = {}
+    for w in catalog["unsewered_dom_wells"]:
+        ux, uy = tr_wgs_utm.transform(w["lon"], w["lat"])
+        if not (x_lo < ux < x_hi and y_lo < uy < y_hi):
+            continue
+        c_i = int(np.clip(round((ux - xc[0]) / 100.0), 0, len(xc) - 1))
+        r_i = int(np.clip(round((yc[0] - uy) / 100.0), 0, len(yc) - 1))
+        if d_vad_ft_2d[r_i, c_i] < 14.0 and idom0[r_i, c_i] > 0:
+            sy = max(1915, min(2026, int(w["year"])))
+            sy_bin = (sy // 4) * 4
+            ey = int(w["sewer_cutoff_year"]) if w.get("sewer_cutoff_year") else 2037
+            if in_sp(ux, uy):
+                # SP est is owned by gpu_south_park_n post-1990 -> pre-1990 src_region=1 bridge ONLY!
+                if sy < 1990:
+                    ey_sp = min(ey, 1990)
+                    if sy_bin < ey_sp:
+                        sh_dom_cohorts_sp_pre90.setdefault((sy_bin, ey_sp), []).append((ux, uy))
+                continue
+            sh_dom_cohorts_out.setdefault((sy_bin, ey), []).append((ux, uy))
+    for (sy_bin, ey), pts in sh_dom_cohorts_out.items():
+        nh3_est_sources.append({
+            "xy": np.array(pts, dtype=np.float64),
+            "weight": len(pts) * 85.0,
+            "start_year": float(sy_bin),
+            "end_year": float(ey),
+            "scen_b_mult": 0.50,
+            "jitter_m": 45.0,
+            "mix_m": 4.0,
+            "src_region": 0,
+        })
+    for (sy_bin, ey_sp), pts in sh_dom_cohorts_sp_pre90.items():
+        nh3_est_sources.append({
+            "xy": np.array(pts, dtype=np.float64),
+            "weight": len(pts) * 45.0,
+            "start_year": float(sy_bin),
+            "end_year": float(ey_sp),
+            "scen_b_mult": 0.0,
+            "jitter_m": 45.0,
+            "mix_m": 4.0,
+            "src_region": 1,
+        })
+
+    # SP Pre-1990 Estimated NH3 Bridge: sp_ag_elk shallow NH3 (Elk Feedground + shallow SP irrigated ag, src_region=1)
+    sp_ag_b = bridge_sp.get("sp_ag_elk")
+    if sp_ag_b is not None:
+        comps = sp_ag_b.get("components") or {}
+        elk_c = comps.get("elk_feedground")
+        if elk_c is not None:
+            sp_elk_xy = sample_polygon_utm_cells(elk_c["coords"], tr_wgs_utm, xc, yc, idom0)
+            nh3_est_sources.append({
+                "xy": sp_elk_xy,
+                "weight": float(elk_c.get("nh3_shallow_g_n_day_1990", 140.0)),
+                "seasonal_weights": elk_c.get("seasonal_weights"),
+                "start_year": 1915.0,
+                "end_year": 1990.0,
+                "scen_b_mult": 0.0,
+                "jitter_m": 55.0,
+                "mix_m": 4.0,
+                "src_region": 1,
+            })
+        UX_mf, UY_mf = np.meshgrid(xc, yc)
+        sp_sh_ag = (
+            (UX_mf >= sp_bbox_utm[0]) & (UX_mf <= sp_bbox_utm[2])
+            & (UY_mf >= sp_bbox_utm[1]) & (UY_mf <= sp_bbox_utm[3])
+            & (idom0 > 0) & irrig_mask & (d_vad_ft_2d < 14.0)
+        )
+        sa_r, sa_c = np.nonzero(sp_sh_ag)
+        if len(sa_r) > 0:
+            nh3_est_sources.append({
+                "xy": np.column_stack([xc[sa_c], yc[sa_r]]),
+                "weight": 120.0,
+                "start_year": 1915.0,
+                "end_year": 1990.0,
+                "scen_b_mult": 0.0,
+                "jitter_m": 55.0,
+                "mix_m": 4.0,
+                "src_region": 1,
+            })
+
+    for s in catalog["historic_unrecorded_settlements"]:
+        pts_s = sample_polygon_utm_cells(s["coords"], tr_wgs_utm, xc, yc, idom0)
+        sh_pts = []
+        for x, y in pts_s:
+            c_i = int(np.clip(round((x - xc[0]) / 100.0), 0, len(xc) - 1))
+            r_i = int(np.clip(round((yc[0] - y) / 100.0), 0, len(yc) - 1))
+            if d_vad_ft_2d[r_i, c_i] < 16.0:
+                sh_pts.append((float(x), float(y)))
+        if sh_pts:
+            cx_u, cy_u = tr_wgs_utm.transform(s["center"][0], s["center"][1])
+            is_sp_reg = in_sp(cx_u, cy_u)
+            end_y = float(s["end_year"]) + 1.0
+            if is_sp_reg:
+                end_y = min(end_y, 1990.0)
+            nh3_est_sources.append({
+                "xy": np.array(sh_pts, dtype=np.float64),
+                "weight": 750.0 * float(s["weight_share"]) * 18.0,
+                "mult_by_year": s["activity_by_year"],
+                "start_year": float(s["start_year"]),
+                "end_year": end_y,
+                "scen_b_mult": 0.0,
+                "jitter_m": 45.0,
+                "mix_m": 4.0,
+                "src_region": 1 if is_sp_reg else 0,
+            })
+    nh3_est_sources.append({
+        "xy": elk_xy,
+        "weight": 900.0,
+        "seasonal_weights": elk_src["seasonal_weights"],
+        "start_year": 1915.0,
+        "end_year": 2037.0,
+        "scen_b_mult": 1.0,
+        "jitter_m": 60.0,
+        "mix_m": 4.0,
+        "src_region": 0,
+    })
+    return nh3_ver_sources, nh3_est_sources
 
 
 def compute_hoback_parity_entry(
@@ -3249,6 +3664,513 @@ def reconcile_nitrate_only(tier2_fmt: str = "VPH2") -> None:
     )
 
 
+def reconcile_south_park_only(tier2_fmt: str = "VPH2") -> None:
+    """
+    Fast Wave 2 reconciliation path (--reconcile-south-park-only):
+      1. Fuse Fish Creek + South Park (4 explicit horizons ver+est, NO3+NH3) + Hoback Junction
+      2. Run ONLY 4 GPU plans across Half 1 & Half 2 (no3_ver, no3_est, nh3_ver, nh3_est)
+         with ammonia_ws_eq_l1=False, deterministic SEED, VRAM < 4.10 GiB, dry_stalled == 0
+      3. Verify < 0.5% zero-dilution parity on FC, SP NO3 (L1+WS), SP NH3 (L1+WS), Hoback,
+         AND assert NH3 WS != L1 (> 0.1 mg/L difference)
+      4. Regenerate ONLY data/plumes/hist_nitrate.bin (cid=0) and hist_ammonia.bin (cid=2) (VPH2)
+      5. Patch ONLY cid=0 and cid=2 in data/valley_plumes_2026_init.bin (VPL1), asserting
+         100% byte-identical SHA-256 on cid in (1, 3, 4, 5) before vs after patching
+      6. Reconcile ONLY nitrate + ammonia fields in data/valley_30yr_summary.json while
+         preserving pfas, benzene, pesticides, and ecoli untouched.
+    """
+    t0 = time.perf_counter()
+    assert torch is not None and torch.cuda.is_available(), "CUDA GPU required!"
+    device = torch.device("cuda:0")
+    gpu_name = torch.cuda.get_device_name(0)
+    torch.cuda.reset_peak_memory_stats(device)
+    print(f"=== Wave 2: Reconcile South Park NO3 + NH3 Only ({gpu_name}) ===")
+
+    with open(CATALOG_1915_JSON) as f:
+        catalog = json.load(f)
+    grid = np.load(GRID_NPZ)
+    gmap = build_grid_mapping(grid)
+    ref_wt = compute_invariant_reference_wt(grid, gmap)
+
+    active = gmap["active"]
+    active_flat = gmap["active_flat"]
+    tr_utm_3857 = gmap["tr_utm_3857"]
+    tr_wgs_3857 = gmap["tr_wgs_3857"]
+    ws_weights_38 = gmap["ws_weights"]
+
+    ver_no3 = np.zeros((N_STEPS_STD, 4, NY, NX), dtype=np.float32)
+    est_no3 = np.zeros((N_STEPS_STD, 4, NY, NX), dtype=np.float32)
+    ver_nh3 = np.zeros((N_STEPS_STD, 4, NY, NX), dtype=np.float32)
+    est_nh3 = np.zeros((N_STEPS_STD, 4, NY, NX), dtype=np.float32)
+
+    # 1. Zero-dilution sub-model fusion (FC + SP [NO3+NH3, 4 explicit horizons ver+est] + HB)
+    print("\n--- Phase 1: Sub-Model Fusion (Fish Creek + South Park NO3/NH3 + Hoback) ---")
+    fus_info = fuse_nitrate_submodels(
+        ver_no3, est_no3, tr_utm_3857, active_flat, ver_nh3=ver_nh3, est_nh3=est_nh3
+    )
+    fc_bbox_utm = fus_info["fc_bbox_utm"]
+    sp_bbox_utm = fus_info["sp_bbox_utm"]
+    hb_bbox_utm = fus_info["hb_bbox_utm"]
+
+    sp_mask_38 = (
+        (gmap["UX"] >= sp_bbox_utm[0]) & (gmap["UX"] <= sp_bbox_utm[2])
+        & (gmap["UY"] >= sp_bbox_utm[1]) & (gmap["UY"] <= sp_bbox_utm[3])
+    )
+    fc_mask_38 = (
+        (gmap["UX"] >= fc_bbox_utm[0]) & (gmap["UX"] <= fc_bbox_utm[2])
+        & (gmap["UY"] >= fc_bbox_utm[1]) & (gmap["UY"] <= fc_bbox_utm[3])
+    )
+    hb_mask_38 = (
+        (gmap["UX"] >= hb_bbox_utm[0]) & (gmap["UX"] <= hb_bbox_utm[2])
+        & (gmap["UY"] >= hb_bbox_utm[1]) & (gmap["UY"] <= hb_bbox_utm[3])
+    )
+
+    fc_pre_max = float(ver_no3[T_2026_IDX, 0][gmap["LON"] < -110.805].max())
+    sp_no3_ver_l1_pre = float(ver_no3[T_2026_IDX, 0][sp_mask_38].max())
+    sp_no3_hol_l1_pre = float((ver_no3[T_2026_IDX, 0] + est_no3[T_2026_IDX, 0])[sp_mask_38].max())
+    sp_no3_ver_ws_pre = float(ver_no3[T_2026_IDX, 3][sp_mask_38].max())
+    sp_nh3_ver_l1_pre = float(ver_nh3[T_2026_IDX, 0][sp_mask_38].max())
+    sp_nh3_ver_ws_pre = float(ver_nh3[T_2026_IDX, 3][sp_mask_38].max())
+
+    # 2. Build nitrate + ammonia source schedules & run ONLY 4 GPU plans across Half 1 & Half 2
+    print("\n--- Phase 2: Valley 2-Half GPU RWPT (no3_ver, no3_est, nh3_ver, nh3_est) ---")
+    _, step_yr_frac, step_yr_int, step_qtr_1_4 = build_global_step_calendar()
+    no3_ver_sources, no3_est_sources = build_nitrate_sources(
+        catalog, grid, gmap, ref_wt, fc_bbox_utm, sp_bbox_utm, hb_bbox_utm
+    )
+    sp_lagoon_parts = build_sp_lagoon_parts(catalog, grid, gmap)
+    nh3_ver_sources, nh3_est_sources = build_ammonia_sources(
+        catalog, grid, gmap, ref_wt, sp_bbox_utm, sp_lagoon_parts
+    )
+
+    r_no3_z = np.ones(10, dtype=np.float32)
+    r_nh4_z = np.array([2.2, 2.2, 2.2, 2.2, 3.0, 2.5, 2.5, 2.2, 2.2, 2.5], dtype=np.float32)
+
+    plan_no3_ver = RWPTTrackPlan(
+        "nitrate", "ver", no3_ver_sources, "stratified",
+        n_pool=1_400_000, ring_steps=0, births_per_step=0, half1_frac=0.35, half2_only=False,
+        retardation_by_zone=r_no3_z, k_decay_day=0.0, ist_beta=0.08, ist_k_im_day=1.0 / 365.0,
+        default_b_mult=0.50, ws_weights_38=ws_weights_38,
+        step_yr_frac=step_yr_frac, step_yr_int=step_yr_int, step_qtr_1_4=step_qtr_1_4,
+        conc_cap=35.0, rng_seed=101,
+    )
+    plan_no3_est = RWPTTrackPlan(
+        "nitrate", "est", no3_est_sources, "stratified",
+        n_pool=700_000, ring_steps=0, births_per_step=0, half1_frac=0.35, half2_only=False,
+        retardation_by_zone=r_no3_z, k_decay_day=0.0, ist_beta=0.08, ist_k_im_day=1.0 / 365.0,
+        default_b_mult=0.60, ws_weights_38=ws_weights_38,
+        step_yr_frac=step_yr_frac, step_yr_int=step_yr_int, step_qtr_1_4=step_qtr_1_4,
+        conc_cap=3.5, rng_seed=111,
+    )
+    plan_nh3_ver = RWPTTrackPlan(
+        "ammonia", "ver", nh3_ver_sources, "ring",
+        n_pool=90_000, ring_steps=36, births_per_step=2_500, half1_frac=0.0, half2_only=False,
+        retardation_by_zone=r_nh4_z, k_decay_day=0.025, ist_beta=0.0, ist_k_im_day=0.0,
+        default_b_mult=0.40, ws_weights_38=ws_weights_38,
+        step_yr_frac=step_yr_frac, step_yr_int=step_yr_int, step_qtr_1_4=step_qtr_1_4,
+        ammonia_ws_eq_l1=False, conc_cap=4.5, conc_cap_early=7.5, conc_cap_early_before_yr=1990, rng_seed=102,
+    )
+    plan_nh3_est = RWPTTrackPlan(
+        "ammonia", "est", nh3_est_sources, "ring",
+        n_pool=72_000, ring_steps=36, births_per_step=2_000, half1_frac=0.0, half2_only=False,
+        retardation_by_zone=r_nh4_z, k_decay_day=0.025, ist_beta=0.0, ist_k_im_day=0.0,
+        default_b_mult=0.50, ws_weights_38=ws_weights_38,
+        step_yr_frac=step_yr_frac, step_yr_int=step_yr_int, step_qtr_1_4=step_qtr_1_4,
+        ammonia_ws_eq_l1=False, conc_cap=0.45, rng_seed=112,
+    )
+    sp_plans = (plan_no3_ver, plan_no3_est, plan_nh3_ver, plan_nh3_est)
+
+    t_gpu0 = time.perf_counter()
+    ctx_h1 = ValleyHalfGPUFlowContext(device, grid, gmap, ref_wt, FLOW_HALF1_NPZ, slice(0, 256), "Half-1 1915-1978")
+    for p in sp_plans:
+        torch.manual_seed(SEED)
+        torch.cuda.manual_seed(SEED)
+        p.run_half1(ctx_h1)
+    del ctx_h1
+    gc.collect()
+    torch.cuda.empty_cache()
+
+    ctx_h2 = ValleyHalfGPUFlowContext(device, grid, gmap, ref_wt, FLOW_HALF2_NPZ, slice(1, 233), "Half-2 1979-2036")
+    for p in sp_plans:
+        torch.manual_seed(SEED)
+        torch.cuda.manual_seed(SEED)
+        p.run_half2(ctx_h2)
+    peak_vram_gib = torch.cuda.max_memory_allocated(device) / 1024**3
+    gpu_runtime_s = time.perf_counter() - t_gpu0
+    print(f"  4-plan GPU runtime = {gpu_runtime_s:.2f}s | Peak VRAM = {peak_vram_gib:.3f} GiB (budget < 4.10 GiB)")
+    assert peak_vram_gib < 4.10, f"Peak VRAM {peak_vram_gib:.2f} GiB exceeded 4.1 GiB contract!"
+    del ctx_h2
+    gc.collect()
+    torch.cuda.empty_cache()
+
+    # Fuse valley RWPT complements with sub-models (np.maximum preserves zero-dilution parity)
+    ver_no3 = np.maximum(ver_no3, plan_no3_ver.conc)
+    est_no3 = np.maximum(est_no3, plan_no3_est.conc)
+    ver_nh3 = np.maximum(ver_nh3, plan_nh3_ver.conc)
+    est_nh3 = np.maximum(est_nh3, plan_nh3_est.conc)
+    assert np.isfinite(ver_no3).all() and np.isfinite(est_no3).all()
+    assert np.isfinite(ver_nh3).all() and np.isfinite(est_nh3).all()
+
+    no3_dry_stalled = max(plan_no3_ver.dry_stalled_max, plan_no3_est.dry_stalled_max)
+    nh3_dry_stalled = max(plan_nh3_ver.dry_stalled_max, plan_nh3_est.dry_stalled_max)
+    dry_stalled_max = max(no3_dry_stalled, nh3_dry_stalled)
+    assert dry_stalled_max == 0, f"Dry-L1 stall invariant violated: {dry_stalled_max}"
+
+    # Verify sub-model zero-dilution parity (< 0.5%) & NH3 WS != L1
+    def _within_half_pct(val: float, ref: float) -> bool:
+        return abs(val - ref) / max(abs(ref), 1e-9) <= 0.005
+
+    fc_post_max = float(ver_no3[T_2026_IDX, 0][gmap["LON"] < -110.805].max())
+    sp_no3_ver_l1_post = float(ver_no3[T_2026_IDX, 0][sp_mask_38].max())
+    sp_no3_hol_l1_post = float((ver_no3[T_2026_IDX, 0] + est_no3[T_2026_IDX, 0])[sp_mask_38].max())
+    sp_no3_ver_ws_post = float(ver_no3[T_2026_IDX, 3][sp_mask_38].max())
+    sp_nh3_ver_l1_post = float(ver_nh3[T_2026_IDX, 0][sp_mask_38].max())
+    sp_nh3_ver_ws_post = float(ver_nh3[T_2026_IDX, 3][sp_mask_38].max())
+
+    assert abs(fc_post_max - fc_pre_max) < 1e-3, f"FC parity drift: {fc_pre_max} vs {fc_post_max}"
+    assert abs(sp_no3_ver_l1_post - sp_no3_ver_l1_pre) < 1e-3, f"SP NO3 L1 drift: {sp_no3_ver_l1_pre} vs {sp_no3_ver_l1_post}"
+    assert abs(sp_no3_ver_ws_post - sp_no3_ver_ws_pre) < 1e-3, f"SP NO3 WS drift: {sp_no3_ver_ws_pre} vs {sp_no3_ver_ws_post}"
+    assert abs(sp_nh3_ver_l1_post - sp_nh3_ver_l1_pre) < 1e-3, f"SP NH3 L1 drift: {sp_nh3_ver_l1_pre} vs {sp_nh3_ver_l1_post}"
+    assert abs(sp_nh3_ver_ws_post - sp_nh3_ver_ws_pre) < 1e-3, f"SP NH3 WS drift: {sp_nh3_ver_ws_pre} vs {sp_nh3_ver_ws_post}"
+
+    fc_ok = _within_half_pct(fc_post_max, float(fus_info["fc_ref"]))
+    sp_no3_l1_ok = _within_half_pct(sp_no3_ver_l1_post, float(fus_info["sp_no3_ver_ref"]))
+    sp_no3_hol_ok = _within_half_pct(sp_no3_hol_l1_post, float(fus_info["sp_no3_hol_ref"]))
+    sp_no3_ws_ok = _within_half_pct(sp_no3_ver_ws_post, float(fus_info["sp_no3_ws_ref"]))
+    sp_nh3_l1_ok = _within_half_pct(sp_nh3_ver_l1_post, float(fus_info["sp_nh3_ver_l1_ref"]))
+    sp_nh3_ws_ok = _within_half_pct(sp_nh3_ver_ws_post, float(fus_info["sp_nh3_ver_ws_ref"]))
+    sp_ok = bool(sp_no3_l1_ok and sp_no3_hol_ok and sp_no3_ws_ok and sp_nh3_l1_ok and sp_nh3_ws_ok)
+    hb_parity, hb_ok = compute_hoback_parity_entry(ver_no3, est_no3, gmap, fus_info)
+
+    nh3_l1_2026_max = float(ver_nh3[T_2026_IDX, 0].max())
+    nh3_ws_2026_max = float(ver_nh3[T_2026_IDX, 3].max())
+    assert abs(nh3_ws_2026_max - nh3_l1_2026_max) > 0.1, (
+        f"NH3 WS == L1 bug detected! L1={nh3_l1_2026_max:.4f}, WS={nh3_ws_2026_max:.4f}"
+    )
+    sp_nh3_1989 = float(ver_nh3[74, 0][sp_mask_38].max())
+    sp_nh3_1990 = float(ver_nh3[75, 0][sp_mask_38].max())
+    print(
+        f"  Parity checks: FC={fc_ok} ({fc_post_max:.3f}/{fus_info['fc_ref']:.3f}) | "
+        f"SP_NO3 L1={sp_no3_ver_l1_post:.3f}/{fus_info['sp_no3_ver_ref']:.3f}, "
+        f"HOL={sp_no3_hol_l1_post:.3f}/{fus_info['sp_no3_hol_ref']:.3f}, "
+        f"WS={sp_no3_ver_ws_post:.3f}/{fus_info['sp_no3_ws_ref']:.3f} | "
+        f"SP_NH3 L1={sp_nh3_ver_l1_post:.3f}/{fus_info['sp_nh3_ver_l1_ref']:.3f}, "
+        f"WS={sp_nh3_ver_ws_post:.3f}/{fus_info['sp_nh3_ver_ws_ref']:.3f} | "
+        f"HB={hb_ok}"
+    )
+    print(f"  SP NH3 1989->1990 seam: 1989={sp_nh3_1989:.3f} mg/L, 1990={sp_nh3_1990:.3f} mg/L (limit <= {sp_nh3_1990*1.25:.3f})")
+    assert fc_ok and sp_ok and hb_ok, (
+        f"Parity check failed: fc={fc_ok} sp_no3=({sp_no3_l1_ok},{sp_no3_hol_ok},{sp_no3_ws_ok}) "
+        f"sp_nh3=({sp_nh3_l1_ok},{sp_nh3_ws_ok}) hb={hb_ok}"
+    )
+    assert sp_nh3_1989 <= sp_nh3_1990 * 1.25, (
+        f"SP NH3 1989->1990 overshoot: 1989={sp_nh3_1989:.3f} > 1.25 * 1990={sp_nh3_1990:.3f}"
+    )
+
+    # 3. Quantize & write Tier 2 hist_nitrate.bin (cid=0) & hist_ammonia.bin (cid=2) + patch VPL1 cid=0,2 ONLY
+    print(f"\n--- Phase 3: Quantize NO3+NH3 -> {tier2_fmt} + Byte-Exact VPL1 cid=0,2 Patch ---")
+    no3_cinfo = CONTAMINANTS[0]
+    nh3_cinfo = CONTAMINANTS[2]
+
+    def _quantize_4h(ver_a: np.ndarray, est_a: np.ndarray, cinfo: dict[str, Any]) -> np.ndarray:
+        c_min, c_max = float(cinfo["c_min"]), float(cinfo["c_max"])
+        qh = np.zeros((N_STEPS_STD, 4, 2, NY, NX), dtype=np.uint8)
+        for s in range(N_STEPS_STD):
+            for h in range(4):
+                cv = ver_a[s, h]
+                ct = cv + est_a[s, h]
+                qh[s, h, 0] = quantize_log10(cv, c_min, c_max, active)
+                qh[s, h, 1] = quantize_log10(ct, c_min, c_max, active)
+        return qh
+
+    q_hist_no3 = _quantize_4h(ver_no3, est_no3, no3_cinfo)
+    q_hist_nh3 = _quantize_4h(ver_nh3, est_nh3, nh3_cinfo)
+
+    out_no3_bin = PLUMES_DIR / "hist_nitrate.bin"
+    out_nh3_bin = PLUMES_DIR / "hist_ammonia.bin"
+    if tier2_fmt == "VPH2":
+        meta_no3_t2 = write_tier2_vph2(out_no3_bin, no3_cinfo, q_hist_no3)
+        meta_nh3_t2 = write_tier2_vph2(out_nh3_bin, nh3_cinfo, q_hist_nh3)
+    else:
+        meta_no3_t2 = write_tier2_vph1(out_no3_bin, no3_cinfo, q_hist_no3)
+        meta_nh3_t2 = write_tier2_vph1(out_nh3_bin, nh3_cinfo, q_hist_nh3)
+    print(
+        f"  Wrote {out_no3_bin.name:18s} ({tier2_fmt}): n_steps={meta_no3_t2['n_steps']} | "
+        f"raw={meta_no3_t2['raw_bytes']:,} B | gzip={meta_no3_t2['gzip_bytes']:,} B | runs={meta_no3_t2['total_runs']:,}"
+    )
+    print(
+        f"  Wrote {out_nh3_bin.name:18s} ({tier2_fmt}): n_steps={meta_nh3_t2['n_steps']} | "
+        f"raw={meta_nh3_t2['raw_bytes']:,} B | gzip={meta_nh3_t2['gzip_bytes']:,} B | runs={meta_nh3_t2['total_runs']:,}"
+    )
+
+    _, sha_before_0, sha_after_0 = patch_vpl1_replace_cid(OUT_INIT_BIN, 0, q_hist_no3[T_2026_IDX])
+    meta_t1, sha_before_2, sha_after_2 = patch_vpl1_replace_cid(OUT_INIT_BIN, 2, q_hist_nh3[T_2026_IDX])
+    print(
+        f"  Patched VPL1 {OUT_INIT_BIN.name} (cid=0,2 replaced): raw={meta_t1['raw_bytes']:,} B, "
+        f"gzip={meta_t1['gzip_bytes']:,} B, total_runs={meta_t1['total_runs']:,}"
+    )
+    for cid in (1, 3, 4, 5):
+        assert sha_before_0[cid] == sha_after_0[cid] == sha_before_2[cid] == sha_after_2[cid], (
+            f"VPL1 cid={cid} SHA-256 drifted!"
+        )
+        print(f"    cid={cid} ({CONTAMINANTS[cid]['id']:10s}): SHA-256 preserved = {sha_after_2[cid]}")
+    assert int(q_hist_nh3[T_2026_IDX, 3, 0].max()) != int(q_hist_nh3[T_2026_IDX, 0, 0].max()), (
+        "VPL1 cid=2 quantized WS max equals L1 max!"
+    )
+    assert meta_t1["raw_bytes"] < 1_500_000, f"VPL1 raw_bytes {meta_t1['raw_bytes']:,} >= 1.5 MB"
+    assert meta_t1["gzip_bytes"] < 550_000, f"VPL1 gzip_bytes {meta_t1['gzip_bytes']:,} >= 550 KB"
+
+    # 4. Reconcile data/valley_30yr_summary.json (nitrate + ammonia ONLY; other 4 contaminants preserved!)
+    print("\n--- Phase 4: Reconciling valley_30yr_summary.json (Nitrate + Ammonia Only) ---")
+    summary = json.loads(OUT_SUMMARY_JSON.read_text(encoding="utf-8"))
+
+    with open(WELLS_GEOJSON) as f:
+        wells_gj = json.load(f)
+    w_r38, w_c38, w_yr = [], [], []
+    for ft in wells_gj["features"]:
+        lon, lat = ft["geometry"]["coordinates"][:2]
+        mx, my = tr_wgs_3857.transform(lon, lat)
+        c_i = int(math.floor((mx - X_MIN_3857) / DX))
+        r_i = int(math.floor((Y_MAX_3857 - my) / DY))
+        if 0 <= r_i < NY and 0 <= c_i < NX and active[r_i, c_i]:
+            w_r38.append(r_i)
+            w_c38.append(c_i)
+            pd_s = str(ft["properties"].get("priority_date") or "2000")
+            w_yr.append(int(pd_s[:4]) if len(pd_s) >= 4 and pd_s[:4].isdigit() else 2000)
+    w_r38_arr = np.array(w_r38, dtype=np.int64)
+    w_c38_arr = np.array(w_c38, dtype=np.int64)
+    w_yr_arr = np.array(w_yr, dtype=np.int32)
+
+    def _compute_metrics(ver_a: np.ndarray, est_a: np.ndarray, cinfo: dict[str, Any], slot: int, yr: int) -> dict[str, Any]:
+        adv, mcl = float(cinfo["c_adv"]), float(cinfo["c_mcl"])
+        w_exist = w_yr_arr <= min(yr, 2026)
+        wr_y = w_r38_arr[w_exist]
+        wc_y = w_c38_arr[w_exist]
+        v_l1 = ver_a[slot, 0]
+        v_ws = ver_a[slot, 3]
+        h_l1 = v_l1 + est_a[slot, 0]
+        h_ws = v_ws + est_a[slot, 3]
+        v_any = np.maximum(v_l1, v_ws)
+        h_any = np.maximum(h_l1, h_ws)
+        return {
+            "ver_area_gt_adv_km2": round(float(((v_any >= adv) & active).sum() * PIXEL_AREA_KM2), 3),
+            "ver_area_gt_mcl_km2": round(float(((v_any >= mcl) & active).sum() * PIXEL_AREA_KM2), 3),
+            "hol_area_gt_adv_km2": round(float(((h_any >= adv) & active).sum() * PIXEL_AREA_KM2), 3),
+            "hol_area_gt_mcl_km2": round(float(((h_any >= mcl) & active).sum() * PIXEL_AREA_KM2), 3),
+            "ver_wells_gt_adv": int((v_ws[wr_y, wc_y] >= adv).sum()),
+            "ver_wells_gt_mcl": int((v_ws[wr_y, wc_y] >= mcl).sum()),
+            "hol_wells_gt_adv": int((h_ws[wr_y, wc_y] >= adv).sum()),
+            "hol_wells_gt_mcl": int((h_ws[wr_y, wc_y] >= mcl).sum()),
+            "ver_peak_l1": round(float(v_l1[active].max()), 3),
+            "hol_peak_l1": round(float(h_l1[active].max()), 3),
+        }
+
+    for row in summary["annual_history_1915_2026"]:
+        yr = int(row["year"])
+        slot = yr - START_YEAR
+        row["contaminants"]["nitrate"] = _compute_metrics(ver_no3, est_no3, no3_cinfo, slot, yr)
+        row["contaminants"]["ammonia"] = _compute_metrics(ver_nh3, est_nh3, nh3_cinfo, slot, yr)
+    summary["annual_history_1996_2026"] = summary["annual_history_1915_2026"][81:]
+    for i, row in enumerate(summary["annual_scenario_a_2027_2036"]):
+        yr = int(row["year"])
+        row["contaminants"]["nitrate"] = _compute_metrics(ver_no3, est_no3, no3_cinfo, 112 + i, yr)
+        row["contaminants"]["ammonia"] = _compute_metrics(ver_nh3, est_nh3, nh3_cinfo, 112 + i, yr)
+    for i, row in enumerate(summary["annual_scenario_b_2027_2036"]):
+        yr = int(row["year"])
+        row["contaminants"]["nitrate"] = _compute_metrics(ver_no3, est_no3, no3_cinfo, 122 + i, yr)
+        row["contaminants"]["ammonia"] = _compute_metrics(ver_nh3, est_nh3, nh3_cinfo, 122 + i, yr)
+
+    # WQP Spearman validation for nitrate_n & ammonia ONLY
+    with open(WQ_GEOJSON) as f:
+        wq_gj = json.load(f)
+    for wq_key, ver_a, est_a, bg_add in (
+        ("nitrate_n", ver_no3, est_no3, 0.14),
+        ("ammonia", ver_nh3, est_nh3, 0.0),
+    ):
+        obs_vals, mod_ver_vals, mod_hol_vals = [], [], []
+        for ft in wq_gj["features"]:
+            m = (ft["properties"].get("metrics") or {}).get(wq_key)
+            if not m or m.get("median") is None:
+                continue
+            lon, lat = ft["geometry"]["coordinates"][:2]
+            mx, my = tr_wgs_3857.transform(lon, lat)
+            c_i = int(math.floor((mx - X_MIN_3857) / DX))
+            r_i = int(math.floor((Y_MAX_3857 - my) / DY))
+            if not (0 <= r_i < NY and 0 <= c_i < NX and active[r_i, c_i]):
+                continue
+            r0, r1 = max(0, r_i - 1), min(NY, r_i + 2)
+            c0, c1 = max(0, c_i - 1), min(NX, c_i + 2)
+            obs_vals.append(float(m["median"]))
+            mod_ver_vals.append(float(ver_a[T_2026_IDX, 0, r0:r1, c0:c1].max()) + bg_add)
+            mod_hol_vals.append(float((ver_a[T_2026_IDX, 0, r0:r1, c0:c1] + est_a[T_2026_IDX, 0, r0:r1, c0:c1]).max()) + bg_add)
+        if len(obs_vals) >= 5:
+            rho_v, p_v = spearmanr(obs_vals, mod_ver_vals)
+            rho_h, p_h = spearmanr(obs_vals, mod_hol_vals)
+            summary.setdefault("wqp_validation", {})[wq_key] = {
+                "n_stations_active_grid": len(obs_vals),
+                "spearman_rho_verified": round(float(rho_v) if np.isfinite(rho_v) else 0.0, 4),
+                "p_value_verified": round(float(p_v) if np.isfinite(p_v) else 1.0, 4),
+                "spearman_rho_holistic": round(float(rho_h) if np.isfinite(rho_h) else 0.0, 4),
+                "p_value_holistic": round(float(p_h) if np.isfinite(p_h) else 1.0, 4),
+                "obs_median_range": [round(min(obs_vals), 3), round(max(obs_vals), 3)],
+                "mod_holistic_range": [round(min(mod_hol_vals), 3), round(max(mod_hol_vals), 3)],
+            }
+
+    # RWPT diagnostics for nitrate + ammonia ONLY
+    rdiag = summary.setdefault("rwpt_diagnostics", {})
+    rdiag["nitrate"] = {
+        "mode": "stratified_multi_era",
+        "n_particles_ver": plan_no3_ver.n_buf,
+        "n_particles_est": plan_no3_est.n_buf,
+        "dt_days": DT_STD,
+        "dry_stalled_max": no3_dry_stalled,
+        "runtime_s": round(plan_no3_ver.runtime_s + plan_no3_est.runtime_s, 2),
+    }
+    rdiag["ammonia"] = {
+        "mode": "fifo_ring_pool",
+        "ring_steps": 36,
+        "n_particles_ver": plan_nh3_ver.n_buf,
+        "n_particles_est": plan_nh3_est.n_buf,
+        "dt_days": DT_STD,
+        "dry_stalled_max": nh3_dry_stalled,
+        "runtime_s": round(plan_nh3_ver.runtime_s + plan_nh3_est.runtime_s, 2),
+    }
+    rdiag["peak_vram_gib"] = round(peak_vram_gib, 3)
+
+    # Calibration parity: FC, SP (NO3 + NH3, L1 + WS), and Hoback
+    sp_j = fus_info["sp_j"]
+    sp_2026 = [r for r in sp_j["quarterly_summary"] if r["year"] == 2026 and r["quarter"] == 4][0]
+    cp_map = summary.setdefault("calibration_parity", {})
+    if isinstance(cp_map.get("fish_creek_nitrate"), dict):
+        cp_map["fish_creek_nitrate"]["valley_fused_2026_l1_excess_peak_mgL"] = round(fc_post_max, 3)
+        cp_map["fish_creek_nitrate"]["zero_dilution_verified"] = fc_ok
+    cp_map["south_park_nitrate_ammonia"] = {
+        "submodel_file": "gpu_south_park_n.npz",
+        "submodel_2026_no3_l1_peak_mgL": round(float(fus_info["sp_no3_ver_ref"]), 3),
+        "valley_fused_2026_no3_l1_peak_mgL": round(sp_no3_ver_l1_post, 3),
+        "submodel_2026_no3_hol_l1_peak_mgL": round(float(fus_info["sp_no3_hol_ref"]), 3),
+        "valley_fused_2026_no3_hol_l1_peak_mgL": round(sp_no3_hol_l1_post, 3),
+        "submodel_2026_no3_ws_peak_mgL": round(float(fus_info["sp_no3_ws_ref"]), 3),
+        "valley_fused_2026_no3_ws_peak_mgL": round(sp_no3_ver_ws_post, 3),
+        "submodel_2026_no3_ws_area_gt2_km2": sp_2026["no3_gt2_km2_a"],
+        "valley_fused_2026_no3_ws_area_gt2_km2": round(float(fus_info["sp_only_no3_ws_area_gt2_km2"]), 3),
+        "submodel_2026_nh3_l1_peak_mgL": round(float(fus_info["sp_nh3_ver_l1_ref"]), 3),
+        "valley_fused_2026_nh3_l1_peak_mgL": round(sp_nh3_ver_l1_post, 3),
+        "submodel_2026_nh3_ws_peak_mgL": round(float(fus_info["sp_nh3_ver_ws_ref"]), 3),
+        "valley_fused_2026_nh3_ws_peak_mgL": round(sp_nh3_ver_ws_post, 3),
+        "submodel_2026_nh3_area_gt05_km2": sp_2026["nh3_gt05_km2_a"],
+        "valley_fused_2026_nh3_area_gt05_km2": round(float(fus_info["sp_only_nh3_area_gt05_km2"]), 3),
+        "zero_dilution_verified": sp_ok,
+    }
+    cp_map["hoback_junction_nitrate"] = hb_parity
+
+    # Binary manifest & export stats
+    bm = summary.setdefault("binary_manifest", {})
+    bm["tier1"] = meta_t1
+    bm.setdefault("tier2", {})["nitrate"] = meta_no3_t2
+    bm["tier2"]["ammonia"] = meta_nh3_t2
+    total_vph2_raw = sum(int(m["raw_bytes"]) for m in bm["tier2"].values())
+    total_vph2_gz = sum(int(m["gzip_bytes"]) for m in bm["tier2"].values())
+    site_raw_len = int((bm.get("benzene_site_plumes") or {}).get("raw_bytes", 0))
+    est_tablet_ram = total_vph2_raw + site_raw_len + 4_000_000
+    assert total_vph2_raw < 4_500_000, f"total_vph2_raw {total_vph2_raw:,} >= 4.5 MB"
+    assert total_vph2_gz < 2_000_000, f"total_vph2_gz {total_vph2_gz:,} >= 2.0 MB"
+
+    exp = summary.setdefault("export_stats", {})
+    exp["tier1_raw_bytes"] = meta_t1["raw_bytes"]
+    exp["tier1_gzip_bytes"] = meta_t1["gzip_bytes"]
+    exp["tier2_total_raw_bytes"] = total_vph2_raw
+    exp["tier2_total_gzip_bytes"] = total_vph2_gz
+    exp["estimated_tablet_ram_bytes"] = est_tablet_ram
+    if exp.get("vph1_baseline_raw_bytes"):
+        exp["vph2_raw_reduction_factor"] = round(exp["vph1_baseline_raw_bytes"] / max(1, total_vph2_raw), 2)
+    if exp.get("vph1_baseline_gzip_bytes"):
+        exp["vph2_gzip_reduction_factor"] = round(exp["vph1_baseline_gzip_bytes"] / max(1, total_vph2_gz), 2)
+
+    # Historical invariants & seam checks
+    inv = summary.setdefault("historical_invariants", {})
+    inv["dry_stalled_max"] = 0
+    inv["peak_vram_gib"] = round(peak_vram_gib, 3)
+    inv["total_vph2_raw_bytes"] = total_vph2_raw
+    inv["total_vph2_gzip_bytes"] = total_vph2_gz
+    inv["estimated_tablet_ram_bytes"] = est_tablet_ram
+    inv["zero_dilution_parity_all"] = bool(
+        all(bool(v.get("zero_dilution_verified")) for v in cp_map.values() if isinstance(v, dict) and "zero_dilution_verified" in v)
+    )
+    inv["hoback_submodel_spliced"] = True
+    inv["nh3_ws_fixed"] = True
+
+    sc = inv.setdefault("seam_checks", {})
+    h12 = sc.setdefault("half1_to_half2_1978_to_1979", {})
+    h12["nitrate_hol_area_gt2_1978_km2"] = round(float(((ver_no3[63, 0] + est_no3[63, 0] >= 2.0) & active).sum() * PIXEL_AREA_KM2), 3)
+    h12["nitrate_hol_area_gt2_1979_km2"] = round(float(((ver_no3[64, 0] + est_no3[64, 0] >= 2.0) & active).sum() * PIXEL_AREA_KM2), 3)
+    h12["ammonia_ver_peak_1978_mgL"] = round(float(ver_nh3[63, 0].max()), 3)
+    h12["ammonia_ver_peak_1979_mgL"] = round(float(ver_nh3[64, 0].max()), 3)
+
+    sp_sc = sc.setdefault("south_park_1989_to_1990", {})
+    sp_sc["sp_no3_hol_peak_1989_mgL"] = round(float((ver_no3[74, 0] + est_no3[74, 0])[sp_mask_38].max()), 3)
+    sp_sc["sp_no3_ver_peak_1989_mgL"] = round(float(ver_no3[74, 0][sp_mask_38].max()), 3)
+    sp_sc["sp_no3_ver_peak_1990_mgL"] = round(float(ver_no3[75, 0][sp_mask_38].max()), 3)
+    sp_sc["sp_nh3_ver_peak_1989_mgL"] = round(sp_nh3_1989, 3)
+    sp_sc["sp_nh3_ver_peak_1990_mgL"] = round(sp_nh3_1990, 3)
+
+    fc_sc = sc.setdefault("fish_creek_1994_to_1995_to_1996", {})
+    fc_sc["fc_no3_ver_peak_1994_mgL"] = round(float(ver_no3[79, 0][fc_mask_38].max()), 3)
+    fc_sc["fc_no3_hol_peak_1994_mgL"] = round(float((ver_no3[79, 0] + est_no3[79, 0])[fc_mask_38].max()), 3)
+    fc_sc["fc_no3_ver_peak_1995_mgL"] = round(float(ver_no3[80, 0][fc_mask_38].max()), 3)
+    fc_sc["fc_no3_ver_peak_1996_mgL"] = round(float(ver_no3[81, 0][fc_mask_38].max()), 3)
+
+    sc["hoback_1954_to_1955_to_1956"] = {
+        "hb_no3_hol_peak_1954_mgL": round(float((ver_no3[39, 0] + est_no3[39, 0])[hb_mask_38].max()), 3),
+        "hb_no3_ver_peak_1955_mgL": round(float(ver_no3[40, 0][hb_mask_38].max()), 3),
+        "hb_no3_hol_peak_1955_mgL": round(float((ver_no3[40, 0] + est_no3[40, 0])[hb_mask_38].max()), 3),
+        "hb_no3_ver_peak_1956_mgL": round(float(ver_no3[41, 0][hb_mask_38].max()), 3),
+        "hb_no3_hol_peak_1956_mgL": round(float((ver_no3[41, 0] + est_no3[41, 0])[hb_mask_38].max()), 3),
+    }
+
+    # Update harvest_qa from Wave 1 sources_catalog_1915.json
+    summary["harvest_qa"] = catalog["harvest_qa"]
+
+    # Ensure relative source_qa_file path (no host /hd2/ path leakage)
+    if isinstance(summary.get("hydrology_1915_1978"), dict):
+        sq = str(summary["hydrology_1915_1978"].get("source_qa_file") or "")
+        if sq.startswith("/hd2/") or sq.startswith("/srv/work/"):
+            summary["hydrology_1915_1978"]["source_qa_file"] = Path(sq).name
+
+    summary["generated_at"] = datetime.now(timezone.utc).isoformat()
+    out_text = json.dumps(summary, indent=2) + "\n"
+
+    # Hygiene assertions
+    assert "/hd2/" not in out_text and "/srv/work/" not in out_text, "Host path leaked into valley_30yr_summary.json!"
+    assert "unlined" not in out_text.lower(), "Forbidden 'unlined' string found in valley_30yr_summary.json!"
+    assert "tetonscroll" not in out_text.lower() and "tscroll" not in out_text.lower(), "Forbidden token in summary JSON!"
+    assert "3878.5" not in out_text and "3,878.5" not in out_text, "Stale 3878.5 in summary JSON!"
+
+    # Timeline regression gates
+    by_yr = {int(r["year"]): r["contaminants"] for r in summary["annual_history_1915_2026"]}
+    scen_a_2036 = summary["annual_scenario_a_2027_2036"][-1]["contaminants"]
+    scen_b_2036 = summary["annual_scenario_b_2027_2036"][-1]["contaminants"]
+    assert by_yr[1989]["nitrate"]["hol_peak_l1"] < 10.0, f"1989 hol_peak_l1={by_yr[1989]['nitrate']['hol_peak_l1']}"
+    assert by_yr[1990]["nitrate"]["hol_peak_l1"] >= by_yr[1989]["nitrate"]["hol_peak_l1"], (
+        f"1990 hol_peak_l1 ({by_yr[1990]['nitrate']['hol_peak_l1']}) < 1989 ({by_yr[1989]['nitrate']['hol_peak_l1']})"
+    )
+    assert by_yr[1995]["nitrate"]["ver_peak_l1"] < 20.0, f"1995 ver_peak_l1={by_yr[1995]['nitrate']['ver_peak_l1']}"
+    assert by_yr[2000]["nitrate"]["ver_peak_l1"] < 20.0, f"2000 ver_peak_l1={by_yr[2000]['nitrate']['ver_peak_l1']}"
+    assert 15.0 <= by_yr[2026]["nitrate"]["ver_peak_l1"] <= 26.0, f"2026 ver_peak_l1={by_yr[2026]['nitrate']['ver_peak_l1']}"
+    assert scen_b_2036["nitrate"]["ver_peak_l1"] < 25.0, f"2036B ver_peak_l1={scen_b_2036['nitrate']['ver_peak_l1']}"
+    assert scen_b_2036["nitrate"]["ver_peak_l1"] < scen_a_2036["nitrate"]["ver_peak_l1"] * 0.4, (
+        f"2036B ({scen_b_2036['nitrate']['ver_peak_l1']}) >= 0.4 * 2036A ({scen_a_2036['nitrate']['ver_peak_l1']})"
+    )
+
+    OUT_SUMMARY_JSON.write_text(out_text, encoding="utf-8")
+    m26_n = by_yr[2026]["nitrate"]
+    m26_a = by_yr[2026]["ammonia"]
+    print(
+        f"  Reconciled {OUT_SUMMARY_JSON.name} in {time.perf_counter() - t0:.2f}s (GPU={gpu_runtime_s:.2f}s) | "
+        f"2026 NO3 ver_peak={m26_n['ver_peak_l1']}, hol_peak={m26_n['hol_peak_l1']} | "
+        f"2026 NH3 ver_peak_l1={m26_a['ver_peak_l1']}, ver_peak_ws={nh3_ws_2026_max:.3f}"
+    )
+
+
 # ---------------------------------------------------------------------------
 # Main 112-Year Pipeline
 # ---------------------------------------------------------------------------
@@ -3274,12 +4196,21 @@ def main(argv: list[str] | None = None) -> None:
         default=False,
         help="Run ONLY no3_ver + no3_est + FC/SP/Hoback fusion, regenerate hist_nitrate.bin (VPH2), patch VPL1 cid=0 (preserving cid=1..5 byte-exact), and reconcile nitrate metrics in valley_30yr_summary.json.",
     )
+    parser.add_argument(
+        "--reconcile-south-park-only",
+        action="store_true",
+        default=False,
+        help="Run ONLY no3_ver/est + nh3_ver/est + FC/SP/Hoback fusion, regenerate hist_nitrate.bin + hist_ammonia.bin (VPH2), patch VPL1 cid=0,2 (preserving cid=1,3,4,5 byte-exact), and reconcile nitrate+ammonia metrics in valley_30yr_summary.json.",
+    )
     args = parser.parse_args(argv)
     if args.reconcile_benzene_only:
         reconcile_benzene_only()
         return
     if args.reconcile_nitrate_only:
         reconcile_nitrate_only(tier2_fmt=args.format.upper())
+        return
+    if args.reconcile_south_park_only:
+        reconcile_south_park_only(tier2_fmt=args.format.upper())
         return
 
     tier2_fmt = args.format.upper()
@@ -3337,7 +4268,7 @@ def main(argv: list[str] | None = None) -> None:
 
     # 1A-1C) Nitrate & Ammonia Sub-Models (Fish Creek + South Park + Hoback Junction)
     fus_info = fuse_nitrate_submodels(
-        ver_fields[0], est_fields[0], tr_utm_3857, active_flat, ver_nh3=ver_fields[2]
+        ver_fields[0], est_fields[0], tr_utm_3857, active_flat, ver_nh3=ver_fields[2], est_nh3=est_fields[2]
     )
     fc_bbox_utm = fus_info["fc_bbox_utm"]
     sp_bbox_utm = fus_info["sp_bbox_utm"]
@@ -3370,13 +4301,21 @@ def main(argv: list[str] | None = None) -> None:
     print(f"Phase 1 fusion complete in {time.perf_counter()-t_fus0:.2f}s")
 
     # Capture sub-model-only fused metrics BEFORE valley complement
+    sp_mask_38 = (
+        (gmap["UX"] >= sp_bbox_utm[0]) & (gmap["UX"] <= sp_bbox_utm[2])
+        & (gmap["UY"] >= sp_bbox_utm[1]) & (gmap["UY"] <= sp_bbox_utm[3])
+    )
+
     def compute_submodel_parity_metrics() -> dict[str, float]:
         return {
             "fish_creek_no3_max_l1": float(ver_fields[0][T_2026_IDX, 0][gmap["LON"] < -110.805].max()),
-            "south_park_no3_max_l1": float(ver_fields[0][T_2026_IDX, 0][(gmap["LAT"] < 43.46) & (gmap["LAT"] > 43.38) & (gmap["LON"] > -110.82)].max()),
-            "south_park_no3_area_gt2_ws_km2": float(((ver_fields[0][T_2026_IDX, 3] >= 2.0) & (gmap["LAT"] < 43.46) & (gmap["LAT"] > 43.38) & (gmap["LON"] > -110.82)).sum() * PIXEL_AREA_KM2),
-            "south_park_nh3_max_l1": float(ver_fields[2][T_2026_IDX, 0].max()),
-            "south_park_nh3_area_gt05_km2": float((ver_fields[2][T_2026_IDX, 0] >= 0.5).sum() * PIXEL_AREA_KM2),
+            "south_park_no3_max_l1": float(ver_fields[0][T_2026_IDX, 0][sp_mask_38].max()),
+            "south_park_no3_hol_max_l1": float((ver_fields[0][T_2026_IDX, 0] + est_fields[0][T_2026_IDX, 0])[sp_mask_38].max()),
+            "south_park_no3_max_ws": float(ver_fields[0][T_2026_IDX, 3][sp_mask_38].max()),
+            "south_park_no3_area_gt2_ws_km2": float(fus_info["sp_only_no3_ws_area_gt2_km2"]),
+            "south_park_nh3_max_l1": float(ver_fields[2][T_2026_IDX, 0][sp_mask_38].max()),
+            "south_park_nh3_max_ws": float(ver_fields[2][T_2026_IDX, 3][sp_mask_38].max()),
+            "south_park_nh3_area_gt05_km2": float(fus_info["sp_only_nh3_area_gt05_km2"]),
             "jac_pfas_max_l1_ppt": float(ver_fields[1][T_2026_IDX, 0].max()),
             "jac_pfas_area_gt05_km2": float((ver_fields[1][T_2026_IDX, 0] >= 0.5).sum() * PIXEL_AREA_KM2),
             "jac_pfas_area_gt4_km2": float((ver_fields[1][T_2026_IDX, 0] >= 4.0).sum() * PIXEL_AREA_KM2),
@@ -3413,177 +4352,17 @@ def main(argv: list[str] | None = None) -> None:
             return 2
         return 0
 
-    # Helper: sample SP lagoon cells weighted by cell weights
-    def build_sp_lagoon_xy_weights(lagoon_cells: list[dict[str, Any]]) -> list[tuple[np.ndarray, float]]:
-        w_tot = sum(float(c["weight"]) for c in lagoon_cells)
-        out = []
-        for lc in lagoon_cells:
-            lon0, lon1 = float(lc["lon_min"]), float(lc["lon_max"])
-            lat0, lat1 = float(lc["lat_min"]), float(lc["lat_max"])
-            coords = [[lon0, lat0], [lon1, lat0], [lon1, lat1], [lon0, lat1], [lon0, lat0]]
-            pts = sample_polygon_utm_cells(coords, tr_wgs_utm, xc, yc, idom0)
-            out.append((pts, float(lc["weight"]) / w_tot))
-        return out
-
-    sp_lagoon_parts = build_sp_lagoon_xy_weights(bridge_sp["wwtp_lagoons"]["lagoon_cells_wgs84"])
-
-    # Precompute FC DOM well coordinates and FC irrigated/livestock cells
-    fc_dom_pts = []
-    for w in catalog["unsewered_dom_wells"]:
-        ux, uy = tr_wgs_utm.transform(w["lon"], w["lat"])
-        if in_fc(ux, uy) and x_lo < ux < x_hi and y_lo < uy < y_hi:
-            fc_dom_pts.append((ux, uy))
-    fc_dom_xy = np.array(fc_dom_pts, dtype=np.float64)
-
-    UX_mf, UY_mf = np.meshgrid(xc, yc)
-    fc_mf_mask = (UX_mf >= fc_bbox_utm[0]) & (UX_mf <= fc_bbox_utm[2]) & (UY_mf >= fc_bbox_utm[1]) & (UY_mf <= fc_bbox_utm[3]) & (idom0 > 0)
-    fc_live_mask = fc_mf_mask & irrig_mask
-    fc_live_mask[:150, :] = False
-    fc_live_mask[246:, :] = False
-    fl_r, fl_c = np.nonzero(fc_live_mask)
-    fc_live_xy = np.column_stack([xc[fl_c], yc[fl_r]])
-
-    fi_r, fi_c = np.nonzero(fc_mf_mask & irrig_mask)
-    fc_irrig_xy = np.column_stack([xc[fi_c], yc[fi_r]])
-
-    # Landscape polygons: Elk Refuge & Antelope Flats
-    elk_src = landscape_by_id["elk_refuge_feedground"]
-    elk_xy = sample_polygon_utm_cells(elk_src["coords"], tr_wgs_utm, xc, yc, idom0, extra_mask=alluv_mf)
-    af_src = landscape_by_id["antelope_flats_homesteads"]
-    af_xy = sample_polygon_utm_cells(af_src["coords"], tr_wgs_utm, xc, yc, idom0, extra_mask=alluv_mf)
-
-    # Pre-1978 Town of Jackson Flat Creek raw sewer outfall (1919..1977)
-    sew78 = anchors_by_id["toj_pre1978_sewer"]
-    sew78_ux, sew78_uy = tr_wgs_utm.transform(sew78["lon"], sew78["lat"])
-    sew78_xy = np.array([[sew78_ux, sew78_uy]], dtype=np.float64)
-    # Census pop ramp 1919..1977 normalized to 1977=1.0
-    pop_1977 = float(census_pop["1977"])
-    sew78_mult = {
-        str(y): (float(census_pop[str(y)]) / pop_1977 if 1919 <= y <= 1977 else 0.0)
-        for y in range(1915, 2037)
-    }
+    sp_lagoon_parts = build_sp_lagoon_parts(catalog, grid, gmap)
 
     # --- 2.1 NITRATE (cid=0) ---
-    wwtp_b = bridge_sp["wwtp_lagoons"]
     no3_ver_sources, no3_est_sources = build_nitrate_sources(
         catalog, grid, gmap, ref_wt, fc_bbox_utm, sp_bbox_utm, hb_bbox_utm
     )
 
     # --- 2.2 AMMONIA (cid=2) ---
-    nh3_ver_sources: list[dict[str, Any]] = []
-    for u in catalog["uics"]:
-        if "ammonia" not in u["contaminants"] or u["modeled_in"] != "valley_rwpt" or not u["mf6_active"]:
-            continue
-        ux, uy = tr_wgs_utm.transform(u["lon"], u["lat"])
-        if in_sp(ux, uy):
-            continue
-        nh3_ver_sources.append({
-            "xy": np.array([[ux, uy]], dtype=np.float64),
-            "weight": 1400.0 if u["load_tier"] == "high" else 320.0,
-            "start_year": float(u["start_year"]),
-            "end_year": float(u["end_year"]),
-            "scen_b_mult": 0.40,
-            "jitter_m": 40.0,
-            "mix_m": 5.0,
-            "src_region": 0,
-        })
-    for wy in catalog["wypdes"]:
-        if wy["permit_no"] == "WY0095320":
-            ux, uy = tr_wgs_utm.transform(wy["lon"], wy["lat"])
-            nh3_ver_sources.append({
-                "xy": np.array([[ux, uy]], dtype=np.float64),
-                "weight": 1100.0,
-                "start_year": float(wy["start_year"]),
-                "end_year": 2037.0,
-                "scen_b_mult": 0.45,
-                "jitter_m": 40.0,
-                "mix_m": 5.0,
-                "src_region": 0,
-            })
-    # Pre-1978 Town Flat Creek raw sewage NH3 (1919..1977 -> shuts off at 1978.0!)
-    nh3_ver_sources.append({
-        "xy": sew78_xy,
-        "weight": 5400.0,
-        "mult_by_year": sew78_mult,
-        "start_year": 1919.0,
-        "end_year": 1978.0,
-        "scen_b_mult": 0.0,
-        "jitter_m": 55.0,
-        "mix_m": 5.0,
-        "src_region": 0,
-    })
-    # SP Pre-1990 WWTP Lagoon NH3 Bridge (1978..1989.99, sub-pixel 50m->103m peak factor for seamless 1989->1990 handoff, src_region=1)
-    for pts_cell, cell_frac in sp_lagoon_parts:
-        nh3_ver_sources.append({
-            "xy": pts_cell,
-            "annual_rate_by_year": wwtp_b["load_g_n_day_by_year"],
-            "rate_scale": 11.5 * cell_frac,
-            "start_year": 1978.0,
-            "end_year": 1990.0,
-            "scen_b_mult": 0.0,
-            "jitter_m": 28.0,
-            "mix_m": 4.5,
-            "src_region": 1,
-        })
-
-    # Estimated ammonia: shallow-WT unsewered WSEO DOM ramped by year + pre-1975 settlements + Elk Refuge
-    nh3_est_sources: list[dict[str, Any]] = []
-    sh_dom_cohorts: dict[tuple[int, int], list[tuple[float, float]]] = {}
-    d_vad_ft_2d = ref_wt["d_vad_ft_2d"]
-    for w in catalog["unsewered_dom_wells"]:
-        ux, uy = tr_wgs_utm.transform(w["lon"], w["lat"])
-        if not (x_lo < ux < x_hi and y_lo < uy < y_hi):
-            continue
-        c_i = int(np.clip(round((ux - xc[0]) / 100.0), 0, len(xc) - 1))
-        r_i = int(np.clip(round((yc[0] - uy) / 100.0), 0, len(yc) - 1))
-        if d_vad_ft_2d[r_i, c_i] < 14.0 and idom0[r_i, c_i] > 0:
-            sy = max(1915, min(2026, int(w["year"])))
-            sy_bin = (sy // 4) * 4
-            ey = int(w["sewer_cutoff_year"]) if w["sewer_cutoff_year"] else 2037
-            sh_dom_cohorts.setdefault((sy_bin, ey), []).append((ux, uy))
-    for (sy_bin, ey), pts in sh_dom_cohorts.items():
-        nh3_est_sources.append({
-            "xy": np.array(pts, dtype=np.float64),
-            "weight": len(pts) * 85.0,
-            "start_year": float(sy_bin),
-            "end_year": float(ey),
-            "scen_b_mult": 0.50,
-            "jitter_m": 45.0,
-            "mix_m": 4.0,
-            "src_region": 0,
-        })
-    for s in catalog["historic_unrecorded_settlements"]:
-        pts_s = sample_polygon_utm_cells(s["coords"], tr_wgs_utm, xc, yc, idom0)
-        sh_pts = []
-        for x, y in pts_s:
-            c_i = int(np.clip(round((x - xc[0]) / 100.0), 0, len(xc) - 1))
-            r_i = int(np.clip(round((yc[0] - y) / 100.0), 0, len(yc) - 1))
-            if d_vad_ft_2d[r_i, c_i] < 16.0:
-                sh_pts.append((float(x), float(y)))
-        if sh_pts:
-            cx_u, cy_u = tr_wgs_utm.transform(s["center"][0], s["center"][1])
-            nh3_est_sources.append({
-                "xy": np.array(sh_pts, dtype=np.float64),
-                "weight": 750.0 * float(s["weight_share"]) * 18.0,
-                "mult_by_year": s["activity_by_year"],
-                "start_year": float(s["start_year"]),
-                "end_year": float(s["end_year"]) + 1.0,
-                "scen_b_mult": 0.0,
-                "jitter_m": 45.0,
-                "mix_m": 4.0,
-                "src_region": 1 if in_sp(cx_u, cy_u) else 0,
-            })
-    nh3_est_sources.append({
-        "xy": elk_xy,
-        "weight": 900.0,
-        "seasonal_weights": elk_src["seasonal_weights"],
-        "start_year": 1915.0,
-        "end_year": 2037.0,
-        "scen_b_mult": 1.0,
-        "jitter_m": 60.0,
-        "mix_m": 4.0,
-        "src_region": 0,
-    })
+    nh3_ver_sources, nh3_est_sources = build_ammonia_sources(
+        catalog, grid, gmap, ref_wt, sp_bbox_utm, sp_lagoon_parts
+    )
 
     # --- 2.3 BENZENE (cid=3) ---
     # Benzene is modeled at site-scale (Dual-Regime 3D Domenico + 10 m GPU dewatering) in
@@ -3730,19 +4509,19 @@ def main(argv: list[str] | None = None) -> None:
         ),
         "nh3_ver": RWPTTrackPlan(
             "ammonia", "ver", nh3_ver_sources, "ring",
-            n_pool=400_000, ring_steps=100, births_per_step=4_000, half1_frac=0.0, half2_only=False,
+            n_pool=90_000, ring_steps=36, births_per_step=2_500, half1_frac=0.0, half2_only=False,
             retardation_by_zone=r_nh4_z, k_decay_day=0.025, ist_beta=0.0, ist_k_im_day=0.0,
             default_b_mult=0.40, ws_weights_38=ws_weights_38,
             step_yr_frac=step_yr_frac, step_yr_int=step_yr_int, step_qtr_1_4=step_qtr_1_4,
-            ammonia_ws_eq_l1=True, conc_cap=4.5, conc_cap_early=7.5, conc_cap_early_before_yr=1990, rng_seed=102,
+            ammonia_ws_eq_l1=False, conc_cap=4.5, conc_cap_early=7.5, conc_cap_early_before_yr=1990, rng_seed=102,
         ),
         "nh3_est": RWPTTrackPlan(
             "ammonia", "est", nh3_est_sources, "ring",
-            n_pool=300_000, ring_steps=100, births_per_step=3_000, half1_frac=0.0, half2_only=False,
+            n_pool=72_000, ring_steps=36, births_per_step=2_000, half1_frac=0.0, half2_only=False,
             retardation_by_zone=r_nh4_z, k_decay_day=0.025, ist_beta=0.0, ist_k_im_day=0.0,
             default_b_mult=0.50, ws_weights_38=ws_weights_38,
             step_yr_frac=step_yr_frac, step_yr_int=step_yr_int, step_qtr_1_4=step_qtr_1_4,
-            ammonia_ws_eq_l1=True, conc_cap=0.45, rng_seed=112,
+            ammonia_ws_eq_l1=False, conc_cap=0.45, rng_seed=112,
         ),
         "pest_ver": RWPTTrackPlan(
             "pesticides", "ver", pest_ver_sources, "ring",
@@ -3828,7 +4607,7 @@ def main(argv: list[str] | None = None) -> None:
 
     # Ammonia (cid=2)
     ver_fields[2] = np.maximum(ver_fields[2], plans["nh3_ver"].conc)
-    est_fields[2] = plans["nh3_est"].conc
+    est_fields[2] = np.maximum(est_fields[2], plans["nh3_est"].conc)
 
     # Benzene (cid=3): coarse 142 m valley planes remain strictly zero (site-scale Domenico + 10 m dewatering)
     site_payload, bz_metrics = build_benzene_site_plumes()
@@ -3934,7 +4713,7 @@ def main(argv: list[str] | None = None) -> None:
         },
         "ammonia": {
             "mode": "fifo_ring_pool",
-            "ring_steps": 100,
+            "ring_steps": 36,
             "n_particles_ver": plans["nh3_ver"].n_buf,
             "n_particles_est": plans["nh3_est"].n_buf,
             "dt_days": DT_STD,
@@ -4182,15 +4961,24 @@ def main(argv: list[str] | None = None) -> None:
     pf_2026 = [r for r in pf_j["quarterly_summary"] if r["year"] == 2026 and r["quarter"] == 4][0]
 
     fc_ref = float(fus_info["fc_ref"])
-    sp_no3_ref = float(fus_info["sp_no3_ref"])
-    sp_nh3_ref = float(fus_info["sp_nh3_ref"])
+    sp_no3_ref = float(fus_info["sp_no3_ver_ref"])
+    sp_no3_hol_ref = float(fus_info["sp_no3_hol_ref"])
+    sp_no3_ws_ref = float(fus_info["sp_no3_ws_ref"])
+    sp_nh3_ref = float(fus_info["sp_nh3_ver_l1_ref"])
+    sp_nh3_ws_ref = float(fus_info["sp_nh3_ver_ws_ref"])
     pf_ref = float(pf["conc_l1_ppt"][191].max())
 
     def within_half_pct(val: float, ref: float) -> bool:
         return abs(val - ref) / max(abs(ref), 1e-9) <= 0.005
 
     fc_ok = within_half_pct(sub_parity_2026["fish_creek_no3_max_l1"], fc_ref)
-    sp_ok = within_half_pct(sub_parity_2026["south_park_no3_max_l1"], sp_no3_ref) and within_half_pct(sub_parity_2026["south_park_nh3_max_l1"], sp_nh3_ref)
+    sp_ok = (
+        within_half_pct(sub_parity_2026["south_park_no3_max_l1"], sp_no3_ref)
+        and within_half_pct(sub_parity_post["south_park_no3_hol_max_l1"], sp_no3_hol_ref)
+        and within_half_pct(sub_parity_post["south_park_no3_max_ws"], sp_no3_ws_ref)
+        and within_half_pct(sub_parity_2026["south_park_nh3_max_l1"], sp_nh3_ref)
+        and within_half_pct(sub_parity_post["south_park_nh3_max_ws"], sp_nh3_ws_ref)
+    )
     hb_parity, hb_ok = compute_hoback_parity_entry(ver_fields[0], est_fields[0], gmap, fus_info)
     pf_ok = within_half_pct(sub_parity_2026["jac_pfas_max_l1_ppt"], pf_ref)
     bz_ok = bool(bz_metrics["calibration_parity_bz"]["zero_dilution_verified"])
@@ -4209,10 +4997,16 @@ def main(argv: list[str] | None = None) -> None:
             "submodel_file": "gpu_south_park_n.npz",
             "submodel_2026_no3_l1_peak_mgL": round(sp_no3_ref, 3),
             "valley_fused_2026_no3_l1_peak_mgL": round(sub_parity_2026["south_park_no3_max_l1"], 3),
+            "submodel_2026_no3_hol_l1_peak_mgL": round(sp_no3_hol_ref, 3),
+            "valley_fused_2026_no3_hol_l1_peak_mgL": round(sub_parity_post["south_park_no3_hol_max_l1"], 3),
+            "submodel_2026_no3_ws_peak_mgL": round(sp_no3_ws_ref, 3),
+            "valley_fused_2026_no3_ws_peak_mgL": round(sub_parity_post["south_park_no3_max_ws"], 3),
             "submodel_2026_no3_ws_area_gt2_km2": sp_2026["no3_gt2_km2_a"],
             "valley_fused_2026_no3_ws_area_gt2_km2": round(sub_parity_2026["south_park_no3_area_gt2_ws_km2"], 3),
             "submodel_2026_nh3_l1_peak_mgL": round(sp_nh3_ref, 3),
             "valley_fused_2026_nh3_l1_peak_mgL": round(sub_parity_2026["south_park_nh3_max_l1"], 3),
+            "submodel_2026_nh3_ws_peak_mgL": round(sp_nh3_ws_ref, 3),
+            "valley_fused_2026_nh3_ws_peak_mgL": round(sub_parity_post["south_park_nh3_max_ws"], 3),
             "submodel_2026_nh3_area_gt05_km2": sp_2026["nh3_gt05_km2_a"],
             "valley_fused_2026_nh3_area_gt05_km2": round(sub_parity_2026["south_park_nh3_area_gt05_km2"], 3),
             "zero_dilution_verified": sp_ok,
@@ -4272,6 +5066,7 @@ def main(argv: list[str] | None = None) -> None:
         "dry_stalled_max": dry_stalled_max,
         "zero_dilution_parity_all": zero_dilution_parity_all,
         "hoback_submodel_spliced": True,
+        "nh3_ws_fixed": True,
         "peak_vram_gib": round(peak_vram_gib, 3),
         "vram_budget_gib": 4.1,
         "tier2_format": tier2_fmt,

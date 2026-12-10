@@ -981,7 +981,7 @@ export function renderHowItWorksPage(
             </div>
             <div class="hiw-species-meta">Short-lived · WY Class I 0.5 mg/L</div>
             <p class="hiw-species-body">
-              Discharged from unlined sewage lagoons (and Jackson&rsquo;s pre-1978 Flat Creek outfall). Rapidly converts to nitrate
+              Discharged from clay- and GCL-lined sewage lagoons with unverified liner integrity (and Jackson&rsquo;s pre-1978 Flat Creek outfall). Rapidly converts to nitrate
               when oxygen is present, so it stays tightly concentrated near the source.
             </p>
           </div>
@@ -1348,8 +1348,8 @@ export function renderHowItWorksPage(
               <tr>
                 <td><strong>Nitrate (NO<sub>3</sub>-N)</strong></td>
                 <td>Conservative (k=0), weak IST (&beta;=0.08 valley / &beta;=0.12 Hoback shale), &Delta;t=10 d (2 d Hoback), 2.1M valley particles</td>
-                <td>50 m Fish Creek (2.4M, source-tagged) + 50 m South Park (2.0M, coupled N) + 25 m Hoback Junction (1.2M, 4-layer Qf/Qls 8–12 m bench over fractured Cretaceous Aspen &amp; Bear River Shales, 1955–2036)</td>
-                <td>FC excess <strong>4.633 mg/L</strong><br>SP peak <strong>52.625 mg/L</strong><br>HB CSM <strong>22.84 L1 / 16.59 WS</strong> (&minus;90% in 2036B)</td>
+                <td>50 m Fish Creek (2.4M, source-tagged) + 50 m South Park (2.4M, 6-tag coupled N, WT-relative L1/WS) + 25 m Hoback Junction (1.2M, 4-layer Qf/Qls 8–12 m bench over fractured Cretaceous Aspen &amp; Bear River Shales, 1955–2036)</td>
+                <td>FC excess <strong>4.633 mg/L</strong><br>SP peak <strong>17.27 L1 / 14.65 WS mg/L</strong><br>HB CSM <strong>22.84 L1 / 16.59 WS</strong> (&minus;90% in 2036B)</td>
                 <td><strong>0.00%</strong></td>
               </tr>
               <tr>
@@ -1362,8 +1362,8 @@ export function renderHowItWorksPage(
               <tr>
                 <td><strong>Ammonia (NH<sub>3</sub>-N)</strong></td>
                 <td>k = 0.025 d<sup>&minus;1</sup>, FIFO ring-pool (700k, 1,000 d = 36 t<sub>1/2</sub>)</td>
-                <td>50 m South Park Markov NH<sub>4</sub><sup>+</sup>&rarr;NO<sub>3</sub><sup>&minus;</sup> + WGFD denitrification (0.0% stoich. err)</td>
-                <td>WWTP L1 peak <strong>8.359 mg/L</strong></td>
+                <td>50 m South Park Markov NH<sub>4</sub><sup>+</sup>&rarr;NO<sub>3</sub><sup>&minus;</sup> + SE WGFD denitrification (18.2% removed; 0.0% stoich. err; distinct WS &ne; L1 screen weighting)</td>
+                <td>WWTP peak <strong>4.85 L1 / 3.17 WS mg/L</strong></td>
                 <td><strong>0.00%</strong></td>
               </tr>
               <tr>
@@ -1437,11 +1437,11 @@ export function renderHowItWorksPage(
                   <strong>Fish Creek (50 m, 7 USGS wells):</strong> A-R1D-W1 (obs med 0.32 / max 4.3 mg/L vs. mod 0.20),
                   A-Wck-W1 (0.33 vs. 0.28), Wilson-NE (0.38 vs. 0.33), TetonPines-N (0.23 vs. 0.22), A-R3D-W1, Resor-GW,
                   ShootingStar-E, plus USGS watershed load budget (44,671 kg/yr total; 10,623 kg/yr added).<br>
-                  <strong>South Park (50 m, 6 targets):</strong> 30-yr <strong>Pub Place</strong> (WY5601258) rise
-                  (1995: 2.45 &rarr; 2014: 6.9 &rarr; 2023: 10.6 &rarr; Mar 2024: 14.8 mg/L vs. mod 16.24),
-                  <strong>O Bar B</strong> (6.1 vs. 5.97), <strong>Valley View</strong> (6.4 vs. 6.50),
-                  <strong>Old West Cabins</strong> (4.24 vs. 4.18), <strong>USGS-432730110474601</strong> (3.5 vs. 2.54),
-                  and sewered <strong>Rafter J control</strong> (0.2 vs. 0.43 mg/L).<br>
+                  <strong>South Park (50 m, 6-tag WT-relative L1/WS):</strong> Water-table-relative <code>L1 (0–12 m)</code> and WSEO-weighted <code>WS</code> horizons eliminate thin-layer pinch-out artifacts (2026 peak <strong>17.27 L1 / 14.65 WS mg/L</strong>). Non-circular parcel-grounded loading tracks 30-yr <strong>Pub Place</strong> (WY5601258) rise
+                  (1995: 2.45 &rarr; 2014: 6.9 &rarr; 2023: 10.6 &rarr; Mar 2024: 14.8 mg/L vs. mod 13.54 cal / 14.50 in 2026; &lt;10 mg/L in 2031.1 &amp; 2.01 mg/L in 2036B across ~3.8 yr Zone-4 vadose lag),
+                  <strong>O Bar B</strong> (6.1 vs. 5.52), <strong>Valley View</strong> (6.4 vs. 4.17; sewered Melody Ranch ISD intercepting the upgradient unsewered S. Hwy 89 / SP Village plume),
+                  <strong>Old West Cabins</strong> (4.24 vs. 3.65 cal / 4.01 2026 at verified parcel 5755 S Hwy 89), <strong>USGS-432730110474601</strong> (3.5 mg/L May 2015 urban Flat Creek stormwater grab vs. 0.02 mod),
+                  and sewered <strong>Rafter J control</strong> (0.2 vs. 0.02 mg/L).<br>
                   <strong>Hoback Junction (25 m, 4-layer fractured shale):</strong> Thin 8–12 m Q<sub>f</sub>/Q<sub>ls</sub> canyon bench
                   over fractured Cretaceous <strong>Aspen &amp; Bear River Shales</strong> (K = 2.2–4.6 m/d, n<sub>e</sub> = 0.055–0.070,
                   med yield 12 gpm, 59 ft DTW, 263&deg; westward flow into Snake–Hoback confluence). Calibrated to 161-acre CSM core
@@ -1527,7 +1527,7 @@ export function renderHowItWorksPage(
                 <h5>Primary Data Sources</h5>
                 <p>
                   <strong>Town of Jackson Wastewater Treatment Plant (WWTP)</strong> &amp; <strong>WYDEQ</strong> groundwater
-                  compliance monitoring (unlined aeration lagoons Cells 1–5, online 1978); <strong>Wyoming Game &amp; Fish
+                  compliance monitoring (1978 bentonite clay &amp; 1995 GCL aeration lagoons Cells 1–5 with unverified liner integrity, online 1978); <strong>Wyoming Game &amp; Fish
                   Department (WGFD)</strong> downgradient South Park habitat wells; <strong>WYPDES</strong> discharge permits
                   (6 valley facilities); historical Town of Jackson 1919–1978 Flat Creek outfall records.
                 </p>
@@ -1539,8 +1539,9 @@ export function renderHowItWorksPage(
                   (0.40–4.75 mg/L, mean 1.4), <strong>WWTP #5</strong> (1.80–7.50, mean 4.8), <strong>WWTP #7</strong>
                   (0.55–7.75, mean 4.9), <strong>WWTP #8</strong> (0.80–3.50, mean 2.0), <strong>WGF #2</strong>
                   (3.50–5.30, mean 4.4), and <strong>WGF #3</strong> (1.30–2.10, mean 1.7 mg/L)&mdash;all above Wyoming&rsquo;s
-                  0.50 mg/L Class I limit. Coupled Markov NH<sub>4</sub><sup>+</sup>&rarr;NO<sub>3</sub><sup>&minus;</sup>
-                  conversion preserves 0.0% N mass error.
+                  0.50 mg/L Class I limit. WT-relative horizon binning preserves explicit <code>WS &ne; L1</code> screen separation
+                  (2026 peak <strong>4.85 mg/L L1 / 3.17 mg/L WS</strong>), while coupled Markov NH<sub>4</sub><sup>+</sup>&rarr;NO<sub>3</sub><sup>&minus;</sup>
+                  conversion plus SE WGFD wetland denitrification (18.2% N removed) preserves 0.0% N mass error.
                 </p>
               </div>
               <div class="hiw-cal-col">

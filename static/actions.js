@@ -199,7 +199,7 @@ export function renderActionsPage(rootEl, data, { onViewOnMap } = {}) {
   const docCount = summary.document_count ?? documents.length;
   const totalPages = summary.total_pages ?? documents.reduce((acc, d) => acc + (Number(d.pages) || 0), 0);
   const actionCount = summary.action_count ?? actions.length;
-  const corpusDir = data.corpus_dir || "/srv/work/handoff/to-dev/protectourwater";
+  const corpusDir = data.corpus_dir || "protectourwater";
 
   // Filter options with counts
   const areaCounts = countBy(actions, "area");

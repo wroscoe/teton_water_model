@@ -507,37 +507,72 @@ function renderSouthParkBody(data, study) {
   const no3AreaDropPct =
     Number(q2036.no3_gt2_km2_a) > 0
       ? ((Number(q2036.no3_gt2_km2_a) - Number(q2036.no3_gt2_km2_b)) / Number(q2036.no3_gt2_km2_a)) * 100
-      : 96.4;
+      : null;
   const nh3AreaDropPct =
     Number(q2036.nh3_gt05_km2_a) > 0
       ? ((Number(q2036.nh3_gt05_km2_a) - Number(q2036.nh3_gt05_km2_b)) / Number(q2036.nh3_gt05_km2_a)) * 100
-      : 100.0;
+      : null;
+  const fmtWellDrop = (aVal, bVal) => {
+    const a = Number(aVal);
+    const b = Number(bVal);
+    if (!Number.isFinite(a) || !Number.isFinite(b)) return "—";
+    if (a <= 0) return b <= 0 ? "0%" : `+${fmtInt(b)}`;
+    const pct = ((a - b) / a) * 100;
+    return `${pct >= 0 ? "−" : "+"}${Math.abs(pct).toFixed(0)}%`;
+  };
+  const wellsDropStr = `${fmtWellDrop(q2036.wells_no3_gt2_a, q2036.wells_no3_gt2_b)} / ${fmtWellDrop(q2036.wells_no3_gt10_a, q2036.wells_no3_gt10_b)}`;
+
+  const mclYr = Number(rec.pub_place_below_10mgl_mcl_year);
+  const lagToMclYr = Number.isFinite(mclYr) ? Math.max(0, mclYr - 2027.0) : null;
+  const mclLagStr = lagToMclYr != null ? `~${lagToMclYr.toFixed(1)} yr post-2027 start` : "staggered + vadose lag";
+
+  const pubCalAbsErrs = pubCal.map((r) => Math.abs(Number(r.rel_err_pct))).filter(Number.isFinite);
+  const pubCalErrMin = pubCalAbsErrs.length ? Math.min(...pubCalAbsErrs) : null;
+  const pubCalErrMax = pubCalAbsErrs.length ? Math.max(...pubCalAbsErrs) : null;
+  const pubCalLatest = pubCal.length ? pubCal[pubCal.length - 1] : null;
+  const pubCalLatestErrStr =
+    pubCalLatest && Number.isFinite(Number(pubCalLatest.rel_err_pct))
+      ? `${Number(pubCalLatest.rel_err_pct) >= 0 ? "+" : "−"}${Math.abs(Number(pubCalLatest.rel_err_pct)).toFixed(1)}%`
+      : "—";
+  const pubCalErrSummary =
+    pubCalErrMin != null && pubCalErrMax != null
+      ? `${pubCalErrMin.toFixed(1)}–${pubCalErrMax.toFixed(1)}% abs. diff. across 1995–2024 (${pubCalLatestErrStr} in Mar 2024)`
+      : "computed dynamically from the calibration series";
 
   const nPartM = Number.isFinite(Number(info.n_particles_total))
     ? `${(Number(info.n_particles_total) / 1e6).toFixed(1)}M`
-    : "2.0M";
+    : "2.4M";
+  const nPartOther = Math.max(
+    0,
+    Number(info.n_particles_total || 0) - Number(info.n_particles_septic || 0) - Number(info.n_particles_wwtp || 0)
+  );
 
   const pubCalRowsHtml = pubCal
     .map((r) => {
       const yrLabel = Math.floor(Number(r.year)) === 2024 ? "Mar 2024" : String(Math.floor(Number(r.year)));
+      const errVal = Number(r.rel_err_pct);
+      const errStr = Number.isFinite(errVal)
+        ? `${errVal >= 0 ? "+" : "−"}${fmtPct(Math.abs(errVal), 1)}`
+        : "—";
       return `<tr>
         <td class="num"><strong>${esc(yrLabel)}</strong></td>
         <td class="num"><strong>${fmtFixed(r.obs_mg_l, 2)}</strong></td>
         <td class="num">${fmtFixed(r.model_mg_l, 2)}</td>
-        <td class="num">+${fmtPct(r.rel_err_pct, 1)}</td>
+        <td class="num">${errStr}</td>
       </tr>`;
     })
     .join("");
 
   const pwsRowsHtml = pwsWells
     .map((w) => {
+      const obsStr = w.obs_mg_l != null ? fmtFixed(w.obs_mg_l, 2) : "—";
       return `<tr>
         <td>
           <strong>${esc(w.id)}</strong>
           <div class="micro-note">${esc(w.obs_note || "")}</div>
         </td>
         <td class="num">${esc(w.layer || "—")}</td>
-        <td class="num"><strong>${fmtFixed(w.obs_mg_l, 2)}</strong></td>
+        <td class="num"><strong>${obsStr}</strong></td>
         <td class="num">${fmtFixed(w.model_cal_mg_l, 2)}</td>
         <td class="num">${fmtFixed(w.model_2026_mg_l, 2)}</td>
         <td class="num">${fmtFixed(w.model_2036_a_mg_l, 2)}</td>
@@ -576,7 +611,7 @@ function renderSouthParkBody(data, study) {
           <p class="briefing-kicker">${esc(study.kicker)}</p>
           <h2 class="briefing-h1 m3d-h1">${esc(info.name || "South Park / Flat Creek Nitrate & Ammonia (NH₃ → NO₃⁻)")}</h2>
           <p class="briefing-lead">
-            47-year coupled reactive 3D GPU transport (${esc(info.timeline || "1990 Q1 → 2036 Q4")}) tracking unsewered South Hwy 89 septic nitrate (Pub Place PWS &gt;10 mg/L EPA MCL) and Jackson WWTP lagoon ammonia seepage with seasonal nitrification and WGFD wetland denitrification.
+            47-year coupled reactive 3D GPU transport (${esc(info.timeline || "1980 Q1 → 1989 Q4 warm-up → 1990 Q1 → 2036 Q4")}) on WT-relative L1 (0–12 m) and well-screen (WS) horizons across 6 parcel-grounded source tags: ~55 unsewered S. Hwy 89 / Pub Place / O Bar B / SP Village leachfields, Hi Country, North Meadow, South Park Ranches, 3 Creek Ranch Golf, South Park Elk Feedground, Old West Cabins (5755 S Hwy 89), and Town WWTP 1978 bentonite clay &amp; 1995 GCL lagoons with unverified liner integrity.
           </p>
         </div>
         <div class="m3d-head-actions">
@@ -587,10 +622,10 @@ function renderSouthParkBody(data, study) {
       </div>
 
       <div class="briefing-meta-row num">
-        <span><strong>${esc(nPartM)} particles</strong> (${fmtNum(Number(info.n_particles_septic) / 1e6, 1)}M septic + ${fmtNum(Number(info.n_particles_wwtp) / 1e6, 1)}M WWTP)</span>
+        <span><strong>${esc(nPartM)} particles</strong> (${fmtNum(Number(info.n_particles_septic) / 1e6, 1)}M septic + ${fmtNum(Number(info.n_particles_wwtp) / 1e6, 1)}M WWTP${nPartOther > 0 ? ` + ${fmtNum(nPartOther / 1e6, 1)}M golf/ag/elk` : ""})</span>
         <span>${fmtNum(info.conc_grid_m, 0)} m grid · ${fmtFixed(info.transport_seconds, 1)} s on ${esc(data.gpu_device || "Blackwell GPU")}</span>
         <span>Stoichiometry error: <strong>${fmtFixed(info.stoichiometry_max_err_pct, 2)}%</strong></span>
-        <span>Dry-L1 stalled: <strong>${fmtInt(info.dry_l1_stalled_particles)}</strong></span>
+        <span>Unsaturated stalled: <strong>${fmtInt(info.dry_l1_stalled_particles)}</strong></span>
         ${data.generated_at ? `<span>Run ${esc(fmtDateShort(data.generated_at))}</span>` : ""}
       </div>
     </header>
@@ -602,9 +637,9 @@ function renderSouthParkBody(data, study) {
         <span class="m3d-kpi-sub">Obs Mar 2024: 14.8 mg/L (EPA MCL 10.0)</span>
       </div>
       <div class="m3d-kpi-card is-moss" role="listitem">
-        <span class="m3d-kpi-kicker">Pub Place Recovery (2027 Sewer)</span>
+        <span class="m3d-kpi-kicker">Pub Place Recovery (2027–2031 Sewer)</span>
         <span class="m3d-kpi-val">&lt;10: ${esc(fmtYearQuarter(rec.pub_place_below_10mgl_mcl_year))} · &lt;3: ${esc(fmtYearQuarter(rec.pub_place_below_3mgl_year))}</span>
-        <span class="m3d-kpi-sub">${fmtFixed(rec.pub_place_below_10mgl_mcl_year, 2)} / ${fmtFixed(rec.pub_place_below_3mgl_year, 2)} (within ~1.1 yr)</span>
+        <span class="m3d-kpi-sub">${fmtFixed(rec.pub_place_below_10mgl_mcl_year, 2)} / ${fmtFixed(rec.pub_place_below_3mgl_year, 2)} (${esc(mclLagStr)})</span>
       </div>
       <div class="m3d-kpi-card is-moss" role="listitem">
         <span class="m3d-kpi-kicker">WWTP / WGF &lt;0.50 mg/L NH₃-N</span>
@@ -627,7 +662,7 @@ function renderSouthParkBody(data, study) {
         <section class="card-flat m3d-card">
           <h3 class="m3d-card-title">Pub Place PWS (WY5601258) 1995–2024 Calibration</h3>
           <p class="micro-note" style="margin:0 0 8px 0;">
-            30-year observed nitrate climb at Pub Place (2.45 → 14.8 mg/L NO₃-N) vs. modeled L2 alluvial concentration under expanding Hwy 89 corridor septic loading (${fmtFixed(info.septic_load_2024_kg_n_day, 1)} kg-N/d in 2024).
+            30-year observed nitrate climb at Pub Place (2.45 → 14.8 mg/L NO₃-N) vs. modeled WT-relative L1 (0–12 m) / WS well-screen concentration under parcel-grounded S. Hwy 89 / Pub Place / O Bar B / SP Village septic loading (${fmtFixed(info.septic_load_2024_kg_n_day, 1)} kg-N/d in 2024 across ~55 unsewered leachfields).
           </p>
           <div class="deploy-table-wrap">
             <table class="compact-table deploy-table m3d-table">
@@ -635,7 +670,7 @@ function renderSouthParkBody(data, study) {
                 <tr>
                   <th>Year</th>
                   <th>Observed NO₃-N (mg/L)</th>
-                  <th>Model L2 (mg/L)</th>
+                  <th>Model L1 (0–12 m)</th>
                   <th>Rel. Diff.</th>
                 </tr>
               </thead>
@@ -645,9 +680,9 @@ function renderSouthParkBody(data, study) {
         </section>
 
         <section class="card-flat m3d-card">
-          <h3 class="m3d-card-title">2027 Mitigation Recovery Scorecard (Scenario B)</h3>
+          <h3 class="m3d-card-title">2027–2031 Mitigation Recovery Scorecard (Scenario B)</h3>
           <p class="micro-note" style="margin:0 0 8px 0;">
-            ${esc(rec.intervention_start || "2027 Q1 (100% Hwy 89 sewer hookup + 95% WWTP lagoon seepage cutoff)")}
+            ${esc(rec.intervention_start || "2027–2031 staggered S. Hwy 89 sewer (−85%) + WWTP mechanical BNR/liner upgrade (−90%) across ~3.8 yr Zone-4 vadose lag")}
           </p>
           <div class="deploy-table-wrap">
             <table class="compact-table deploy-table m3d-table">
@@ -688,7 +723,7 @@ function renderSouthParkBody(data, study) {
                   <td><strong>WSEO Wells &gt;2 / &gt;10 mg/L NO₃-N</strong></td>
                   <td class="num">${fmtInt(q2036.wells_no3_gt2_a)} / ${fmtInt(q2036.wells_no3_gt10_a)}</td>
                   <td class="num m3d-col-mit"><strong>${fmtInt(q2036.wells_no3_gt2_b)} / ${fmtInt(q2036.wells_no3_gt10_b)}</strong></td>
-                  <td class="num m3d-delta-good">−100% / −100%</td>
+                  <td class="num m3d-delta-good">${esc(wellsDropStr)}</td>
                 </tr>
               </tbody>
             </table>
@@ -696,11 +731,11 @@ function renderSouthParkBody(data, study) {
         </section>
 
         <div class="m3d-note-box">
-          <strong>Dry-L1 Terrace &amp; Coupled Stoichiometry Notes:</strong>
+          <strong>WT-Relative Horizon &amp; Coupled Stoichiometry Notes:</strong>
           <ul class="briefing-list deploy-compact-list" style="margin-top:4px;">
-            <li><strong>Dry-L1 terrace routing (${fmtInt(info.dry_l1_stalled_particles)} stalled particles):</strong> Where the upper Hwy 89 terrace sits above the water table (unsaturated L1), septic percolation is routed vertically through the vadose column directly into the active saturated L2 aquifer so no mass strands in dry L1 cells.</li>
-            <li><strong>Exact molar N conservation (${fmtFixed(info.stoichiometry_max_err_pct, 2)}% max error):</strong> Coupled Markov <code>NH₄⁺ → NO₃⁻</code> nitrification (retardation R = ${fmtNum(phys.r_nh4_alluv, 1)} alluvium / ${fmtNum(phys.r_nh4_zone4, 1)} fine-grained; seasonal rate ×${fmtNum(phys.season_nit_mult?.["1"], 2)} winter to ×${fmtNum(phys.season_nit_mult?.["3"], 2)} summer) plus WGFD wetland denitrification (${fmtFixed(fate26.pct_denitrified, 2)}% of emitted WWTP N) and NO₃⁻ IST matrix exchange (β = ${fmtNum(phys.no3_ist_beta, 2)}).</li>
-            <li><strong>WWTP lagoon N fate (2026):</strong> ${fmtFixed(fate26.pct_snake_river_of_emitted, 1)}% exits to the Snake River and ${fmtFixed(fate26.pct_flat_creek_of_emitted, 1)}% to Flat Creek (${fmtFixed(fate26.pct_total_river_of_emitted, 1)}% of emitted / ${fmtFixed(fate26.pct_river_of_terminal_exit, 1)}% of terminal exits; implied seepage ${fmtInt(info.wwtp_implied_seepage_gpd_at_20mgl)} gpd at 20 mg/L).</li>
+            <li><strong>WT-relative L1 (0–12 m) &amp; WS well-screen horizons (${fmtInt(info.dry_l1_stalled_particles)} stalled particles):</strong> Particles transport through active saturated layers after a ~3.8 yr Zone-4 vadose transit along the eastern S. Hwy 89 terrace and are binned relative to the water table into L1 (0–12 m), L2 (12–35 m), L3 (35–75 m), and WSEO-weighted WS horizons via bilinear CIC—eliminating thin-cell artifacts across ~55 unsewered S. Hwy 89/Pub Place/O Bar B/SP Village leachfields, Hi Country, North Meadow, South Park Ranches, 3 Creek Ranch Golf, South Park Elk Feedground, and Old West Cabins (5755 S Hwy 89).</li>
+            <li><strong>Exact molar N conservation (${fmtFixed(info.stoichiometry_max_err_pct, 2)}% max error):</strong> Coupled Markov <code>NH₄⁺ → NO₃⁻</code> nitrification (retardation R = ${fmtNum(phys.r_nh4_alluv, 1)} alluvium / ${fmtNum(phys.r_nh4_zone4, 1)} fine-grained; seasonal rate ×${fmtNum(phys.season_nit_mult?.["1"], 2)} winter to ×${fmtNum(phys.season_nit_mult?.["3"], 2)} summer) plus SE WGFD wetland denitrification (${fmtFixed(fate26.pct_denitrified, 1)}% of emitted WWTP N) and NO₃⁻ IST matrix exchange (β = ${fmtNum(phys.no3_ist_beta, 2)}).</li>
+            <li><strong>WWTP lagoon N fate (2026, Cells 1–5 — 1978 bentonite clay &amp; 1995 GCL lagoons with unverified liner integrity):</strong> ${fmtFixed(fate26.pct_snake_river_of_emitted, 1)}% exits to the Snake River, ${fmtFixed(fate26.pct_flat_creek_of_emitted, 1)}% to Flat Creek, and ${fmtFixed(fate26.pct_denitrified, 1)}% denitrifies through the SE WGFD constructed wetlands (${fmtFixed(fate26.pct_total_river_of_emitted, 1)}% river exit / ${fmtFixed(fate26.pct_river_of_terminal_exit, 1)}% of terminal exits; implied seepage ${fmtInt(info.wwtp_implied_seepage_gpd_at_20mgl)} gpd at 20 mg/L).</li>
           </ul>
         </div>
       </div>
@@ -709,7 +744,7 @@ function renderSouthParkBody(data, study) {
     <section class="m3d-section">
       <h3 class="briefing-h2">WWTP Compliance &amp; WGFD Downgradient Wells — Ammonia (NH₃-N, mg/L)</h3>
       <p class="briefing-p">
-        WDEQ Class I groundwater standard is <strong>0.50 mg/L NH₃-N</strong>. All six compliance and WGFD downgradient wells show winter nitrification slowdown (higher Q1 NH₃-N) and recover below 0.50 mg/L under Scenario B lagoon seepage cutoff.
+        WDEQ Class I groundwater standard is <strong>0.50 mg/L NH₃-N</strong> beneath the Town&rsquo;s 1978 bentonite clay &amp; 1995 GCL lagoons (Cells 1–5, unverified liner integrity). All six compliance and WGFD downgradient wells show winter nitrification slowdown (higher Q1 NH₃-N) and drop ~90% under Scenario B mechanical BNR/liner upgrade (2036B grid L1 peak ${fmtFixed(rec.grid_max_nh3_l1_2036_b_mgl, 2)} mg/L).
       </p>
       <div class="deploy-table-wrap">
         <table class="compact-table deploy-table m3d-table">
@@ -753,9 +788,9 @@ function renderSouthParkBody(data, study) {
       <summary>Sources, Reaction Parameters &amp; Screening Caveats</summary>
       <div class="m3d-details-body">
         <ul class="briefing-list deploy-compact-list">
-          <li><strong>Reaction kinetics:</strong> Anoxic/core nitrification k = ${fmtNum(phys.k_nit_anox_inv_day, 4)} d⁻¹, oxic fringe k = ${fmtNum(phys.k_nit_oxic_inv_day, 3)} d⁻¹, WGFD wetland denitrification k = ${fmtNum(phys.k_denit_wgfd_inv_day, 3)} d⁻¹, NO₃⁻ IST k_im = ${fmtNum(phys.no3_ist_k_im_inv_day, 5)} d⁻¹ (β = ${fmtNum(phys.no3_ist_beta, 2)}).</li>
-          <li><strong>Caveats:</strong> Pub Place model concentrations track 13–23% above observed historical values (conservative upper bound) because individual septic drainfield timing and domestic pumpage are aggregated onto 50 m cells. Scenario B assumes rapid 2027 Q1 hookup and 95% lagoon seepage cutoff; phased construction shifts recovery proportionally.</li>
-          <li><strong>Primary Sources:</strong> EPA SDWIS / WDEQ PWS monitoring (Pub Place WY5601258, O Bar B WY5601693, Valley View WY5601499); Trihydro &amp; Town of Jackson WWTP Compliance Monitoring (Wells #4, #5, #7, #8 &amp; WGFD #2–#3, 2008); USGS-432730110474601; Teton County WQMP 2024.</li>
+          <li><strong>Reaction kinetics:</strong> Anoxic/core nitrification k = ${fmtNum(phys.k_nit_anox_inv_day, 4)} d⁻¹, oxic fringe k = ${fmtNum(phys.k_nit_oxic_inv_day, 3)} d⁻¹, WGFD wetland denitrification k = ${fmtNum(phys.k_denit_wgfd_inv_day, 3)} d⁻¹ (${fmtFixed(fate26.pct_denitrified, 1)}% of WWTP N removed in 2026), NO₃⁻ IST k_im = ${fmtNum(phys.no3_ist_k_im_inv_day, 5)} d⁻¹ (β = ${fmtNum(phys.no3_ist_beta, 2)}).</li>
+          <li><strong>Caveats:</strong> Non-circular parcel-grounded loading across the 6 source tags tracks Pub Place historical observations within ${esc(pubCalErrSummary)} without any post-2023 calibration knot; cell-averaged 50 m WT-relative L1 (0–12 m) concentrations represent raw aquifer groundwater rather than treated tap water (Pub Place installed treatment reaching 3.3 mg/L finished tap water by Aug 2025). Scenario B models 2027–2031 staggered S. Hwy 89 sewer (−85%) + WWTP mechanical BNR/liner upgrade (−90%) across ~3.8 yr Zone-4 vadose lag (plus 2028–2033 priority subdivision hookups); construction schedule shifts move recovery proportionally.</li>
+          <li><strong>Primary Sources:</strong> EPA SDWIS / WDEQ PWS monitoring (Pub Place WY5601258, O Bar B WY5601693, Valley View WY5601499); WDEQ Class V UIC (Old West Cabins <code>uic_18-209</code> at 5755 S Hwy 89); Trihydro &amp; Town of Jackson WWTP Compliance Monitoring (1978 bentonite clay &amp; 1995 GCL lagoons Cells 1–5 with unverified liner integrity; Wells #4, #5, #7, #8 &amp; WGFD #2–#3, 2008); USGS-432730110474601; Teton County WQMP 2024.</li>
         </ul>
       </div>
     </details>

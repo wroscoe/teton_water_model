@@ -362,7 +362,7 @@ const HIGHLIGHT_CARDS = [
     image: "./media/south_park_n_2026.png",
     alt: "South Park nitrate and WWTP ammonia 3D groundwater model for 2026",
     summary:
-      "Three-decade Pub Place nitrate climb (2.45 → 14.8 mg/L raw groundwater), unlined Town WWTP lagoon ammonia seepage and nitrification, contrasted with the sewered Rafter J control corridor.",
+      "Three-decade Pub Place nitrate climb (2.45 → 14.8 mg/L raw groundwater), clay/GCL-lined Town WWTP lagoon ammonia seepage (unverified liner integrity) and nitrification, contrasted with the sewered Rafter J control corridor.",
     exploreOpts: {
       contaminants: ["nitrate", "ammonia"],
       focusArea: "flat_creek",

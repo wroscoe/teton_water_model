@@ -11,8 +11,8 @@ Exact phone-first 1080x1350 visual standard (matching render_pfas_social.py):
       * Amber-Gold (#c89236 -> #6e4714) for shallow NH3-N (>0.5 WY Class I / >2.0 mg/L)
       * Terracotta (#d99570 -> #a84a28 -> #7a2810) for well-screen NO3-N (>2 / >5 / >10 EPA MCL)
   - Timeline (24.0 s @ 30 fps = 720 frames):
-      * 0-14 s: 1995 -> 2026 TODAY (Pub Place climbs past 10 mg/L to ~15 mg/L; WWTP bleeds NH3 -> NO3 SE)
-      * 14-24 s: 2026 -> 2036 Mitigated Scenario B (2027 Town sewer + 95% WWTP upgrade flushing recovery)
+      * 0-14 s: 1995 -> 2026 TODAY (Pub Place climbs past 10 mg/L to ~14.5 mg/L; Clay/GCL WWTP bleeds NH3 -> NO3 SE)
+      * 14-24 s: 2026 -> 2036 Mitigated Scenario B (2027–2031 Sewer + WWTP Fix: staggered -85% S. Hwy 89 sewer + -90% WWTP mechanical BNR/liner upgrade across ~3.8 yr Zone-4 vadose lag)
 
 Strict owned outputs:
   - /srv/work/powjh-water-map/static/media/south_park_n.mp4
@@ -136,7 +136,7 @@ FONT_SANS_REG = "/usr/share/fonts/truetype/lato/Lato-Regular.ttf"
 FONT_SANS_SEMI = "/usr/share/fonts/truetype/lato/Lato-Semibold.ttf"
 FONT_SANS_BOLD = "/usr/share/fonts/truetype/lato/Lato-Bold.ttf"
 
-# Town of Jackson WWTP Lagoons footprint polygon (WGS84, Cells 1-5)
+# Town of Jackson WWTP Lagoons footprint polygon (WGS84, Cells 1-5: 1978 bentonite clay & 1995 GCL, unverified liner integrity)
 WWTP_LAGOON_POLY = [
     (-110.7826, 43.3983),
     (-110.7826, 43.4002),
@@ -146,15 +146,19 @@ WWTP_LAGOON_POLY = [
     (-110.7724, 43.3981),
 ]
 
-# S. Hwy 89 / Pub Place Septic Cluster outline (east of Flat Creek, excluding Rafter J)
+# Unsewered S. Hwy 89 / Pub Place / O Bar B / SP Village septic corridor outline
+# (notched strictly to exclude sewered Valley View & South Park Service Center)
 SEPTIC_ZONE_POLY = [
-    (-110.7812, 43.4245),
-    (-110.7780, 43.4278),
-    (-110.7748, 43.4276),
-    (-110.7746, 43.4192),
-    (-110.7768, 43.4132),
-    (-110.7805, 43.4135),
-    (-110.7814, 43.4198),
+    (-110.7815, 43.4288),
+    (-110.7787, 43.4288),
+    (-110.7787, 43.4256),
+    (-110.7771, 43.4252),
+    (-110.7771, 43.4220),
+    (-110.7746, 43.4220),
+    (-110.7746, 43.4166),
+    (-110.7778, 43.4166),
+    (-110.7788, 43.4214),
+    (-110.7815, 43.4240),
 ]
 
 
@@ -521,15 +525,6 @@ def load_gpu_n_data() -> dict[str, Any]:
     gh, gw = no3_a.shape[1], no3_a.shape[2]
 
     tf_inv = pyproj.Transformer.from_crs("EPSG:26912", "EPSG:4326", always_xy=True)
-    # Clip off-frame northern Gregory Ln fringe (lat > 43.4345°N or NW of -110.788°W above 43.426°N)
-    # so no awkward clipped orange edge peeks above the top-left legend card or Panel A border
-    xc_50 = z["xc_50"].astype(np.float64)
-    yc_50 = z["yc_50"].astype(np.float64)
-    xx50, yy50 = np.meshgrid(xc_50, yc_50)
-    lon50, lat50 = tf_inv.transform(xx50, yy50)
-    north_fringe = (lat50 >= 43.4345) | ((lat50 >= 43.4260) & (lon50 <= -110.7880))
-    no3_a[:, north_fringe] = 0.0
-    no3_b[:, north_fringe] = 0.0
 
     # Gentle spatial smoothing (sigma=0.60 cells = 30 m) for silky vector contours
     for arr in (no3_a, no3_b, nh3_a, nh3_b):
@@ -800,11 +795,11 @@ def format_year_kpi(year: float, scenario: str) -> tuple[str, str, tuple[int, in
 
 def get_phase_pill(year: float, scenario: str) -> tuple[str, tuple[int, int, int]]:
     if year < 2023.5:
-        return "SEPTICS + WWTP ACTIVE", COL_NO3_MID
+        return "SEPTICS + CLAY/GCL WWTP", COL_NO3_MID
     if year <= VID_TODAY_YR + 0.15 and scenario == "A":
         return "TODAY · MCL EXCEEDED", COL_NO3_MCL
     if scenario == "B":
-        return "2027 SEWER + WWTP FIX", COL_MOSS
+        return "2027–2031 SEWER + WWTP FIX", COL_MOSS
     return "STATUS QUO (NO FIX)", COL_NO3_MCL
 
 
@@ -957,15 +952,16 @@ class SouthParkRenderer:
         cv2.polylines(map_rgb, [lag_px], True, (255, 255, 255), 3, lineType=cv2.LINE_AA)
         cv2.polylines(map_rgb, [lag_px], True, lag_col, 2, lineType=cv2.LINE_AA)
 
-        # Key monitoring well markers (Pub Place, Valley View, O Bar B, Old West Cabins, WWTP #5/#7, WGF #2)
+        # Key monitoring well markers (Pub Place, Valley View [sewered ISD receptor], O Bar B,
+        # Old West Cabins at 5755 S Hwy 89, WWTP #5/#7, WGF #2)
         key_dots = [
-            (-110.77593, 43.42017, COL_NO3_MCL if pub_val >= 10.0 else (COL_NO3_MID if pub_val >= 2.0 else COL_MOSS), 7 if not compact else 6),
+            (-110.77593, 43.42017, COL_NO3_MCL if pub_val >= 10.0 else (COL_NO3_MID if (pub_val >= 3.0 or not mitigated_active) else COL_MOSS), 7 if not compact else 6),
             (-110.77600, 43.42380, COL_NO3_MID if not mitigated_active else COL_MOSS, 5),
             (-110.77750, 43.42150, COL_NO3_MID if not mitigated_active else COL_MOSS, 5),
-            (-110.77950, 43.42200, COL_NO3_MID if not mitigated_active else COL_MOSS, 5),
-            (-110.77840, 43.39780, COL_NH3_HIGH if wwtp_val >= 0.5 else COL_MOSS, 5),
-            (-110.77580, 43.39770, COL_NH3_HIGH if wwtp_val >= 0.5 else COL_MOSS, 5),
-            (-110.77520, 43.39680, COL_NH3_MID_LINE if wwtp_val >= 0.5 else COL_MOSS, 5),
+            (-110.75094, 43.39466, COL_NO3_MID, 5),
+            (-110.77840, 43.39780, COL_NH3_HIGH if wwtp_val >= 0.55 else COL_MOSS, 5),
+            (-110.77580, 43.39770, COL_NH3_HIGH if wwtp_val >= 0.55 else COL_MOSS, 5),
+            (-110.77520, 43.39680, COL_NH3_MID_LINE if wwtp_val >= 0.55 else COL_MOSS, 5),
         ]
         for lo, la, col_d, r_d in key_dots:
             dxp, dyp = cam.to_px(lo, la)
@@ -986,15 +982,18 @@ class SouthParkRenderer:
         ppx, ppy = cam.to_px(-110.7740, 43.4202)
         if in_box(ppx, ppy):
             draw_halo_text(md, (ppx + 8, ppy - 12), "Pub Place", f_lbl_big, COL_INK, halo_w=5, anchor="lm")
-            pv_txt = f"{pub_val:.1f} mg/L NO3" if pub_val >= 0.1 else "<0.1 mg/L (Clean)"
-            pv_col = COL_NO3_MCL if pub_val >= 10.0 else (COL_NO3_MID if pub_val >= 2.0 else COL_MOSS)
+            pv_txt = f"{pub_val:.1f} mg/L NO3"
+            pv_col = COL_NO3_MCL if pub_val >= 10.0 else (COL_MOSS if (mitigated_active and pub_val <= 3.0) else (COL_NO3_MID if pub_val >= 2.0 else COL_MOSS))
             draw_halo_text(md, (ppx + 8, ppy + (14 if compact else 18)), pv_txt, f_lbl_med, pv_col, halo_w=4, anchor="lm")
 
-        # 2. Valley View / 55 Septics label (top-right of cluster)
+        # 2. Unsewered S. Hwy 89 corridor label + Sewered Valley View receptor callout
         if not compact:
-            vvx, vvy = cam.to_px(-110.7740, 43.4256)
+            shx, shy = cam.to_px(-110.7740, 43.4272)
+            if in_box(shx, shy):
+                draw_halo_text(md, (shx + 8, shy), "S. Hwy 89 · ~55 Septics", self.f_sub, COL_INK_MUTED, halo_w=4, anchor="lm")
+            vvx, vvy = cam.to_px(-110.7740, 43.4238)
             if in_box(vvx, vvy):
-                draw_halo_text(md, (vvx + 8, vvy), "Valley View · 55 Septics", self.f_sub, COL_INK_MUTED, halo_w=4, anchor="lm")
+                draw_halo_text(md, (vvx + 8, vvy), "Valley View (Sewered)", self.f_sub_sm, COL_MOSS, halo_w=4, anchor="lm")
             # Hwy 89 shield
             hx, hy = cam.to_px(-110.7715, 43.4322)
             if in_box(hx, hy, 44, 24):
@@ -1018,14 +1017,14 @@ class SouthParkRenderer:
             wx_l, wy_l = cam.to_px(-110.7855, 43.4028)
             wx_l = max(14.0, wx_l)
             draw_halo_text(md, (wx_l, wy_l - 11), "Jackson WWTP", f_lbl_big, COL_INK, halo_w=5, anchor="lm")
-            w_sub = "Upgraded 2027" if mitigated_active else f"NH3 {wwtp_val:.1f} mg/L"
+            w_sub = "Upgraded 2027–31" if mitigated_active else f"NH3 {wwtp_val:.1f} mg/L"
             w_scol = COL_MOSS if mitigated_active else COL_NH3_HIGH
             draw_halo_text(md, (wx_l, wy_l + 15), w_sub, f_lbl_med, w_scol, halo_w=4, anchor="lm")
         else:
             wx_l, wy_l = cam.to_px(-110.7838, 43.4002)
             if in_box(wx_l, wy_l, 20, 20):
                 draw_halo_text(md, (wx_l - 8, wy_l - 12), "Jackson WWTP", f_lbl_big, COL_INK, halo_w=5, anchor="rm")
-                w_sub = "Upgraded 2027" if mitigated_active else f"NH3 {wwtp_val:.1f} mg/L"
+                w_sub = "Upgraded 2027–31" if mitigated_active else f"NH3 {wwtp_val:.1f} mg/L"
                 w_scol = COL_MOSS if mitigated_active else COL_NH3_HIGH
                 draw_halo_text(md, (wx_l - 8, wy_l + 18), w_sub, f_lbl_med, w_scol, halo_w=4, anchor="rm")
 
@@ -1037,6 +1036,10 @@ class SouthParkRenderer:
             sx, sy = cam.to_px(-110.7955, 43.3905)
             if in_box(sx, sy, 60, 30):
                 pil_map.paste(self.lbl_snake, (int(round(sx - self.lbl_snake.width / 2)), int(round(sy - self.lbl_snake.height / 2))), self.lbl_snake)
+            # Old West Cabins (5755 S Hwy 89) subtle marker label cleanly above Snake + Flat Ck
+            owx, owy = cam.to_px(-110.75094, 43.39466)
+            if in_box(owx, owy, 24, 24):
+                draw_halo_text(md, (owx - 10, owy), "Old West (5755 Hwy 89)", self.f_sub_sm, COL_INK_MUTED, halo_w=4, anchor="rm")
             # Confluence marker (cleanly above-left of Snake/Flat Creek bend)
             cx, cy = cam.to_px(-110.7505, 43.3865)
             if in_box(cx, cy, 40, 24):
@@ -1072,8 +1075,8 @@ class SouthParkRenderer:
         draw.text(((px0 + px1) / 2, (py0 + py1) / 2), pill_txt, font=self.f_pill, fill=(255, 255, 255), anchor="mm")
 
         kx = px1 + 20
-        val_str = f"{pub_val:.1f}" if pub_val >= 0.1 else "<0.1"
-        val_col = COL_NO3_MCL if pub_val >= 10.0 else (COL_NO3_MID if pub_val >= 2.0 else COL_MOSS)
+        val_str = f"{pub_val:.1f}"
+        val_col = COL_NO3_MCL if pub_val >= 10.0 else (COL_MOSS if (scenario == "B" and year >= VID_MIT_YR and pub_val <= 3.0) else (COL_NO3_MID if pub_val >= 2.0 else COL_MOSS))
         draw.text((kx, 117), val_str, font=self.f_kpi_num, fill=val_col, anchor="lm")
         vw = int(draw.textlength(val_str, font=self.f_kpi_num))
         draw.text((kx + vw + 8, 118), "mg/L Pub Place", font=self.f_kpi_lbl, fill=COL_INK_MUTED, anchor="lm")
@@ -1096,11 +1099,11 @@ class SouthParkRenderer:
 
         # Historical septic+WWTP era track (1995-2026)
         draw.rounded_rectangle([bx0, by - 9, int(round(x_today)), by + 9], radius=5, fill=(244, 224, 214), outline=(196, 132, 104), width=2)
-        draw.text((bx0, by - 32), "Septics + unlined WWTP (1995–2026)", font=self.f_bar_hdr, fill=COL_NO3_MCL, anchor="lm")
+        draw.text((bx0, by - 32), "Septics + Clay/GCL WWTP (1995–2026)", font=self.f_bar_hdr, fill=COL_NO3_MCL, anchor="lm")
 
         # Mitigated recovery track (2027-2036)
         draw.rounded_rectangle([int(round(x_today)), by - 8, bx1, by + 8], radius=5, fill=(220, 236, 224), outline=(120, 162, 132), width=2)
-        draw.text((bx1, by - 32), "2027 Fix → 2036", font=self.f_bar_hdr, fill=COL_MOSS, anchor="rm")
+        draw.text((bx1, by - 32), "2027–31 → 2036", font=self.f_bar_hdr, fill=COL_MOSS, anchor="rm")
 
         # Progress fill
         if x_now > bx0 + 2:
@@ -1119,11 +1122,12 @@ class SouthParkRenderer:
         draw.text((x_today, 0.5 * (tb_y0 + tb_y1)), "TODAY", font=self.f_bar_hdr, fill=(255, 255, 255), anchor="mm")
 
         # 4-digit year ticks (collision-free)
+        rec_meta = self.gpu["meta"]["model_info"]["scenario_b_recovery"]
         ticks = [
             (1995.0, "1995", "2.5 mg/L", "la", 0.0, COL_NO3_MID),
             (2014.0, "2014", "6.9 mg/L", "ma", 0.0, COL_NO3_MID),
             (VID_TODAY_YR, "2026", "TODAY", "ma", 0.0, COL_NO3_MCL),
-            (VID_END_YR, "2036", "Mitigated", "ra", 0.0, COL_MOSS),
+            (VID_END_YR, "2036", f"{rec_meta['pub_place_2036_b_mgl']:.1f} mg/L", "ra", 0.0, COL_MOSS),
         ]
         for t_yr, yr_lbl, sub_lbl, anc, xn, acc in ticks:
             tx = bx0 + year_to_bar_u(t_yr) * bar_w
@@ -1159,7 +1163,7 @@ class SouthParkRenderer:
 
         # Subtitle row
         rec = self.gpu["meta"]["model_info"]["scenario_b_recovery"]
-        draw.text((PAD_X, 82), "Status Quo vs. 2027 Sewer + WWTP Upgrade", font=self.f_kpi_lbl, fill=COL_INK_MUTED, anchor="la")
+        draw.text((PAD_X, 82), "Status Quo vs. 2027–2031 Sewer (−85%) + WWTP Fix (−90%)", font=self.f_kpi_lbl, fill=COL_INK_MUTED, anchor="la")
 
         # Two side-by-side tall map panels
         gap = 16
@@ -1178,7 +1182,7 @@ class SouthParkRenderer:
         draw.text((lx0 + pw / 2, 163), "A · STATUS QUO (NO FIX)", font=self.f_pill, fill=(255, 255, 255), anchor="mm")
 
         draw.rounded_rectangle([rx0, 138, rx0 + pw, 188], radius=8, fill=COL_MOSS)
-        draw.text((rx0 + pw / 2, 163), "B · SEWER + WWTP FIX (2027)", font=self.f_pill, fill=(255, 255, 255), anchor="mm")
+        draw.text((rx0 + pw / 2, 163), "B · 2027–2031 SEWER + WWTP FIX", font=self.f_pill, fill=(255, 255, 255), anchor="mm")
 
         canvas.paste(pil_a, (lx0, py0))
         canvas.paste(pil_b, (rx0, py0))
@@ -1196,9 +1200,11 @@ class SouthParkRenderer:
 
         # Right card (Scen B)
         draw.rounded_rectangle([rx0, cy0, rx0 + pw, cy1], radius=10, fill=COL_CARD, outline=COL_MOSS, width=2)
-        p_b_str = f"{pub_b:.1f} mg/L NO3" if pub_b >= 0.1 else "<0.1 mg/L (Clean)"
-        draw.text((rx0 + 18, cy0 + 28), f"Pub Place: {p_b_str}", font=self.f_pill, fill=COL_MOSS, anchor="lm")
-        draw.text((rx0 + 18, cy0 + 62), f"WWTP Peak: {wwtp_b:.2f} mg/L (<0.5 in {int(rec['wwtp_wgf_below_050mgl_nh3_year'])})", font=self.f_pill_sm, fill=COL_MOSS, anchor="lm")
+        pub_mcl_yr = float(rec["pub_place_below_10mgl_mcl_year"])
+        draw.text((rx0 + 18, cy0 + 28), f"Pub Place: {pub_b:.2f} mg/L (<10 in {pub_mcl_yr:.1f})", font=self.f_pill, fill=COL_MOSS, anchor="lm")
+        grid_nh3_b = float(rec.get("grid_max_nh3_l1_2036_b_mgl", wwtp_b))
+        nh3_clr_yr = float(rec["wwtp_wgf_below_050mgl_nh3_year"])
+        draw.text((rx0 + 18, cy0 + 62), f"WWTP L1: {grid_nh3_b:.2f} mg/L (<0.50 in {nh3_clr_yr:.1f})", font=self.f_pill_sm, fill=COL_MOSS, anchor="lm")
         red_pct = 100.0 * (1.0 - q36["no3_gt2_km2_b"] / max(q36["no3_gt2_km2_a"], 1e-6))
         draw.text((rx0 + 18, cy0 + 90), f"Plume >2 mg/L: {q36['no3_gt2_km2_b']:.2f} km² (-{red_pct:.0f}%) · NH3: {q36['nh3_gt05_km2_b']:.2f} km²", font=self.f_sub_sm, fill=COL_INK_MUTED, anchor="lm")
 

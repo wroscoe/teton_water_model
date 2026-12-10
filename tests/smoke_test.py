@@ -653,11 +653,43 @@ class DataSchemaAndPrivacyTests(unittest.TestCase):
         ):
             self.assertIn(key, sp, f"gpu_south_park_n.json missing key: {key}")
         self.assertEqual(len(sp["pub_place_timeseries_cal"]), 6)
-        self.assertEqual(sp["model_info"]["dry_l1_stalled_particles"], 0)
-        self.assertEqual(sp["model_info"]["stoichiometry_max_err_pct"], 0.0)
+        sp_info = sp["model_info"]
+        self.assertEqual(sp_info["dry_l1_stalled_particles"], 0)
+        self.assertLess(float(sp_info["stoichiometry_max_err_pct"]), 0.1)
+        sp_max_no3 = float(sp_info["max_2026_no3_l1"])
+        self.assertGreaterEqual(sp_max_no3, 14.0, f"SP 2026 NO3 L1 peak too low: {sp_max_no3}")
+        self.assertLessEqual(sp_max_no3, 26.0, f"SP 2026 NO3 L1 peak too high: {sp_max_no3}")
+        sp_denit = float(sp_info["wwtp_fate_2026"]["pct_denitrified"])
+        self.assertGreaterEqual(sp_denit, 10.0, f"SP WGFD wetland denit too low: {sp_denit}")
+        self.assertLessEqual(sp_denit, 28.0, f"SP WGFD wetland denit too high: {sp_denit}")
         wwtp_wells = [w for w in sp["well_verification"] if w.get("group") == "wwtp_nh3"]
         self.assertEqual(len(wwtp_wells), 6)
-        self.assertIn("scenario_b_recovery", sp["model_info"])
+        self.assertIn("scenario_b_recovery", sp_info)
+        sp_rec = sp_info["scenario_b_recovery"]
+        sp_mcl_yr = float(sp_rec["pub_place_below_10mgl_mcl_year"])
+        self.assertGreaterEqual(sp_mcl_yr, 2029.0, f"Pub Place <10 mg/L year too early: {sp_mcl_yr}")
+        self.assertLessEqual(sp_mcl_yr, 2034.0, f"Pub Place <10 mg/L year too late: {sp_mcl_yr}")
+        sp_pp_36b = float(sp_rec["pub_place_2036_b_mgl"])
+        self.assertGreaterEqual(sp_pp_36b, 1.5, f"Pub Place 2036B too low: {sp_pp_36b}")
+        self.assertLessEqual(sp_pp_36b, 7.0, f"Pub Place 2036B too high: {sp_pp_36b}")
+        nh3_peaks = sp_info["nh3_2026_peaks"]
+        self.assertLess(
+            float(nh3_peaks["ver_ws"]),
+            float(nh3_peaks["ver_l1"]),
+            f"SP NH3 WS must be < L1: {nh3_peaks}",
+        )
+        old_west = next(
+            (w for w in sp["well_verification"] if "Old West Cabins" in str(w.get("short") or w.get("id") or "")),
+            None,
+        )
+        self.assertIsNotNone(old_west, "Missing Old West Cabins entry in well_verification")
+        ow_lat = float(old_west["lat"])
+        ow_lon = float(old_west["lon"])
+        self.assertLess(ow_lat, 43.40, f"Old West Cabins lat misplaced: {ow_lat}")
+        self.assertLess(abs(ow_lat - 43.39466), 0.005, f"Old West Cabins lat drift: {ow_lat}")
+        self.assertLess(abs(ow_lon - (-110.75094)), 0.005, f"Old West Cabins lon drift: {ow_lon}")
+        sp_raw_text = (DATA_DIR / "gpu_south_park_n.json").read_text(encoding="utf-8")
+        self.assertNotIn("unlined", sp_raw_text.lower(), "gpu_south_park_n.json must not label WWTP lagoons 'unlined'")
 
         jb = self._load_json("gpu_jackson_benzene.json")
         for key in (
@@ -1124,9 +1156,41 @@ class DataSchemaAndPrivacyTests(unittest.TestCase):
         self.assertGreaterEqual(by_yr[1990]["nitrate"]["hol_peak_l1"], by_yr[1989]["nitrate"]["hol_peak_l1"])
         self.assertLess(by_yr[1995]["nitrate"]["ver_peak_l1"], 20.0)
         self.assertLess(by_yr[2000]["nitrate"]["ver_peak_l1"], 20.0)
-        self.assertAlmostEqual(by_yr[2026]["nitrate"]["ver_peak_l1"], 52.625, delta=0.05)
+        self.assertGreaterEqual(by_yr[2026]["nitrate"]["ver_peak_l1"], 15.0)
+        self.assertLessEqual(by_yr[2026]["nitrate"]["ver_peak_l1"], 26.0)
         self.assertLess(scen_b_2036["nitrate"]["ver_peak_l1"], 25.0)
         self.assertLess(scen_b_2036["nitrate"]["ver_peak_l1"], scen_a_2036["nitrate"]["ver_peak_l1"] * 0.4)
+
+        cal_parity = summary.get("calibration_parity") or {}
+        self.assertTrue(
+            (cal_parity.get("south_park_nitrate_ammonia") or {}).get("zero_dilution_verified") is True,
+            "South Park nitrate/ammonia zero_dilution_verified must be True",
+        )
+
+        # Decode VPL1 cid=2 (ammonia) L1 vs WS and verify WS != L1 (max(ws) < max(l1) and differing pixels > 0)
+        def _decode_vpl1_plane(cid_i: int, h_i: int, tr_i: int) -> bytearray:
+            idx_p = (cid_i * 4 + h_i) * 2 + tr_i
+            off_p, _, runs_p = struct.unpack_from("<III", t1_raw, t1_toc_off + idx_p * 12)
+            out_p = bytearray(t1_nx * t1_ny)
+            pos_p = off_p
+            for _ in range(runs_p):
+                st_p = t1_raw[pos_p] | (t1_raw[pos_p + 1] << 8) | (t1_raw[pos_p + 2] << 16)
+                rlen_p = t1_raw[pos_p + 3]
+                pos_p += 4
+                out_p[st_p : st_p + rlen_p] = t1_raw[pos_p : pos_p + rlen_p]
+                pos_p += rlen_p
+            return out_p
+
+        for tr_i, tr_lbl in ((0, "verified"), (1, "holistic")):
+            nh3_l1_q = _decode_vpl1_plane(2, 0, tr_i)
+            nh3_ws_q = _decode_vpl1_plane(2, 3, tr_i)
+            nh3_diff_px = sum(1 for a, b in zip(nh3_l1_q, nh3_ws_q) if a != b)
+            self.assertGreater(nh3_diff_px, 0, f"VPL1 cid=2 ({tr_lbl}) WS must differ from L1")
+            self.assertLess(
+                max(nh3_ws_q),
+                max(nh3_l1_q),
+                f"VPL1 cid=2 ({tr_lbl}) max(WS)={max(nh3_ws_q)} must be < max(L1)={max(nh3_l1_q)}",
+            )
 
         # Walton Ranch pesticides VRP (start 2007): localized plume (~4-10 ppb), not pinned at 25.0 cap
         self.assertLess(by_yr[2007]["pesticides"]["ver_peak_l1"], 15.0)

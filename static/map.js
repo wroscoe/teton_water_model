@@ -176,20 +176,128 @@ export function createWaterMap({ containerId, inspector, onCountsChange, onPlume
   // Explicit pane stacking: geology rasters & polygons at bottom, lines middle, points on top
   createStandardPanes(map);
 
+  // Pass-through canvas renderer subclass: Leaflet 1.9.4 binds pointer events directly to
+  // each L.Canvas <canvas>, so stacked multi-pane canvases (e.g. wqpPane z=440 over wellsPane
+  // z=410) swallow clicks and hovers for every lower pane even on transparent pixels. Setting
+  // pointer-events:none on each pane canvas and dispatching hit-tests top-to-bottom on the map
+  // restores full interactivity across WQP, GW, springs, wells, streams, and geology panes.
+  const PassThroughCanvas = L.Canvas.extend({
+    _initContainer() {
+      const c = (this._container = document.createElement("canvas"));
+      c.style.pointerEvents = "none";
+      this._ctx = c.getContext("2d");
+    },
+  });
+
   // Shared canvas renderers per pane for fast 60fps panning
   const renderers = {
-    wells: L.canvas({ pane: "wellsPane", padding: 0.5 }),
-    springs: L.canvas({ pane: "springsPane", padding: 0.5 }),
-    gw: L.canvas({ pane: "gwPane", padding: 0.5 }),
-    wqp: L.canvas({ pane: "wqpPane", padding: 0.5 }),
-    bedrock: L.canvas({ pane: "geolBedrockPane", padding: 0.4 }),
-    surficial: L.canvas({ pane: "geolSurficialPane", padding: 0.4 }),
-    detailed: L.canvas({ pane: "geolDetailedPane", padding: 0.4 }),
-    aquifer: L.canvas({ pane: "aquiferPane", padding: 0.4 }),
-    landslide: L.canvas({ pane: "landslidePane", padding: 0.4 }),
-    fault: L.canvas({ pane: "faultPane", padding: 0.4 }),
-    streams: L.canvas({ pane: "streamsPane", padding: 0.4 }),
+    wells: new PassThroughCanvas({ pane: "wellsPane", padding: 0.5, tolerance: 4 }),
+    springs: new PassThroughCanvas({ pane: "springsPane", padding: 0.5, tolerance: 4 }),
+    gw: new PassThroughCanvas({ pane: "gwPane", padding: 0.5, tolerance: 4 }),
+    wqp: new PassThroughCanvas({ pane: "wqpPane", padding: 0.5, tolerance: 4 }),
+    bedrock: new PassThroughCanvas({ pane: "geolBedrockPane", padding: 0.4 }),
+    surficial: new PassThroughCanvas({ pane: "geolSurficialPane", padding: 0.4 }),
+    detailed: new PassThroughCanvas({ pane: "geolDetailedPane", padding: 0.4 }),
+    aquifer: new PassThroughCanvas({ pane: "aquiferPane", padding: 0.4 }),
+    landslide: new PassThroughCanvas({ pane: "landslidePane", padding: 0.4 }),
+    fault: new PassThroughCanvas({ pane: "faultPane", padding: 0.4, tolerance: 4 }),
+    streams: new PassThroughCanvas({ pane: "streamsPane", padding: 0.4, tolerance: 4 }),
   };
+
+  // Top-to-bottom visual z-order for canvas hit-testing
+  const interactiveCanvasRenderers = [
+    renderers.wqp,
+    renderers.gw,
+    renderers.springs,
+    renderers.wells,
+    renderers.streams,
+    renderers.fault,
+    renderers.landslide,
+    renderers.aquifer,
+    renderers.detailed,
+    renderers.surficial,
+    renderers.bedrock,
+  ];
+
+  function findTopCanvasLayer(layerPoint) {
+    for (const renderer of interactiveCanvasRenderers) {
+      if (!renderer._map || !renderer._drawFirst) continue;
+      let hit = null;
+      for (let o = renderer._drawFirst; o; o = o.next) {
+        const lyr = o.layer;
+        if (lyr.options && lyr.options.interactive && lyr._containsPoint && lyr._containsPoint(layerPoint)) {
+          hit = lyr;
+        }
+      }
+      if (hit) return hit;
+    }
+    return null;
+  }
+
+  let hoveredCanvasLayer = null;
+  let hoverCanvasThrottle = null;
+  function clearHoveredCanvasLayer(origEvent) {
+    if (!hoveredCanvasLayer) return;
+    const prev = hoveredCanvasLayer;
+    hoveredCanvasLayer = null;
+    map.getContainer().classList.remove("leaflet-interactive-canvas-hit");
+    prev.fire("mouseout", { originalEvent: origEvent || null, target: prev, sourceTarget: prev });
+  }
+
+  function isDomOverlayTarget(origEvent) {
+    const t = origEvent && origEvent.target;
+    return Boolean(t && t.closest && t.closest(".leaflet-marker-icon, .leaflet-control, .leaflet-popup"));
+  }
+
+  function isSpecialMapInteractionActive() {
+    if (state.plumePickMode) return true;
+    const el = map.getContainer();
+    return Boolean(el && el.classList.contains("is-transect-draw"));
+  }
+
+  map.on("mousemove", (e) => {
+    if (isSpecialMapInteractionActive() || map.dragging.moving() || map._animatingZoom) {
+      clearHoveredCanvasLayer(e.originalEvent);
+      return;
+    }
+    const orig = e.originalEvent;
+    if (isDomOverlayTarget(orig)) {
+      clearHoveredCanvasLayer(orig);
+      return;
+    }
+    if (hoverCanvasThrottle) return;
+    hoverCanvasThrottle = setTimeout(() => {
+      hoverCanvasThrottle = null;
+    }, 32);
+    const lp = orig ? map.mouseEventToLayerPoint(orig) : e.layerPoint;
+    const hit = lp ? findTopCanvasLayer(lp) : null;
+    if (hit !== hoveredCanvasLayer) {
+      clearHoveredCanvasLayer(orig);
+      if (hit) {
+        hoveredCanvasLayer = hit;
+        map.getContainer().classList.add("leaflet-interactive-canvas-hit");
+        hit.fire("mouseover", {
+          latlng: e.latlng,
+          layerPoint: lp,
+          containerPoint: e.containerPoint,
+          originalEvent: orig,
+          target: hit,
+          sourceTarget: hit,
+        });
+      }
+    }
+    if (hoveredCanvasLayer) {
+      hoveredCanvasLayer.fire("mousemove", {
+        latlng: e.latlng,
+        layerPoint: lp,
+        containerPoint: e.containerPoint,
+        originalEvent: orig,
+        target: hoveredCanvasLayer,
+        sourceTarget: hoveredCanvasLayer,
+      });
+    }
+  });
+  map.on("mouseout movestart zoomstart", () => clearHoveredCanvasLayer(null));
 
   // Basemap tiles
   let currentTileLayers = [];
@@ -1039,6 +1147,23 @@ export function createWaterMap({ containerId, inspector, onCountsChange, onPlume
         plumeDropHandler(e.latlng);
       }
       return;
+    }
+    // Dispatch top-to-bottom across pass-through canvas panes (WQP -> GW -> Springs -> Wells -> Streams -> Geology)
+    if (!isSpecialMapInteractionActive() && !isDomOverlayTarget(e.originalEvent)) {
+      const orig = e.originalEvent;
+      const lp = orig ? map.mouseEventToLayerPoint(orig) : e.layerPoint;
+      const hit = lp ? findTopCanvasLayer(lp) : null;
+      if (hit && !map._draggableMoved(hit)) {
+        hit.fire("click", {
+          latlng: e.latlng,
+          layerPoint: lp,
+          containerPoint: e.containerPoint,
+          originalEvent: orig,
+          target: hit,
+          sourceTarget: hit,
+        });
+        if (orig && orig._waterMapHandled) return;
+      }
     }
     const token = ++geolClickToken;
     const hits = await collectGeologyAt(e.latlng);

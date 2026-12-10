@@ -455,12 +455,12 @@ const POST_ITEMS = [
     ],
     title: "South Park Nitrate & WWTP Ammonia (1990–2036)",
     summary:
-      "Coupled 3D reactive transport tracks both septic nitrate buildup and Town of Jackson WWTP unlined lagoon ammonia seepage (NH₄⁺ → NO₃⁻ nitrification). The model reproduces the three-decade raw groundwater climb at Pub Place (2.45 → 14.8 mg/L NO₃-N by Mar 2024) and O Bar B (6.1 mg/L), contrasted directly against the sewered Rafter J control subdivision.",
+      "Coupled 6-tag 3D reactive transport on WT-relative L1 (0–12 m) and well-screen (WS) horizons tracks ~55 unsewered S. Hwy 89/Pub Place/O Bar B/SP Village leachfields, Hi Country, North Meadow, South Park Ranches, 3 Creek Golf, South Park Elk Feedground, parcel-verified Old West Cabins (5755 S Hwy 89), and bentonite clay (1978) & GCL (1995) Town WWTP lagoons with unverified liner integrity (NH₄⁺ → NO₃⁻ nitrification and 18.2% SE WGFD wetland denitrification). Sewered Valley View and Gregory Ln septic artifacts have been removed; the model reproduces raw groundwater nitrate at Pub Place (14.8 obs vs. 14.5 mg/L 2026; dropping below 10 mg/L in 2031 and to 2.0 mg/L by 2036B across a ~3.8 yr Zone-4 vadose lag) and O Bar B (6.1 mg/L), contrasted against the sewered Rafter J control.",
     kpis: [
-      { val: "14.8 mg/L", lbl: "Pub Place raw GW obs (Mar 2024)" },
-      { val: "6.1 mg/L", lbl: "O Bar B raw GW obs (Sep 2024)" },
-      { val: "50 m · 2.0M", lbl: "Grid & reactive RWPT particles" },
-      { val: "1990–2036", lbl: "188-quarter coupled simulation" },
+      { val: "14.5 → 2.0", lbl: "Pub Place NO₃ 2026 → 2036B (<10 in 2031)" },
+      { val: "4.9 / 3.2", lbl: "WWTP NH₃-N mg/L (2026 L1 / WS)" },
+      { val: "18.2% Denit.", lbl: "WGFD wetland WWTP N removal (2026)" },
+      { val: "50 m · 2.4M", lbl: "6-tag reactive RWPT · 1990–2036" },
     ],
     media: {
       kind: "video",

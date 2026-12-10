@@ -53,6 +53,7 @@ HIST_RESEARCH_JSON = Path("/hd2/cache/powjh-water-map/valley1915/historical_rese
 WELLS_GEOJSON = Path("/srv/work/powjh-water-map/data/wells.geojson")
 IMPAIRED_GEOJSON = Path("/srv/work/powjh-water-map/data/impaired_streams.geojson")
 ECOLI_STORY_JSON = Path("/srv/work/powjh-water-map/data/ecoli_jackson_story.json")
+SP_MODEL_JSON = Path("/srv/work/powjh-water-map/data/gpu_south_park_n.json")
 GRID_NPZ = Path("/hd2/cache/powjh-water-map/mf6/grid_3d.npz")
 
 OUT_GEOJSON = Path("/srv/work/powjh-water-map/data/verified_sources.geojson")
@@ -95,7 +96,7 @@ PERSONAL_NAME_REPLACEMENTS: dict[str, str] = {
 }
 
 # ---------------------------------------------------------------------------
-# Carbon Section 2.2 — Six Sewered Service Area Polygons (WGS84 lon, lat)
+# Carbon Section 2.1 / 2.2 — Seven Sewered Service Area Polygons (WGS84 lon, lat)
 # ---------------------------------------------------------------------------
 SEWERED_POLYGONS: dict[str, dict[str, Any]] = {
     "town_of_jackson": {
@@ -103,9 +104,9 @@ SEWERED_POLYGONS: dict[str, dict[str, Any]] = {
         "effective_year": 1975,
         "early_core_year": 1919,
         "coords": [
-            (-110.8045, 43.4570),
-            (-110.7950, 43.4570),
-            (-110.7880, 43.4620),
+            (-110.8130, 43.4500),
+            (-110.7850, 43.4500),
+            (-110.7850, 43.4620),
             (-110.7750, 43.4660),
             (-110.7550, 43.4680),
             (-110.7380, 43.4740),
@@ -114,32 +115,71 @@ SEWERED_POLYGONS: dict[str, dict[str, Any]] = {
             (-110.7740, 43.4920),
             (-110.7930, 43.4850),
             (-110.8065, 43.4780),
-            (-110.8065, 43.4650),
-            (-110.8045, 43.4570),
+            (-110.8130, 43.4710),
+            (-110.8130, 43.4500),
+        ],
+        # Explicit cutout for unsewered Hi Country Subdivision
+        "exclude_coords": [
+            [
+                (-110.8082, 43.4650),
+                (-110.8035, 43.4650),
+                (-110.8035, 43.4694),
+                (-110.8082, 43.4694),
+                (-110.8082, 43.4650),
+            ],
         ],
     },
     "rafter_j_west_flat_creek": {
         "label": "Rafter J Ranch Sewer District (West of Flat Creek)",
         "effective_year": 1982,
         "coords": [
-            (-110.8075, 43.4285),
-            (-110.7830, 43.4285),
+            (-110.8032, 43.4290),
+            (-110.7830, 43.4290),
             (-110.7815, 43.4380),
             (-110.7830, 43.4480),
-            (-110.8075, 43.4480),
-            (-110.8075, 43.4285),
+            (-110.8032, 43.4480),
+            (-110.8032, 43.4290),
         ],
     },
     "melody_ranch_west_flat_creek": {
-        "label": "Melody Ranch Sewer District (West of Flat Creek)",
+        "label": "Melody Ranch ISD (incl. Valley View & SP Service Ctr)",
         "effective_year": 1995,
+        # Stepped along Hwy 89: covers Melody Ranch + Valley View + SP Service Center
+        # while keeping Big Trails & SP Village outside the exterior shell
         "coords": [
-            (-110.8075, 43.4090),
-            (-110.7850, 43.4090),
-            (-110.7825, 43.4185),
-            (-110.7830, 43.4285),
-            (-110.8075, 43.4285),
-            (-110.8075, 43.4090),
+            (-110.7935, 43.4065),
+            (-110.7730, 43.4065),
+            (-110.7730, 43.4293),
+            (-110.7787, 43.4293),
+            (-110.7777, 43.4258),
+            (-110.7777, 43.42335),
+            (-110.7784, 43.42335),
+            (-110.7784, 43.4216),
+            (-110.7935, 43.4216),
+            (-110.7935, 43.4065),
+        ],
+        # Explicit cutout keeping unsewered Pub Place, O Bar B, and South Hwy 89 unmasked
+        "exclude_coords": [
+            [
+                (-110.77825, 43.41685),
+                (-110.77495, 43.41685),
+                (-110.77495, 43.42205),
+                (-110.77675, 43.42205),
+                (-110.77675, 43.42325),
+                (-110.77825, 43.42325),
+                (-110.77825, 43.41685),
+            ],
+        ],
+    },
+    "three_creek_ranch_isd": {
+        "label": "3 Creek Ranch Sewer District (Residential Parcels)",
+        "effective_year": 2004,
+        "coords": [
+            (-110.8270, 43.4292),
+            (-110.8135, 43.4292),
+            (-110.8135, 43.4495),
+            (-110.8270, 43.4495),
+            (-110.8270, 43.4292),
         ],
     },
     "tvwsd": {
@@ -551,6 +591,18 @@ UIC_OVERRIDES: list[dict[str, Any]] = [
             "Added verified street address (4745 W. Willowbrook Ln, Wilson) and location note "
             "for APWSD WWTP & 5 Class V injection wells (confirmed via z=17 satellite imagery & "
             "22 WSEO well records at 4745 W. Willowbrook Ln)."
+        ),
+    },
+    {
+        "permit_no": "18-209",
+        "name_match": "old west cabins",
+        "lat": 43.394660,
+        "lon": -110.750936,
+        "address": "5755 S Hwy 89, Jackson (Game Creek)",
+        "nitrate_modeled_in": "gpu_south_park_n",
+        "qa_note": (
+            "Added verified E-911 street address (5755 S Hwy 89, Jackson) and linked to 50 m "
+            "South Park GPU reactive nitrogen sub-model (Tag 1)."
         ),
     },
 ]
@@ -1179,17 +1231,21 @@ def build_ranching_irrigation_schedule() -> dict[str, Any]:
     }
 
 
-def build_pre_submodel_bridge_sources() -> dict[str, Any]:
+def build_pre_submodel_bridge_sources(
+    unsewered_dom_wells: list[dict[str, Any]],
+    tr_wgs_utm: Transformer,
+) -> dict[str, Any]:
     """
     Calibrated pre-submodel bridge loading schedules with Carbon's EXACT g N/d rates
     so Neon-Model achieves ZERO cliff at 1990 (South Park) and 1995 (Fish Creek)!
 
     Grounded directly in:
-      - data/gpu_south_park_n.json & scripts/run_gpu_south_park_n.py:
-          septic_load_2024_kg_n_day = 93.73 (w0_2024_avg = 1.0281, w0_1990 = 0.13)
-            -> 1990.0 exact load = 11,851.9 g N/d
-          wwtp_load_2024_kg_n_day = 10.82 (w1_2024_avg = 1.1100, w1_1990 = 0.78)
-            -> 1990.0 exact load = 7,603.2 g N/d
+      - data/gpu_south_park_n.json["model_info"]["handoff_1990_g_n_day"] (when present)
+        with Carbon Section 2.1 fallback values:
+          wwtp_lagoons:       8,300.0 g N/d (1978-1990, verified)
+          hwy89_corridor_ver: 4,800.0 g N/d (1960-1990, verified)
+          unsewered_dom_ver:  5,200.0 g N/d (1956-1990, verified)
+          ag_elk_est:         5,500.0 g N/d (1915-1990, estimated)
       - scripts/run_gpu_fish_creek_n.py (1 lb/yr = 1.241868227 g/d):
           TVWSD UIC (1995.0):     2,200 lb/yr * 1.00  =  2,732.1 g N/d
           APWSD UIC (1995.0):       550 lb/yr * 1.00  =    683.0 g N/d
@@ -1198,9 +1254,34 @@ def build_pre_submodel_bridge_sources() -> dict[str, Any]:
           West Bank Lawns:       52,000 lb/yr * 0.12  =  7,749.3 g N/d
           Livestock (SRR/FC):   206,000 lb/yr * 0.045 = 11,512.1 g N/d
     """
+    sp_bbox_utm = [514000.0, 4802500.0, 521500.0, 4813500.0]
+
     # --- South Park (< 1990) exact handoff rates ---
-    sp_septic_1990_g_d = round(93_730.0 * (0.13 / 1.0281), 1)   # 11,851.9 g N/d
-    sp_wwtp_1990_g_d = round(10_820.0 * (0.78 / 1.1100), 1)     # 7,603.2 g N/d
+    sp_handoff_defaults = {
+        "wwtp_lagoons": 8300.0,
+        "hwy89_corridor_ver": 4800.0,
+        "unsewered_dom_ver": 5200.0,
+        "ag_elk_est": 5500.0,
+    }
+    sp_handoff = dict(sp_handoff_defaults)
+    sp_handoff_source = "section_2_1_fallback"
+    if SP_MODEL_JSON.exists():
+        try:
+            with open(SP_MODEL_JSON) as f_sp:
+                sp_meta = json.load(f_sp).get("model_info", {})
+            h90 = sp_meta.get("handoff_1990_g_n_day")
+            if isinstance(h90, dict) and any(h90.get(k) is not None for k in sp_handoff_defaults):
+                for k in sp_handoff_defaults:
+                    if h90.get(k) is not None:
+                        sp_handoff[k] = float(h90[k])
+                sp_handoff_source = "gpu_south_park_n.json"
+        except Exception:
+            pass
+
+    sp_wwtp_1990_g_d = round(sp_handoff["wwtp_lagoons"], 2)
+    sp_septic_1990_g_d = round(sp_handoff["hwy89_corridor_ver"], 2)
+    sp_dom_1990_g_d = round(sp_handoff["unsewered_dom_ver"], 2)
+    sp_ag_elk_1990_g_d = round(sp_handoff["ag_elk_est"], 2)
 
     # WWTP lagoons: OFF before 1978, ON at 1978.0 (~83.6% of 1990 rate, matching pop 1978->1990) -> exact 1990 rate
     sp_wwtp_g_d_by_year: dict[str, float] = {}
@@ -1212,15 +1293,67 @@ def build_pre_submodel_bridge_sources() -> dict[str, Any]:
             val = sp_wwtp_1990_g_d * (0.836 + 0.164 * frac)
         sp_wwtp_g_d_by_year[str(y)] = round(val, 2)
 
-    # Hwy 89 commercial/residential septics: ramps 1960 -> exact 1990 rate
+    # Verified S. Hwy 89 corridor septics (Pub Pl / O Bar B / SP Village / Big Trails / N & S Hwy 89): ramps 1960 -> exact 1990 rate
     sp_septic_g_d_by_year: dict[str, float] = {}
     for y in range(1915, 1991):
         if y < 1960:
             val = 0.0
         else:
-            frac = float(np.interp(float(y), [1960.0, 1970.0, 1980.0, 1990.0], [0.06, 0.22, 0.58, 1.00]))
+            frac = float(np.interp(float(y), [1960.0, 1970.0, 1980.0, 1990.0], [0.06, 0.25, 0.51, 1.00]))
             val = sp_septic_1990_g_d * frac
         sp_septic_g_d_by_year[str(y)] = round(val, 2)
+
+    # Verified unsewered WSEO DOM wells inside SP_50m (1956-1990): exact WSEO priority_date buildout & sewer cutoffs
+    sp_dom_wells_in_bbox: list[dict[str, Any]] = []
+    for w in unsewered_dom_wells:
+        ux, uy = tr_wgs_utm.transform(w["lon"], w["lat"])
+        if sp_bbox_utm[0] <= ux <= sp_bbox_utm[2] and sp_bbox_utm[1] <= uy <= sp_bbox_utm[3]:
+            sp_dom_wells_in_bbox.append(w)
+
+    sp_dom_active_by_year: dict[int, int] = {}
+    for y in range(1915, 1991):
+        cnt = sum(
+            1
+            for w in sp_dom_wells_in_bbox
+            if int(w["year"]) <= y and (w["sewer_cutoff_year"] is None or y < int(w["sewer_cutoff_year"]))
+        )
+        sp_dom_active_by_year[y] = cnt
+    sp_dom_active_2026 = sum(
+        1
+        for w in sp_dom_wells_in_bbox
+        if int(w["year"]) <= 2026 and (w["sewer_cutoff_year"] is None or 2026 < int(w["sewer_cutoff_year"]))
+    )
+    sp_dom_1990_cnt = max(sp_dom_active_by_year[1990], 1)
+    sp_dom_g_d_by_year: dict[str, float] = {}
+    for y in range(1915, 1991):
+        if y < 1956:
+            sp_dom_g_d_by_year[str(y)] = 0.0
+        else:
+            sp_dom_g_d_by_year[str(y)] = round(sp_dom_1990_g_d * (sp_dom_active_by_year[y] / sp_dom_1990_cnt), 2)
+
+    # Estimated South Park non-point bridge (1915-1990): SP Elk Feedground + SP irrigated ag + lower Flat Creek urban fringe
+    w_elk = 1000.0 / 5500.0
+    w_ag = 4050.0 / 5500.0
+    w_urb = 450.0 / 5500.0
+    ag_1990_rmult = 1.35 - 0.35 * ((1990.0 - 1965.0) / 30.0)
+    sp_ag_elk_g_d_by_year: dict[str, float] = {}
+    sp_elk_by_yr: dict[str, float] = {}
+    sp_ag_by_yr: dict[str, float] = {}
+    sp_urb_by_yr: dict[str, float] = {}
+    for y in range(1915, 1991):
+        elk_m = 1.0
+        ag_raw = 1.35 if y <= 1965 else (1.35 - 0.35 * ((y - 1965.0) / 30.0))
+        ag_m = ag_raw / ag_1990_rmult
+        urb_m = float(np.interp(float(y), [1915.0, 1950.0, 1970.0, 1980.0, 1990.0], [0.05, 0.15, 0.43, 0.84, 1.00]))
+        v_elk = round(sp_ag_elk_1990_g_d * w_elk * elk_m, 2)
+        v_ag = round(sp_ag_elk_1990_g_d * w_ag * ag_m, 2)
+        v_urb = round(sp_ag_elk_1990_g_d * w_urb * urb_m, 2)
+        sp_elk_by_yr[str(y)] = v_elk
+        sp_ag_by_yr[str(y)] = v_ag
+        sp_urb_by_yr[str(y)] = v_urb
+        sp_ag_elk_g_d_by_year[str(y)] = round(v_elk + v_ag + v_urb, 2)
+    # Lock exact 1990 sum to handoff target
+    sp_ag_elk_g_d_by_year["1990"] = sp_ag_elk_1990_g_d
 
     # --- Fish Creek (< 1995) exact handoff rates ---
     fc_tvwsd_1995_g_d = round(2200.0 * LB_YR_TO_G_DAY, 2)                 # 2,732.11 g N/d
@@ -1281,7 +1414,8 @@ def build_pre_submodel_bridge_sources() -> dict[str, Any]:
         "south_park_pre1990": {
             "submodel_id": "gpu_south_park_n",
             "handoff_year": 1990,
-            "subdomain_utm_bbox": [514000.0, 4802500.0, 521500.0, 4813500.0],
+            "handoff_source": sp_handoff_source,
+            "subdomain_utm_bbox": sp_bbox_utm,
             "sources": {
                 "wwtp_lagoons": {
                     "id": "bridge_sp_wwtp_1978_1990",
@@ -1295,6 +1429,7 @@ def build_pre_submodel_bridge_sources() -> dict[str, Any]:
                     "handoff_load_g_n_day": sp_wwtp_1990_g_d,
                     "load_g_n_day_by_year": sp_wwtp_g_d_by_year,
                     "release_depth_m_bgs": 2.0,
+                    "notes": "Town of Jackson WWTP bentonite clay (1978) and GCL (1995) lagoons with unverified liner integrity (pre-1990 bridge).",
                     "lagoon_cells_wgs84": [
                         {"cell": "Cell 1", "lon_min": -110.7826, "lon_max": -110.7800, "lat_min": 43.3983, "lat_max": 43.4002, "weight": 1.4},
                         {"cell": "Cell 2", "lon_min": -110.7800, "lon_max": -110.7778, "lat_min": 43.3982, "lat_max": 43.4004, "weight": 4.4},
@@ -1305,8 +1440,8 @@ def build_pre_submodel_bridge_sources() -> dict[str, Any]:
                 },
                 "hwy89_septics": {
                     "id": "bridge_sp_hwy89_septics_1960_1990",
-                    "name": "South Hwy 89 / Pub Place / Flat Creek Septics (Pre-1990 Bridge)",
-                    "track": "estimated",
+                    "name": "South Hwy 89 / Pub Place / O Bar B / SP Village / Big Trails Septics (Pre-1990 Bridge)",
+                    "track": "verified",
                     "species": "no3_n",
                     "contaminants": ["nitrate", "ammonia", "ecoli"],
                     "start_year": 1960,
@@ -1315,13 +1450,82 @@ def build_pre_submodel_bridge_sources() -> dict[str, Any]:
                     "load_g_n_day_by_year": sp_septic_g_d_by_year,
                     "release_depth_m_bgs": 1.2,
                     "subclusters": [
-                        {"name": "pub_core", "center": [-110.7763, 43.4207], "radius_m": 160.0, "weight": 22.1},
-                        {"name": "valley_view", "center": [-110.7765, 43.4252], "radius_m": 210.0, "weight": 31.5},
-                        {"name": "o_bar_b", "center": [-110.7779, 43.4222], "radius_m": 180.0, "weight": 31.5},
-                        {"name": "old_west", "center": [-110.7800, 43.4227], "radius_m": 160.0, "weight": 83.5},
-                        {"name": "south_hwy89", "center": [-110.7783, 43.4162], "radius_m": 240.0, "weight": 12.7},
-                        {"name": "gregory_ln", "center": [-110.7952, 43.4617], "radius_m": 220.0, "weight": 150.0},
+                        {"name": "pub_core", "center": [-110.7765, 43.4206], "radius_m": 140.0, "weight": 34.0},
+                        {"name": "o_bar_b", "center": [-110.7775, 43.4223], "radius_m": 110.0, "weight": 18.0},
+                        {"name": "sp_village", "center": [-110.7790, 43.4260], "radius_m": 180.0, "weight": 14.0},
+                        {"name": "big_trails", "center": [-110.7835, 43.4253], "radius_m": 260.0, "weight": 9.0},
+                        {"name": "north_hwy89", "center": [-110.7825, 43.4298], "radius_m": 190.0, "weight": 13.0},
+                        {"name": "south_hwy89", "center": [-110.7762, 43.4180], "radius_m": 150.0, "weight": 12.0},
                     ],
+                },
+                "sp_unsewered_doms": {
+                    "id": "bridge_sp_unsewered_doms_1956_1990",
+                    "name": "South Park Unsewered Subdivisions & WSEO DOM Wells (Pre-1990 Bridge)",
+                    "track": "verified",
+                    "species": "no3_n",
+                    "contaminants": ["nitrate", "ammonia", "ecoli"],
+                    "start_year": 1956,
+                    "end_year": 1990,
+                    "handoff_load_g_n_day": sp_dom_1990_g_d,
+                    "load_g_n_day_by_year": sp_dom_g_d_by_year,
+                    "active_sp_dom_wells_1990": int(sp_dom_active_by_year[1990]),
+                    "active_sp_dom_wells_2026": int(sp_dom_active_2026),
+                    "release_depth_m_bgs": 1.2,
+                    "notes": (
+                        "Corrected unsewered WSEO DOM wells inside SP_50m (incl. Hi Country, North Meadow, "
+                        "South Park Ranches; excluding sewered ToJ/Cottonwood, Rafter J, Melody Ranch/Valley View/"
+                        "SP Service Center, and 3 Creek Ranch residential), scaled to Tag 3 1990 handoff rate."
+                    ),
+                },
+                "sp_ag_elk": {
+                    "id": "bridge_sp_ag_elk_1915_1990",
+                    "name": "South Park Elk Feedground, Irrigated Ag & Lower Flat Creek Urban Fringe (Pre-1990 Bridge)",
+                    "track": "estimated",
+                    "species": "no3_n",
+                    "contaminants": ["nitrate", "ammonia", "ecoli"],
+                    "start_year": 1915,
+                    "end_year": 1990,
+                    "handoff_load_g_n_day": sp_ag_elk_1990_g_d,
+                    "load_g_n_day_by_year": sp_ag_elk_g_d_by_year,
+                    "components": {
+                        "elk_feedground": {
+                            "name": "South Park Elk Feedground (5855 S Hwy 89)",
+                            "share_1990": round(w_elk, 5),
+                            "handoff_load_g_n_day": round(sp_ag_elk_1990_g_d * w_elk, 2),
+                            "nh3_shallow_g_n_day_1990": 140.0,
+                            "load_g_n_day_by_year": sp_elk_by_yr,
+                            "seasonal_weights": {"1": 2.0, "2": 0.4, "3": 0.1, "4": 1.5},
+                            "center": [-110.7600, 43.3930],
+                            "coords": [
+                                (-110.7680, 43.3890),
+                                (-110.7520, 43.3890),
+                                (-110.7520, 43.3970),
+                                (-110.7680, 43.3970),
+                                (-110.7680, 43.3890),
+                            ],
+                        },
+                        "irrigated_ag": {
+                            "name": "South Park Irrigated Ag / Ranching (SP_50m irrig_mask)",
+                            "share_1990": round(w_ag, 5),
+                            "handoff_load_g_n_day": round(sp_ag_elk_1990_g_d * w_ag, 2),
+                            "load_g_n_day_by_year": sp_ag_by_yr,
+                            "uses_irrig_mask": True,
+                        },
+                        "flat_creek_urban_margin": {
+                            "name": "Lower Flat Creek Urban / MS4 Margin",
+                            "share_1990": round(w_urb, 5),
+                            "handoff_load_g_n_day": round(sp_ag_elk_1990_g_d * w_urb, 2),
+                            "load_g_n_day_by_year": sp_urb_by_yr,
+                            "center": [-110.7965, 43.4575],
+                            "coords": [
+                                (-110.8050, 43.4500),
+                                (-110.7880, 43.4500),
+                                (-110.7880, 43.4650),
+                                (-110.8050, 43.4650),
+                                (-110.8050, 43.4500),
+                            ],
+                        },
+                    },
                 },
             },
         },
@@ -1963,7 +2167,7 @@ def main() -> None:
     # -----------------------------------------------------------------------
     wypdes_start_years = {
         "WY0000019": (1958, "USFWS Jackson National Fish Hatchery established 1958."),
-        "WY0021458": (1978, "South Park WWTP Lagoons (WY0021458) — aerated lagoons built ~1978, replacing pre-1978 downtown Flat Creek sewer outfall."),
+        "WY0021458": (1978, "South Park WWTP Lagoons (WY0021458) — bentonite clay (1978) and GCL (1995) lagoons with unverified liner integrity, replacing pre-1978 downtown Flat Creek sewer outfall."),
         "WY0049484": (1990, None),
         "WY0052094": (2004, "3 Creek Ranch development opened 2004."),
         "WY0095320": (2005, "Snake River Mobile Home Park MBR system."),
@@ -2223,7 +2427,16 @@ def main() -> None:
     # -----------------------------------------------------------------------
     # 8. WSEO Wells Growth & Sewered-Mask Filtering (1915-2026, 112 years!)
     # -----------------------------------------------------------------------
-    sewer_polys = {k: Polygon(v["coords"]) for k, v in SEWERED_POLYGONS.items()}
+    sewer_polys: dict[str, Polygon] = {}
+    for sk, sv in SEWERED_POLYGONS.items():
+        excl = sv.get("exclude_coords")
+        if excl:
+            holes = [excl] if isinstance(excl[0][0], (int, float)) else excl
+            spoly = Polygon(sv["coords"], holes=holes)
+        else:
+            spoly = Polygon(sv["coords"])
+        assert spoly.is_valid, f"Invalid sewered polygon geometry for {sk!r}!"
+        sewer_polys[sk] = spoly
     with open(WELLS_GEOJSON) as f:
         wells_gj = json.load(f)
 
@@ -2286,7 +2499,7 @@ def main() -> None:
     early_fuel_era = build_early_fuel_era(is_mf6_active)
     pesticides_schedule = build_pesticides_schedule()
     ranching_schedule = build_ranching_irrigation_schedule()
-    bridge_sources = build_pre_submodel_bridge_sources()
+    bridge_sources = build_pre_submodel_bridge_sources(unsewered_dom_wells, tr_wgs_utm)
     hoback_nitrate_sources = build_hoback_nitrate_sources(verified_anchors, clean_uics, is_mf6_active)
 
     # -----------------------------------------------------------------------
@@ -2463,7 +2676,15 @@ def main() -> None:
     print(f"  UICs cleaned: {len(hv['wdeq_uic_class_v'])} raw -> {len(clean_uics)} unique facilities (excluded: {dict(excluded_sub_counts)})")
     print(f"  VRPs: {len(clean_vrps)} | WYPDES: {len(clean_wypdes)} | Golf courses: {len(GOLF_COURSES)} | Anchors: {len(verified_anchors)}")
     print(f"  Unsewered DOM wells (incl. pre-sewer cutoff): {len(unsewered_dom_wells)} | active 1996={unsewered_dom_by_year['1996']} | active 2026={unsewered_dom_by_year['2026']}")
-    print(f"  Bridge 1990 South Park (g N/d): WWTP={bridge_sources['south_park_pre1990']['sources']['wwtp_lagoons']['handoff_load_g_n_day']}, Hwy89 Septics={bridge_sources['south_park_pre1990']['sources']['hwy89_septics']['handoff_load_g_n_day']}")
+    sp_s = bridge_sources["south_park_pre1990"]["sources"]
+    print(
+        f"  Bridge 1990 South Park (g N/d, src={bridge_sources['south_park_pre1990']['handoff_source']}): "
+        f"WWTP={sp_s['wwtp_lagoons']['handoff_load_g_n_day']}, "
+        f"Hwy89={sp_s['hwy89_septics']['handoff_load_g_n_day']}, "
+        f"UnseweredDOM={sp_s['sp_unsewered_doms']['handoff_load_g_n_day']} "
+        f"(n1990={sp_s['sp_unsewered_doms']['active_sp_dom_wells_1990']}, n2026={sp_s['sp_unsewered_doms']['active_sp_dom_wells_2026']}), "
+        f"AgElk={sp_s['sp_ag_elk']['handoff_load_g_n_day']}"
+    )
     fc_s = bridge_sources["fish_creek_pre1995"]["sources"]
     print(
         "  Bridge 1995 Fish Creek (g N/d): "

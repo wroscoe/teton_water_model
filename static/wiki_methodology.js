@@ -186,10 +186,10 @@ const FALLBACK_CALIBRATION = [
   },
   {
     study: "South Park Nitrate & NH₃ (50 m)",
-    metric: "2026 L1 NO₃-N & NH₃-N peak parity (Pub Place / WWTP lagoons)",
-    model: "52.625 mg/L NO₃-N · 8.359 mg/L NH₃-N L1 peak",
-    observed: "Pub Place 14.8 mg/L (Mar 2024) · O Bar B 6.1 mg/L (Sep 2024)",
-    status: "Matches",
+    metric: "2026 WT-relative L1/WS NO₃-N & NH₃-N peak parity (Pub Place / WWTP lagoons)",
+    model: "17.27 / 14.65 mg/L NO₃-N (L1/WS) · 4.85 / 3.17 mg/L NH₃-N (L1/WS)",
+    observed: "Pub Place 14.8 mg/L (Mar 2024) · O Bar B 6.1 mg/L · WWTP #5/#7 4.8–4.9 mg/L",
+    status: "Zero-Dilution Parity",
   },
   {
     study: "Hoback Junction Nitrate (25 m)",
@@ -208,7 +208,7 @@ const FALLBACK_CALIBRATION = [
   {
     study: "WQP Field Validation (Nitrate-N)",
     metric: "Active-grid valley WQP station rank correlation (n=42)",
-    model: "Spearman ρ = 0.455 (p = 0.0025) · 0.14–9.77 mg/L",
+    model: "Spearman ρ = 0.343 (p = 0.0260) · 0.14–9.90 mg/L",
     observed: "42 valley WQP stations · obs median 0.02–3.50 mg/L",
     status: "Validated",
   },
@@ -327,11 +327,19 @@ function normalizeCalibrationRows(summaryData) {
 
     const sp = cp.south_park_nitrate_ammonia;
     if (sp) {
+      const no3L1 = fmtNum(sp.valley_fused_2026_no3_l1_peak_mgL, 2);
+      const no3Ws = fmtNum(sp.valley_fused_2026_no3_ws_peak_mgL, 2);
+      const nh3L1 = fmtNum(sp.valley_fused_2026_nh3_l1_peak_mgL, 2);
+      const nh3Ws = fmtNum(sp.valley_fused_2026_nh3_ws_peak_mgL, 2);
+      const subNo3L1 = fmtNum(sp.submodel_2026_no3_l1_peak_mgL, 2);
+      const subNo3Ws = fmtNum(sp.submodel_2026_no3_ws_peak_mgL, 2);
+      const subNh3L1 = fmtNum(sp.submodel_2026_nh3_l1_peak_mgL, 2);
+      const subNh3Ws = fmtNum(sp.submodel_2026_nh3_ws_peak_mgL, 2);
       rows.push({
         study: "South Park Nitrate & NH₃ (50 m)",
-        metric: "2026 L1 NO₃-N & NH₃-N peak parity (Pub Place / WWTP lagoons)",
-        model: `${fmtNum(sp.valley_fused_2026_no3_l1_peak_mgL, 3)} mg/L NO₃-N · ${fmtNum(sp.valley_fused_2026_nh3_l1_peak_mgL, 3)} mg/L NH₃-N`,
-        observed: `${fmtNum(sp.submodel_2026_no3_l1_peak_mgL, 3)} / ${fmtNum(sp.submodel_2026_nh3_l1_peak_mgL, 3)} mg/L native · Pub Place 14.8 mg/L`,
+        metric: "2026 WT-relative L1/WS NO₃-N & NH₃-N peak parity (Pub Place / WWTP lagoons)",
+        model: `${no3L1} / ${no3Ws} mg/L NO₃-N (L1/WS) · ${nh3L1} / ${nh3Ws} mg/L NH₃-N (L1/WS)`,
+        observed: `${subNo3L1}/${subNo3Ws} NO₃ · ${subNh3L1}/${subNh3Ws} NH₃ native · Pub Place 14.8 mg/L`,
         status: sp.zero_dilution_verified ? "Zero-Dilution Parity" : "Verified",
       });
     }
@@ -501,12 +509,12 @@ export function renderWikiMethodologyPage(
                   ${esc(fmtNum(stats.uic, 0))} deduplicated non-geothermal WDEQ Class V UIC facilities (from ${esc(fmtNum(stats.uicRaw, 0))} raw WDEQ records —
                   excluding ${esc(stats.uicGeothermalExcluded)} clean <code>5C2</code> geothermal heat-pump loops), 2 Hoback commercial septic pins
                   (<strong>Hoback RV Park NOV 6016-20</strong> &amp; <strong>Hoback Market SWF2016-0034</strong>), Town of Jackson
-                  WWTP unlined lagoons, ${esc(stats.wypdes)} valley WYPDES outfalls, and calibrated Fish Creek / South Park / Hoback Junction sub-models.
+                  WWTP lagoons (1978 bentonite / 1995 GCL, unverified liner integrity), ${esc(stats.wypdes)} valley WYPDES outfalls, and calibrated Fish Creek / South Park / Hoback Junction sub-models.
                 </td>
                 <td>
                   <span class="meth-tier-pill meth-tier-estimated">Estimated</span>
                   Unsewered residential septic buildout reconstructed from ${esc(fmtNum(stats.datedWells, 0))} dated WSEO well
-                  <code>priority_date</code> records (1915–2026) and pre-1960 Census settlement proxies, plus 5 valley golf courses, residential turf, and agricultural loading.
+                  <code>priority_date</code> records (1915–2026) and pre-1960 Census settlement proxies, plus 5 valley golf courses, residential turf, South Park Elk Feedground, and South Park ag/ranching &amp; agricultural loading.
                 </td>
               </tr>
               <tr>

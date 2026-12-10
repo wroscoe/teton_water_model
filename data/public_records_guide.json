@@ -154,7 +154,7 @@
         "Prior Reference: WDEQ PRR #24-540 & 2024 WYPDES Renewal"
       ],
       "what_to_ask": "All post-2008 groundwater monitoring results from WWTP perimeter wells (#1–#8) and WGFD wells (#2–#3), lagoon water-balance / seepage engineering studies (Cells 1–5), and the Town's latest WWTP mechanical BNR / liner upgrade engineering master plan.",
-      "model_impact": "Our South Park 3D model calibrates lagoon seepage (~143,000 gpd at 20 mg/L NH₃-N) to the 2008 compliance-well dataset (0.40–7.75 mg/L NH₃-N) because monitoring lapsed in later permit cycles. Current sampling tells us whether seepage has worsened, stabilized, or partially sealed since 2008.",
+      "model_impact": "Our South Park 3D model calibrates seepage beneath the 1978 bentonite clay and 1995 GCL lagoons (Cells 1–5, unverified liner integrity; ~138,000 gpd at 20 mg/L NH₃-N) to the 2008 compliance-well dataset (0.40–7.75 mg/L NH₃-N) because monitoring lapsed in later permit cycles. Current sampling tells us whether seepage has worsened, stabilized, or partially sealed since 2008.",
       "current_gap": "Historical monitoring requirements around the lagoons lapsed after 2008; public NetDMR records on EPA ECHO only track the surface-water UV outfall, not bottom seepage into the floodplain aquifer.",
       "draft_request": "Pursuant to the Wyoming Public Records Act (W.S. § 16-4-201 et seq.), I request electronic copies of all groundwater monitoring well data (2008–present) for Town of Jackson WWTP compliance wells (#1 through #8) and adjacent Wyoming Game & Fish Department monitoring wells (#2 and #3), any lagoon seepage or water-balance studies for Lagoon Cells 1–5 under WYPDES Permit WY0021458, and any records responsive to or subsequent to WDEQ PRR #24-540."
     },
@@ -168,11 +168,11 @@
       "portal_label": "EPA Region 8 FOIA / Teton County PRR",
       "identifiers": [
         "Pub Place PWS: WY5601258 (4125 S. Pub Pl)",
-        "O Bar B: WY5601693 · Valley View: WY5601499 · Old West Cabins",
+        "O Bar B: WY5601693 · Valley View: WY5601499 · Old West Cabins (5755 S Hwy 89)",
         "South Hwy 89 / South Park Sewer Extension Project"
       ],
       "what_to_ask": "Raw (pre-treatment) vs. finished (post-treatment) quarterly nitrate lab results for Pub Place (WY5601258), O Bar B (WY5601693), and Valley View (WY5601499) from 2020–present, plus the parcel list and schedule for the S. Hwy 89 sewer hookup.",
-      "model_impact": "Separates raw aquifer trends (modeled at ~16.2–16.8 mg/L) from Pub Place's Aug 2025 treated tap water (3.3 mg/L), and gives exact sewer-connection dates to refine our 2027 recovery curve (currently predicting <10 mg/L in ~7 months and <3 mg/L in ~10 months after hookup).",
+      "model_impact": "Separates raw aquifer trends (modeled at 13.5–14.5 mg/L NO₃-N) from Pub Place's Aug 2025 treated tap water (3.3 mg/L), and gives exact sewer-connection dates to refine our staggered 2027–2031 hookup and ~3.8 yr Zone-4 vadose-lag recovery curve (currently predicting <10 mg/L in 2031.1, <3 mg/L in 2033.6, and 2.0 mg/L by 2036).",
       "current_gap": "Once a PWS installs point-of-entry nitrate treatment, compliance reports focus on finished water; raw-well tracking is needed to verify actual aquifer recovery.",
       "draft_request": "Pursuant to the Wyoming Public Records Act (W.S. § 16-4-201 et seq.), I request copies of all raw-source and entry-point nitrate (NO3-N) laboratory reports (2020–present) and any commercial septic inventory or sewer-extension engineering timelines covering the South Highway 89 corridor (Pub Place WY5601258, O Bar B WY5601693, Valley View Business Park WY5601499, and Old West Cabins) in Teton County."
     },
