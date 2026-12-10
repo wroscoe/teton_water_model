@@ -699,6 +699,7 @@ export function createTransectModal({
   getWellYear = null,
   onDrawModeChange = null,
   onOpenChange = null,
+  onStateChange = null,
 } = {}) {
   const slicer =
     transectSlicer ||
@@ -964,6 +965,45 @@ export function createTransectModal({
     });
   }
 
+  function notifyStateChange() {
+    if (typeof onStateChange === "function") {
+      onStateChange({
+        open: state.open,
+        expanded: state.expanded,
+        drawMode: state.drawMode,
+        corridorM: state.corridorM,
+        ve: state.ve,
+        showPlumes: state.showPlumes,
+        wellMaxYear: state.wellMaxYear,
+        activePresetId: state.activePresetId,
+        endpoints: state.activeEndpoints,
+        supported: !isPhoneViewport(),
+      });
+    }
+  }
+
+  function applyDisplayOptions({ corridorM, ve, showPlumes, expanded } = {}) {
+    if (corridorM != null && [250, 500, 1000].includes(Number(corridorM))) {
+      state.corridorM = Number(corridorM);
+      updateSeg(els.corridorSeg, "data-corridor", state.corridorM);
+    }
+    if (ve != null && [5, 10, 20].includes(Number(ve))) {
+      state.ve = Number(ve);
+      updateSeg(els.veSeg, "data-ve", state.ve);
+    }
+    if (typeof showPlumes === "boolean") {
+      state.showPlumes = showPlumes;
+      if (els.plumeToggle) els.plumeToggle.checked = state.showPlumes;
+    }
+    if (typeof expanded === "boolean") {
+      state.expanded = expanded;
+      if (dockEl) dockEl.classList.toggle("is-expanded", state.expanded);
+      if (modalEl && modalEl !== dockEl) modalEl.classList.toggle("is-expanded", state.expanded);
+      if (els.btnExpand) els.btnExpand.textContent = state.expanded ? "Compact" : "Expand";
+      syncMapSize();
+    }
+  }
+
   function bindModalEvents() {
     els.presetSelect.addEventListener("change", () => {
       const val = els.presetSelect.value;
@@ -990,6 +1030,7 @@ export function createTransectModal({
           presetId: "custom",
         });
       }
+      notifyStateChange();
     });
 
     els.veSeg.addEventListener("click", (e) => {
@@ -1000,12 +1041,14 @@ export function createTransectModal({
       state.ve = val;
       updateSeg(els.veSeg, "data-ve", val);
       renderProfile();
+      notifyStateChange();
     });
 
     els.plumeToggle.addEventListener("change", () => {
       state.showPlumes = els.plumeToggle.checked;
       renderPlumeLayerOnly();
       if (state.hoveredDistMi != null) updateHoverReadout(state.hoveredDistMi);
+      notifyStateChange();
     });
 
     els.btnDraw.addEventListener("click", () => {
@@ -1019,6 +1062,7 @@ export function createTransectModal({
       els.btnExpand.textContent = state.expanded ? "Compact" : "Expand";
       syncMapSize();
       if (state.activeTransect) renderProfile();
+      notifyStateChange();
     });
 
     els.btnClose.addEventListener("click", () => {
@@ -1106,6 +1150,7 @@ export function createTransectModal({
         corridorM: state.corridorM,
         presetId: "custom",
       });
+      notifyStateChange();
     };
 
     const onMarkerClick = (e) => {
@@ -2425,10 +2470,11 @@ export function createTransectModal({
     return state.drawMode ? cancelDrawMode() : startDrawMode();
   }
 
-  async function openPreset(presetId = null) {
+  async function openPreset(presetId = null, opts = {}) {
     if (isPhoneViewport()) return null;
     ensureModalDom();
     cancelDrawMode();
+    applyDisplayOptions(opts);
     setOpen(true);
 
     const presets = await loadPresetsOnce();
@@ -2441,7 +2487,7 @@ export function createTransectModal({
     state.activeTransect = preset;
     if (Array.isArray(preset.start) && Array.isArray(preset.end)) {
       placeDraggableEndpoints(preset.start, preset.end);
-      if (map) {
+      if (map && opts.fitBounds !== false) {
         if (typeof map.invalidateSize === "function") {
           map.invalidateSize({ pan: false });
         }
@@ -2453,32 +2499,46 @@ export function createTransectModal({
       }
     }
     renderProfile();
+    notifyStateChange();
     // Preload hydro_grid.bin in background so dragging A or B re-slices in < 5ms
     slicer.preload().catch(() => {});
     return preset;
   }
 
-  async function openCustom({ lon1, lat1, lon2, lat2, corridorM = state.corridorM, title = null }) {
+  async function openCustom({
+    lon1,
+    lat1,
+    lon2,
+    lat2,
+    corridorM = state.corridorM,
+    ve = undefined,
+    showPlumes = undefined,
+    expanded = undefined,
+    title = null,
+  }) {
     if (isPhoneViewport()) return null;
     ensureModalDom();
     cancelDrawMode();
-    state.corridorM = Number(corridorM) || state.corridorM;
-    updateSeg(els.corridorSeg, "data-corridor", state.corridorM);
+    applyDisplayOptions({ corridorM, ve, showPlumes, expanded });
     setOpen(true);
     loadPresetsOnce();
     placeDraggableEndpoints([lon1, lat1], [lon2, lat2]);
-    return sliceAndRender([lon1, lat1], [lon2, lat2], {
+    const res = await sliceAndRender([lon1, lat1], [lon2, lat2], {
       corridorM: state.corridorM,
       presetId: "custom",
       title,
     });
+    notifyStateChange();
+    return res;
   }
 
   function close({ clearMap = false } = {}) {
+    const wasOpen = state.open;
     cancelDrawMode();
     dismissMapToast();
     setOpen(false);
     if (clearMap) clearMapGraphics();
+    if (wasOpen) notifyStateChange();
   }
 
   function setWellMaxYear(maxYear) {

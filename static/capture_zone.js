@@ -5,7 +5,7 @@
 // verified regulatory contaminant sources.
 
 import { M_TO_FT, getHydroClassInfo, mulberry32 } from "./flow_model.js";
-import { metersPerDegLat, metersPerDegLon } from "./shared.js";
+import { formatLatLonCompass, metersPerDegLat, metersPerDegLon } from "./shared.js";
 
 const CM_TO_M = 0.01;
 const M_TO_MI = 1 / 1609.344;
@@ -879,7 +879,7 @@ export function createCaptureZoneOverlay(map) {
     ctx.restore();
   }
 
-  function drawTargetPin(x, y, label) {
+  function drawTargetPin(x, y, label, coordText = "") {
     ctx.save();
     // Crosshair arms
     ctx.strokeStyle = "rgba(24, 34, 42, 0.72)";
@@ -910,22 +910,45 @@ export function createCaptureZoneOverlay(map) {
     ctx.fill();
 
     if (label) {
-      ctx.font = '700 11px ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
-      const tw = ctx.measureText(label).width;
-      const lx = x + 13;
-      const ly = y - 10;
-      const padX = 6;
-      const boxH = 20;
-      ctx.fillStyle = "rgba(255, 255, 255, 0.94)";
+      const titleFont = '700 11px ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
+      const subFont = '500 9.8px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace';
+      ctx.font = titleFont;
+      const tw1 = ctx.measureText(label).width;
+      let tw2 = 0;
+      if (coordText) {
+        ctx.font = subFont;
+        tw2 = ctx.measureText(coordText).width;
+      }
+      const padX = 7;
+      const boxW = Math.max(tw1, tw2) + padX * 2;
+      const boxH = coordText ? 31 : 20;
+      let lx = x + 13;
+      if (lx + boxW > cssW - 8 && x - 13 - boxW >= 8) {
+        lx = x - 13 - boxW;
+      }
+      const ly = y - boxH / 2;
+      ctx.fillStyle = "rgba(255, 255, 255, 0.95)";
       ctx.strokeStyle = "rgba(20, 83, 116, 0.45)";
       ctx.lineWidth = 1;
       ctx.beginPath();
-      ctx.roundRect(lx, ly, tw + padX * 2, boxH, 4);
+      if (typeof ctx.roundRect === "function") {
+        ctx.roundRect(lx, ly, boxW, boxH, 4);
+      } else {
+        ctx.rect(lx, ly, boxW, boxH);
+      }
       ctx.fill();
       ctx.stroke();
-      ctx.fillStyle = "#122633";
       ctx.textBaseline = "middle";
-      ctx.fillText(label, lx + padX, ly + boxH / 2);
+      ctx.font = titleFont;
+      ctx.fillStyle = "#122633";
+      if (coordText) {
+        ctx.fillText(label, lx + padX, ly + 10);
+        ctx.font = subFont;
+        ctx.fillStyle = "#434a46";
+        ctx.fillText(coordText, lx + padX, ly + 22.5);
+      } else {
+        ctx.fillText(label, lx + padX, ly + boxH / 2);
+      }
     }
     ctx.restore();
   }
@@ -945,7 +968,7 @@ export function createCaptureZoneOverlay(map) {
     if (!currentAnalysis.valid) {
       if (Number.isFinite(currentAnalysis.lat) && Number.isFinite(currentAnalysis.lon)) {
         const tgt = map.latLngToContainerPoint([currentAnalysis.lat, currentAnalysis.lon]);
-        drawTargetPin(tgt.x, tgt.y, "Outside aquifer");
+        drawTargetPin(tgt.x, tgt.y, "Outside aquifer", formatLatLonCompass(currentAnalysis.lat, currentAnalysis.lon, 4));
       }
       ctx.restore();
       return;
@@ -1022,9 +1045,9 @@ export function createCaptureZoneOverlay(map) {
       ctx.stroke();
     }
 
-    // 4. Target well / home pin
+    // 4. Target well / home pin with on-map lat/lon coordinates
     const tgt = map.latLngToContainerPoint([currentAnalysis.lat, currentAnalysis.lon]);
-    drawTargetPin(tgt.x, tgt.y, "Your Location");
+    drawTargetPin(tgt.x, tgt.y, "Your Location", formatLatLonCompass(currentAnalysis.lat, currentAnalysis.lon, 4));
 
     ctx.restore();
   }

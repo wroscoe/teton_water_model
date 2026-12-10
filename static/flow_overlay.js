@@ -8,7 +8,7 @@ import {
   M_TO_FT,
   mulberry32,
 } from "./flow_model.js";
-import { hexToRgb, metersPerDegLat, metersPerDegLon } from "./shared.js";
+import { formatLatLonCompass, hexToRgb, metersPerDegLat, metersPerDegLon } from "./shared.js";
 
 const DEG_TO_RAD = Math.PI / 180;
 const CM_TO_FT = M_TO_FT / 100.0;
@@ -513,7 +513,7 @@ export function createMapFlowOverlay({
       lastFrame = sim.getFrameAtDay(st.timeDays);
       lastImpacted = emptyImpacted();
       // Draw subtle muted crosshair pin so user sees where they clicked outside aquifer
-      drawSourcePin(ctx, srcPt.x, srcPt.y, "#6e736f", "Outside aquifer");
+      drawSourcePin(ctx, srcPt.x, srcPt.y, "#6e736f", "Outside aquifer", formatLatLonCompass(st.lat, st.lon, 4));
       ctx.restore();
       notifyPlumeUpdate(sim, lastFrame, lastImpacted);
       return;
@@ -643,16 +643,16 @@ export function createMapFlowOverlay({
       }
     }
 
-    // 4. Clean crisp source pin at release point
+    // 4. Clean crisp source pin at release point with coordinates
     if (srcPt.x >= -60 && srcPt.x <= cssW + 60 && srcPt.y >= -60 && srcPt.y <= cssH + 60) {
-      drawSourcePin(ctx, srcPt.x, srcPt.y, hex, "Source");
+      drawSourcePin(ctx, srcPt.x, srcPt.y, hex, "Source", formatLatLonCompass(st.lat, st.lon, 4));
     }
 
     ctx.restore();
     notifyPlumeUpdate(sim, frame, impacted);
   }
 
-  function drawSourcePin(ctx, x, y, colorHex, label) {
+  function drawSourcePin(ctx, x, y, colorHex, label, coordText = "") {
     // Subtle crosshair ticks
     ctx.strokeStyle = "rgba(29, 35, 32, 0.65)";
     ctx.lineWidth = 1.1;
@@ -682,31 +682,49 @@ export function createMapFlowOverlay({
     ctx.fillStyle = "#1d2320";
     ctx.fill();
 
-    // Compact Tufte label tag
+    // Compact Tufte label tag (2-line with coordinates, edge-aware flip)
     if (label) {
-      ctx.font = '600 10.5px ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
-      const tw = ctx.measureText(label).width;
-      const lx = x + 11;
-      const ly = y - 12;
-      const padX = 5;
-      const boxW = tw + padX * 2;
-      const boxH = 16;
+      const titleFont = '600 10.5px ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
+      const subFont = '500 9.4px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace';
+      ctx.font = titleFont;
+      const tw1 = ctx.measureText(label).width;
+      let tw2 = 0;
+      if (coordText) {
+        ctx.font = subFont;
+        tw2 = ctx.measureText(coordText).width;
+      }
+      const padX = 6;
+      const boxW = Math.max(tw1, tw2) + padX * 2;
+      const boxH = coordText ? 29 : 16;
+      let lx = x + 11;
+      if (lx + boxW > cssW - 8 && x - 11 - boxW >= 8) {
+        lx = x - 11 - boxW;
+      }
+      const ly = y - boxH / 2;
 
-      ctx.fillStyle = "rgba(255, 255, 255, 0.92)";
+      ctx.fillStyle = "rgba(255, 255, 255, 0.94)";
       ctx.strokeStyle = "rgba(29, 35, 32, 0.28)";
       ctx.lineWidth = 1;
       ctx.beginPath();
       if (typeof ctx.roundRect === "function") {
-        ctx.roundRect(lx, ly, boxW, boxH, 2.5);
+        ctx.roundRect(lx, ly, boxW, boxH, 3);
       } else {
         ctx.rect(lx, ly, boxW, boxH);
       }
       ctx.fill();
       ctx.stroke();
 
-      ctx.fillStyle = "#1d2320";
       ctx.textBaseline = "middle";
-      ctx.fillText(label, lx + padX, ly + boxH / 2 + 0.5);
+      ctx.font = titleFont;
+      ctx.fillStyle = "#1d2320";
+      if (coordText) {
+        ctx.fillText(label, lx + padX, ly + 9.5);
+        ctx.font = subFont;
+        ctx.fillStyle = "#434a46";
+        ctx.fillText(coordText, lx + padX, ly + 21);
+      } else {
+        ctx.fillText(label, lx + padX, ly + boxH / 2 + 0.5);
+      }
     }
   }
 

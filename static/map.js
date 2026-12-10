@@ -163,7 +163,13 @@ function parseWellDrilledYear(props) {
   return y >= 1800 && y <= 2099 ? y : null;
 }
 
-export function createWaterMap({ containerId, inspector, onCountsChange, onPlumeDropClick }) {
+export function createWaterMap({
+  containerId,
+  inspector,
+  onCountsChange,
+  onPlumeDropClick,
+  onSelectionChange = null,
+}) {
   const map = L.map(containerId, {
     center: FOCUS_AREAS.all.center,
     zoom: FOCUS_AREAS.all.zoom,
@@ -469,16 +475,45 @@ export function createWaterMap({ containerId, inspector, onCountsChange, onPlume
     return true;
   }
 
-  function clearSelectionHighlight() {
+  function normalizeLatLngObj(latlng) {
+    if (!latlng) return null;
+    if (Array.isArray(latlng) && latlng.length >= 2) {
+      const lat = Number(latlng[0]);
+      const lon = Number(latlng[1]);
+      return Number.isFinite(lat) && Number.isFinite(lon) ? { lat, lon } : null;
+    }
+    const lat = Number(latlng.lat);
+    const lon = Number(latlng.lng ?? latlng.lon);
+    return Number.isFinite(lat) && Number.isFinite(lon) ? { lat, lon } : null;
+  }
+
+  function clearSelectionHighlight({ silent = false } = {}) {
     if (state.selectedHighlight) {
       map.removeLayer(state.selectedHighlight);
       state.selectedHighlight = null;
     }
+    state.selectedMeta = null;
+    if (!silent && typeof onSelectionChange === "function") {
+      onSelectionChange(null);
+    }
   }
 
-  function highlightPoint(latlng) {
-    clearSelectionHighlight();
+  function highlightPoint(latlng, meta = null) {
+    clearSelectionHighlight({ silent: true });
     state.selectedHighlight = createHighlightMarker(L, map, latlng, 9);
+    const pt = normalizeLatLngObj(latlng);
+    state.selectedMeta = pt
+      ? {
+          lat: pt.lat,
+          lon: pt.lon,
+          kind: meta?.kind || "pt",
+          id: meta?.id || null,
+          label: meta?.label || "Selected Point",
+        }
+      : null;
+    if (typeof onSelectionChange === "function") {
+      onSelectionChange(state.selectedMeta);
+    }
   }
 
   function colorForGeolFeature(props, fallbackLayer = "bedrock") {
@@ -737,7 +772,11 @@ export function createWaterMap({ containerId, inspector, onCountsChange, onPlume
         onClick: (props, st, latlng, e) => {
           if (interceptPlumePick(e)) return;
           markHandled(e);
-          highlightPoint(latlng);
+          highlightPoint(latlng, {
+            kind: "wqp",
+            id: props.id || props.site_id || props.station_id || null,
+            label: props.name || props.id || "WQP Station",
+          });
           inspector.showWqpStation(props, st.metricKey);
         },
       }
@@ -793,7 +832,11 @@ export function createWaterMap({ containerId, inspector, onCountsChange, onPlume
       marker.on("click", (e) => {
         if (interceptPlumePick(e)) return;
         markHandled(e);
-        highlightPoint(latlng);
+        highlightPoint(latlng, {
+          kind: "usgs",
+          id: site.monitoring_location_id || site.id || null,
+          label: site.name || site.monitoring_location_id || "USGS Gauge",
+        });
         inspector.showUsgsGauge(site, payload);
       });
       group.addLayer(marker);
@@ -923,7 +966,11 @@ export function createWaterMap({ containerId, inspector, onCountsChange, onPlume
       marker.on("click", (e) => {
         if (interceptPlumePick(e)) return;
         markHandled(e);
-        highlightPoint(latlng);
+        highlightPoint(latlng, {
+          kind: "well",
+          id: props.wr_number || props.id || null,
+          label: props.wr_number ? `Well ${props.wr_number}` : "WSEO Well",
+        });
         inspector.showWell(props);
       });
 
@@ -1013,7 +1060,11 @@ export function createWaterMap({ containerId, inspector, onCountsChange, onPlume
       marker.on("click", (e) => {
         if (interceptPlumePick(e)) return;
         markHandled(e);
-        highlightPoint(latlng);
+        highlightPoint(latlng, {
+          kind: "gw",
+          id: siteId,
+          label: site.name || `USGS Well ${siteId}`,
+        });
         inspector.showGwLevel(siteId, site);
       });
       group.addLayer(marker);
@@ -1053,7 +1104,11 @@ export function createWaterMap({ containerId, inspector, onCountsChange, onPlume
       marker.on("click", (e) => {
         if (interceptPlumePick(e)) return;
         markHandled(e);
-        highlightPoint(latlng);
+        highlightPoint(latlng, {
+          kind: "spring",
+          id: props.wr_number || props.id || props.name || null,
+          label: props.name || props.wr_number || "Spring",
+        });
         inspector.showSpring(props);
       });
       group.addLayer(marker);
@@ -1169,7 +1224,7 @@ export function createWaterMap({ containerId, inspector, onCountsChange, onPlume
     const hits = await collectGeologyAt(e.latlng);
     if (token !== geolClickToken) return;
     if (hits.length) {
-      highlightPoint(e.latlng);
+      highlightPoint(e.latlng, { kind: "pt", label: "Map Point" });
       inspector.showGeologyStack(hits, e.latlng);
     }
   });
@@ -1240,6 +1295,92 @@ export function createWaterMap({ containerId, inspector, onCountsChange, onPlume
     return null;
   }
 
+  function selectFeatureByRef(sel) {
+    if (!sel || typeof sel !== "object") return false;
+    const kind = sel.kind;
+    if (kind === "well" && sel.id) {
+      const target = String(sel.id);
+      const rec = state.wellRecords.find(
+        (r) => String(r.props?.wr_number || "") === target || String(r.props?.id || "") === target
+      );
+      if (!rec) return false;
+      highlightPoint(rec.latlng, {
+        kind: "well",
+        id: rec.props.wr_number || rec.props.id || target,
+        label: rec.props.wr_number ? `Well ${rec.props.wr_number}` : "WSEO Well",
+      });
+      inspector.showWell(rec.props);
+      return true;
+    }
+    if (kind === "wqp" && sel.id) {
+      const target = String(sel.id);
+      const feats = state.rawData.wqp?.features || [];
+      const f = feats.find((feat) => {
+        const p = feat?.properties || {};
+        return (
+          String(p.id || "") === target ||
+          String(p.site_id || "") === target ||
+          String(p.station_id || "") === target
+        );
+      });
+      if (!f || !Array.isArray(f.geometry?.coordinates)) return false;
+      const latlng = [f.geometry.coordinates[1], f.geometry.coordinates[0]];
+      const p = f.properties || {};
+      highlightPoint(latlng, { kind: "wqp", id: target, label: p.name || target });
+      inspector.showWqpStation(p, state.wqpParam !== "all" ? state.wqpParam : null);
+      return true;
+    }
+    if (kind === "usgs" && sel.id) {
+      const target = String(sel.id);
+      const sites = state.rawData.usgsLive?.sites || [];
+      const site = sites.find(
+        (s) => String(s.monitoring_location_id || "") === target || String(s.id || "") === target
+      );
+      if (!site || site.lat == null || site.lon == null) return false;
+      highlightPoint([site.lat, site.lon], { kind: "usgs", id: target, label: site.name || target });
+      inspector.showUsgsGauge(site, state.rawData.usgsLive);
+      return true;
+    }
+    if (kind === "gw" && sel.id) {
+      const target = String(sel.id);
+      const site = state.rawData.gwLevels?.sites?.[target];
+      if (!site || !Array.isArray(site.coords)) return false;
+      highlightPoint([site.coords[1], site.coords[0]], { kind: "gw", id: target, label: site.name || target });
+      inspector.showGwLevel(target, site);
+      return true;
+    }
+    if (kind === "spring" && sel.id) {
+      const target = String(sel.id);
+      const feats = state.rawData.springs?.features || [];
+      const f = feats.find((feat) => {
+        const p = feat?.properties || {};
+        return (
+          String(p.wr_number || "") === target ||
+          String(p.id || "") === target ||
+          String(p.name || "") === target
+        );
+      });
+      if (!f || !Array.isArray(f.geometry?.coordinates)) return false;
+      const p = f.properties || {};
+      highlightPoint([f.geometry.coordinates[1], f.geometry.coordinates[0]], {
+        kind: "spring",
+        id: target,
+        label: p.name || p.wr_number || "Spring",
+      });
+      inspector.showSpring(p);
+      return true;
+    }
+    if (kind === "pt" && Number.isFinite(sel.lat) && Number.isFinite(sel.lon)) {
+      const latlng = L.latLng(sel.lat, sel.lon);
+      highlightPoint(latlng, { kind: "pt", label: "Map Point" });
+      collectGeologyAt(latlng).then((hits) => {
+        if (hits && hits.length) inspector.showGeologyStack(hits, latlng);
+      });
+      return true;
+    }
+    return false;
+  }
+
   function invalidateSize() {
     map.invalidateSize();
   }
@@ -1276,6 +1417,8 @@ export function createWaterMap({ containerId, inspector, onCountsChange, onPlume
     flyToLatLng,
     highlightPoint,
     findWellPropsById,
+    selectFeatureByRef,
+    getSelectionMeta: () => state.selectedMeta || null,
     invalidateSize,
     clearSelectionHighlight,
     WQP_PARAM_SCALE_NOTES,

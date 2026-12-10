@@ -155,7 +155,7 @@ function buildTerrainTextures(reg, palette, dxMeters, dyMeters) {
   return { geolTex, topoTex };
 }
 
-export function createSubsurface3DView(rootEl, { loadTerrain3d, loadWells3d } = {}) {
+export function createSubsurface3DView(rootEl, { loadTerrain3d, loadWells3d, onStateChange = null, initialState = null } = {}) {
   const state = {
     initialized: false,
     loading: false,
@@ -172,6 +172,9 @@ export function createSubsurface3DView(rootEl, { loadTerrain3d, loadWells3d } = 
     wellFilter: "all",
     selectedWell: null,
     hoveredWell: null,
+    pendingState: initialState ? { ...initialState } : null,
+    cameraModified: false,
+    suppressStateNotify: false,
     regionWells: [],
     filteredWells: [],
     // Three.js objects
@@ -348,12 +351,171 @@ export function createSubsurface3DView(rootEl, { loadTerrain3d, loadWells3d } = 
       .join("");
   }
 
+  function notifyStateChange() {
+    if (state.suppressStateNotify || typeof onStateChange !== "function") return;
+    onStateChange(getState());
+  }
+
+  function syncUiControlsFromState() {
+    if (els.regionSelect && state.terrainData?.regions?.[state.regionId]) {
+      els.regionSelect.value = state.regionId;
+    }
+    if (els.veGroup) {
+      els.veGroup.querySelectorAll("button[data-ve]").forEach((b) => {
+        b.classList.toggle("is-active", Number(b.getAttribute("data-ve")) === state.ve);
+      });
+    }
+    if (els.opacitySlider) {
+      const pct = Math.round(state.terrainOpacity * 100);
+      els.opacitySlider.value = String(pct);
+      if (els.opacityVal) els.opacityVal.textContent = `${pct}%`;
+    }
+    if (els.wellFilter) {
+      els.wellFilter.value = state.wellFilter;
+    }
+    if (els.toggleGeol) els.toggleGeol.checked = state.showGeolDrape;
+    if (els.toggleWt) els.toggleWt.checked = state.showWaterTable;
+    if (els.toggleWilson) els.toggleWilson.checked = state.showWilsonPlane;
+  }
+
+  function applyCameraArray(cam) {
+    if (!Array.isArray(cam) || cam.length !== 6 || !state.camera || !state.controls) return false;
+    const nums = cam.map((n) => Number(n));
+    if (!nums.every((n) => Number.isFinite(n))) return false;
+    state.camera.position.set(nums[0], nums[1], nums[2]);
+    state.controls.target.set(nums[3], nums[4], nums[5]);
+    state.controls.update();
+    state.cameraModified = true;
+    requestRender();
+    return true;
+  }
+
+  function selectWellById(wellId) {
+    if (!wellId) {
+      state.selectedWell = null;
+      updateSelectionHighlight();
+      renderInspector(null);
+      requestRender();
+      return false;
+    }
+    const target = String(wellId).trim();
+    const found =
+      state.regionWells.find((w) => String(w.id || "") === target) ||
+      state.allWells.find((w) => String(w.id || "") === target) ||
+      null;
+    if (!found) return false;
+    state.selectedWell = found;
+    updateSelectionHighlight();
+    renderInspector(found);
+    requestRender();
+    return true;
+  }
+
+  function getState() {
+    let cam = null;
+    if (state.cameraModified && state.camera && state.controls) {
+      const p = state.camera.position;
+      const t = state.controls.target;
+      cam = [p.x, p.y, p.z, t.x, t.y, t.z].map((v) => Math.round(v * 1000) / 1000);
+    } else if (!state.initialized && Array.isArray(state.pendingState?.cam)) {
+      cam = state.pendingState.cam;
+    }
+    return {
+      reg: state.regionId,
+      ve: state.ve,
+      op: Math.round(state.terrainOpacity * 100),
+      wf: state.wellFilter,
+      geol: state.showGeolDrape,
+      wt: state.showWaterTable,
+      wil: state.showWilsonPlane,
+      cam,
+      well: state.selectedWell?.id || (!state.initialized ? state.pendingState?.well || null : null),
+    };
+  }
+
+  function applyState(patch = {}, { silent = true } = {}) {
+    if (!patch || typeof patch !== "object") return;
+    if (!state.initialized) {
+      state.pendingState = { ...(state.pendingState || {}), ...patch };
+      if (patch.reg) state.regionId = patch.reg;
+      if (patch.ve != null && Number.isFinite(Number(patch.ve))) state.ve = Number(patch.ve);
+      if (patch.op != null && Number.isFinite(Number(patch.op))) {
+        state.terrainOpacity = Math.max(0, Math.min(1, Number(patch.op) / 100));
+      }
+      if (patch.wf) state.wellFilter = patch.wf;
+      if (typeof patch.geol === "boolean") state.showGeolDrape = patch.geol;
+      if (typeof patch.wt === "boolean") state.showWaterTable = patch.wt;
+      if (typeof patch.wil === "boolean") state.showWilsonPlane = patch.wil;
+      return;
+    }
+
+    const prevSuppress = state.suppressStateNotify;
+    if (silent) state.suppressStateNotify = true;
+    try {
+      const prevRegion = state.regionId;
+      let regionChanged = false;
+      if (patch.reg && state.terrainData?.regions?.[patch.reg] && patch.reg !== prevRegion) {
+        state.regionId = patch.reg;
+        regionChanged = true;
+      }
+      const prevVe = state.ve;
+      if (patch.ve != null && [1, 2, 4, 7, 10].includes(Number(patch.ve))) {
+        state.ve = Number(patch.ve);
+      }
+      if (patch.op != null && Number.isFinite(Number(patch.op))) {
+        state.terrainOpacity = Math.max(0, Math.min(1, Number(patch.op) / 100));
+      }
+      const prevFilter = state.wellFilter;
+      if (patch.wf && ["all", "depth_swl", "domestic", "deep"].includes(patch.wf)) {
+        state.wellFilter = patch.wf;
+      }
+      if (typeof patch.geol === "boolean") state.showGeolDrape = patch.geol;
+      if (typeof patch.wt === "boolean") state.showWaterTable = patch.wt;
+      if (typeof patch.wil === "boolean") state.showWilsonPlane = patch.wil;
+
+      syncUiControlsFromState();
+
+      const hasCustomCam = Array.isArray(patch.cam) && patch.cam.length === 6;
+      if (regionChanged) {
+        state.selectedWell = null;
+        loadRegionScene(state.regionId, { preserveCamera: hasCustomCam });
+      } else {
+        if (state.ve !== prevVe) applyVerticalExaggeration();
+        if (state.terrainMat) {
+          state.terrainMat.opacity = state.terrainOpacity;
+          state.terrainMat.transparent = state.terrainOpacity < 0.99;
+          state.terrainMat.depthWrite = state.terrainOpacity > 0.85;
+          state.terrainMat.visible = state.terrainOpacity > 0.005;
+          state.terrainMat.map = state.showGeolDrape ? state.geolTex : state.topoTex;
+          state.terrainMat.needsUpdate = true;
+        }
+        if (state.wtMesh) state.wtMesh.visible = state.showWaterTable;
+        if (state.wilsonGroup) state.wilsonGroup.visible = state.showWilsonPlane;
+        if (state.wellFilter !== prevFilter) rebuildWellbores();
+        updateHud();
+      }
+
+      if (hasCustomCam) {
+        applyCameraArray(patch.cam);
+      }
+      if (patch.well !== undefined) {
+        selectWellById(patch.well);
+      }
+      requestRender();
+    } finally {
+      state.suppressStateNotify = prevSuppress;
+    }
+    if (!silent) notifyStateChange();
+  }
+
   function bindUiEvents() {
     els.regionSelect.addEventListener("change", () => {
       state.regionId = els.regionSelect.value;
       state.selectedWell = null;
+      state.cameraModified = false;
       renderInspector(null);
       loadRegionScene(state.regionId);
+      notifyStateChange();
     });
 
     els.veGroup.addEventListener("click", (e) => {
@@ -367,6 +529,7 @@ export function createSubsurface3DView(rootEl, { loadTerrain3d, loadWells3d } = 
       });
       applyVerticalExaggeration();
       updateHud();
+      notifyStateChange();
     });
 
     els.opacitySlider.addEventListener("input", () => {
@@ -381,6 +544,7 @@ export function createSubsurface3DView(rootEl, { loadTerrain3d, loadWells3d } = 
         state.terrainMat.needsUpdate = true;
       }
       requestRender();
+      notifyStateChange();
     });
 
     els.wellFilter.addEventListener("change", () => {
@@ -388,6 +552,7 @@ export function createSubsurface3DView(rootEl, { loadTerrain3d, loadWells3d } = 
       rebuildWellbores();
       updateHud();
       requestRender();
+      notifyStateChange();
     });
 
     els.toggleGeol.addEventListener("change", () => {
@@ -397,23 +562,29 @@ export function createSubsurface3DView(rootEl, { loadTerrain3d, loadWells3d } = 
         state.terrainMat.needsUpdate = true;
       }
       requestRender();
+      notifyStateChange();
     });
 
     els.toggleWt.addEventListener("change", () => {
       state.showWaterTable = els.toggleWt.checked;
       if (state.wtMesh) state.wtMesh.visible = state.showWaterTable;
       requestRender();
+      notifyStateChange();
     });
 
     els.toggleWilson.addEventListener("change", () => {
       state.showWilsonPlane = els.toggleWilson.checked;
       if (state.wilsonGroup) state.wilsonGroup.visible = state.showWilsonPlane;
       requestRender();
+      notifyStateChange();
     });
 
     els.camButtons.forEach((btn) => {
       btn.addEventListener("click", () => {
-        applyCameraPreset(btn.getAttribute("data-cam") || "oblique");
+        const preset = btn.getAttribute("data-cam") || "oblique";
+        applyCameraPreset(preset);
+        state.cameraModified = preset !== "oblique" && preset !== "reset";
+        notifyStateChange();
       });
     });
 
@@ -422,6 +593,7 @@ export function createSubsurface3DView(rootEl, { loadTerrain3d, loadWells3d } = 
       updateSelectionHighlight();
       renderInspector(null);
       requestRender();
+      notifyStateChange();
     });
   }
 
@@ -495,7 +667,9 @@ export function createSubsurface3DView(rootEl, { loadTerrain3d, loadWells3d } = 
     });
     controls.addEventListener("end", () => {
       state.isOrbiting = false;
+      state.cameraModified = true;
       requestRender();
+      notifyStateChange();
     });
 
     const dom = renderer.domElement;
@@ -661,7 +835,7 @@ export function createSubsurface3DView(rootEl, { loadTerrain3d, loadWells3d } = 
     };
   }
 
-  function loadRegionScene(regionId) {
+  function loadRegionScene(regionId, { preserveCamera = false } = {}) {
     const reg = state.terrainData?.regions?.[regionId];
     if (!reg || !state.worldGroup) return;
 
@@ -888,7 +1062,9 @@ export function createSubsurface3DView(rootEl, { loadTerrain3d, loadWells3d } = 
     state.scene.fog.far = span * 7.5;
     state.controls.maxDistance = span * 3.8;
 
-    applyCameraPreset("oblique");
+    if (!preserveCamera) {
+      applyCameraPreset("oblique");
+    }
     updateHud();
     requestRender();
   }
@@ -1221,6 +1397,7 @@ export function createSubsurface3DView(rootEl, { loadTerrain3d, loadWells3d } = 
       updateSelectionHighlight();
       renderInspector(well);
       requestRender();
+      notifyStateChange();
     }
   }
 
@@ -1380,10 +1557,37 @@ export function createSubsurface3DView(rootEl, { loadTerrain3d, loadWells3d } = 
       }
 
       renderShell();
+      const pending = state.pendingState;
+      state.pendingState = null;
+      if (pending) {
+        if (pending.reg && state.terrainData?.regions?.[pending.reg]) {
+          state.regionId = pending.reg;
+        }
+        if (pending.ve != null && [1, 2, 4, 7, 10].includes(Number(pending.ve))) {
+          state.ve = Number(pending.ve);
+        }
+        if (pending.op != null && Number.isFinite(Number(pending.op))) {
+          state.terrainOpacity = Math.max(0, Math.min(1, Number(pending.op) / 100));
+        }
+        if (pending.wf && ["all", "depth_swl", "domestic", "deep"].includes(pending.wf)) {
+          state.wellFilter = pending.wf;
+        }
+        if (typeof pending.geol === "boolean") state.showGeolDrape = pending.geol;
+        if (typeof pending.wt === "boolean") state.showWaterTable = pending.wt;
+        if (typeof pending.wil === "boolean") state.showWilsonPlane = pending.wil;
+      }
+      syncUiControlsFromState();
       const ok = initThree();
       state.initialized = true;
       if (ok) {
-        loadRegionScene(state.regionId);
+        const hasPendingCam = Array.isArray(pending?.cam) && pending.cam.length === 6;
+        loadRegionScene(state.regionId, { preserveCamera: hasPendingCam });
+        if (hasPendingCam) {
+          applyCameraArray(pending.cam);
+        }
+        if (pending?.well) {
+          selectWellById(pending.well);
+        }
         resizeRenderer(true);
         if (state.active) requestRender();
       }
@@ -1432,6 +1636,8 @@ export function createSubsurface3DView(rootEl, { loadTerrain3d, loadWells3d } = 
   return {
     init,
     setActive,
+    getState,
+    applyState,
     destroy,
   };
 }

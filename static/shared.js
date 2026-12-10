@@ -95,7 +95,11 @@ export function createMemoLoader(urlOrRel) {
 }
 
 export function showToast(msg, durationMs = 3600) {
-  const el = typeof document !== "undefined" ? document.getElementById("map-toast") : null;
+  if (typeof document === "undefined") return;
+  const exploreEl = document.getElementById("view-explore");
+  const exploreHidden = !exploreEl || exploreEl.classList.contains("is-hidden");
+  let el = !exploreHidden ? document.getElementById("map-toast") : document.getElementById("global-toast");
+  if (!el) el = document.getElementById("global-toast") || document.getElementById("map-toast");
   if (!el) return;
   el.textContent = msg;
   el.classList.remove("is-hidden");
@@ -105,6 +109,57 @@ export function showToast(msg, durationMs = 3600) {
       el.classList.add("is-hidden");
     }, durationMs);
   }
+}
+
+/**
+ * Copy text to clipboard across both HTTPS (navigator.clipboard) and
+ * plain HTTP Tailscale/local URLs (hidden textarea execCommand fallback).
+ */
+export async function copyTextToClipboard(text) {
+  const str = String(text ?? "");
+  if (!str || typeof document === "undefined") return false;
+  if (typeof navigator !== "undefined" && navigator.clipboard && typeof window !== "undefined" && window.isSecureContext) {
+    try {
+      await navigator.clipboard.writeText(str);
+      return true;
+    } catch {
+      // Fall through to legacy textarea fallback
+    }
+  }
+  try {
+    const ta = document.createElement("textarea");
+    ta.value = str;
+    ta.setAttribute("readonly", "");
+    ta.style.position = "fixed";
+    ta.style.left = "-9999px";
+    ta.style.top = "0";
+    ta.style.opacity = "0";
+    document.body.appendChild(ta);
+    ta.focus();
+    ta.select();
+    ta.setSelectionRange(0, str.length);
+    const ok = document.execCommand("copy");
+    document.body.removeChild(ta);
+    return Boolean(ok);
+  } catch {
+    return false;
+  }
+}
+
+export function formatLatLonCompass(lat, lon, decimals = 4) {
+  const la = Number(lat);
+  const lo = Number(lon);
+  if (!Number.isFinite(la) || !Number.isFinite(lo)) return "";
+  const ns = la >= 0 ? "N" : "S";
+  const ew = lo >= 0 ? "E" : "W";
+  return `${Math.abs(la).toFixed(decimals)}° ${ns}, ${Math.abs(lo).toFixed(decimals)}° ${ew}`;
+}
+
+export function formatLatLonDecimal(lat, lon, decimals = 4) {
+  const la = Number(lat);
+  const lo = Number(lon);
+  if (!Number.isFinite(la) || !Number.isFinite(lo)) return "";
+  return `${la.toFixed(decimals)}, ${lo.toFixed(decimals)}`;
 }
 
 // ---- Formatting & HTML Safety ----

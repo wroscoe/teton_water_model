@@ -25,8 +25,10 @@
         <button type="button" id="tab-point-source-lab" class="segmented-btn" role="tab" aria-selected="false" data-focus-page="lab">Lab</button>
         <button type="button" id="tab-wiki" class="segmented-btn" role="tab" aria-selected="false" data-view="wiki">Wiki</button>
       </div>
+      <button type="button" id="btn-share-view" class="btn-topbar-share" aria-label="Copy shareable link to current view">Share</button>
     </div>
   </header>
+  <div id="global-toast" class="global-toast is-hidden" role="status" aria-live="polite"></div>
 
   <main class="workspace">
     <!-- 1. HOME VIEW (DEFAULT) -->
@@ -600,6 +602,7 @@
             <div class="fsc-foot">
               <span id="fsc-hint" class="fsc-hint"></span>
               <span class="fsc-foot-links">
+                <button type="button" id="btn-fsc-share" class="btn-link fsc-share-link">Share View</button>
                 <button type="button" id="btn-fsc-home" class="btn-link fsc-home-link">← All Stories</button>
                 <button type="button" id="btn-fsc-explore" class="btn-link fsc-explore-link">Open Full Explorer →</button>
               </span>
@@ -621,6 +624,12 @@
               </div>
             </div>
             <div id="valley-year-stats" class="valley-year-stats num">Loading 112-year groundwater stats…</div>
+          </div>
+
+          <div id="map-coords-pill" class="map-coords-pill is-hidden num" role="status" aria-live="polite">
+            <span id="map-coords-label" class="map-coords-label"></span>
+            <span id="map-coords-val" class="map-coords-val"></span>
+            <button type="button" id="btn-copy-coords" class="btn-copy-coords" aria-label="Copy selected coordinates">Copy</button>
           </div>
 
           <div id="map-toast" class="map-toast is-hidden" role="status" aria-live="polite"></div>

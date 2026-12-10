@@ -1,0 +1,303 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+
+import {
+  CAPTURE_PRESET_COORDS,
+  DEFAULT_EXPLORE_CONTAMS,
+  LAB_DEFAULT_COORDS,
+  buildShareUrl,
+  parseUrlHash,
+  serializeUrlState,
+} from "../static/url_state.js";
+
+test("parseUrlHash: bare, home, and wiki routes + legacy aliases", () => {
+  assert.equal(parseUrlHash("").view, "home");
+  assert.equal(parseUrlHash("#home").view, "home");
+  assert.equal(parseUrlHash("#wiki/how-it-works").wikiSection, "how-it-works");
+  assert.equal(parseUrlHash("#how-it-works").view, "wiki");
+  assert.equal(parseUrlHash("#how-it-works").wikiSection, "how-it-works");
+  assert.equal(parseUrlHash("#prr").wikiSection, "records");
+  assert.equal(parseUrlHash("#briefing").wikiSection, "briefing");
+  assert.equal(parseUrlHash("#pfas").focusView, "pfas");
+  assert.equal(parseUrlHash("#posts/pfas").focusView, "pfas");
+  assert.equal(parseUrlHash("#water-source").focusView, "capture");
+  assert.equal(parseUrlHash("#3d-wells").view, "wells3d");
+  assert.equal(parseUrlHash("#simulations/jac_pfas").scenarioId, "jac_pfas");
+});
+
+test("serializeUrlState omits defaults for every view", () => {
+  assert.equal(serializeUrlState({ view: "home" }), "#home");
+  assert.equal(serializeUrlState({ view: "wiki", wikiSection: "records" }), "#wiki/records");
+  assert.equal(
+    serializeUrlState({
+      view: "wells3d",
+      wells3d: { reg: "wilson_fall_creek", ve: 4, op: 58, wf: "all", geol: true, wt: true, wil: true },
+    }),
+    "#wells-3d"
+  );
+  assert.equal(
+    serializeUrlState({
+      view: "explore",
+      focusView: "pfas",
+      step: 1,
+      basemap: "light",
+      center: { lat: 43.52, lon: -110.77 },
+      zoom: 11,
+    }),
+    "#pfas-plume"
+  );
+  assert.equal(
+    serializeUrlState({
+      view: "explore",
+      focusView: "capture",
+      capture: { preset: "wilson", lat: CAPTURE_PRESET_COORDS.wilson.lat, lon: CAPTURE_PRESET_COORDS.wilson.lon, depth: "mid" },
+      basemap: "light",
+      center: { lat: 43.4855, lon: -110.8695 },
+      zoom: 12.5,
+    }),
+    "#capture-zone"
+  );
+  assert.equal(
+    serializeUrlState({
+      view: "explore",
+      focusView: "lab",
+      lab: { lat: LAB_DEFAULT_COORDS.lat, lon: LAB_DEFAULT_COORDS.lon, contam: "nitrate", qty: "medium", step: 1 },
+      basemap: "light",
+      center: { lat: 43.488, lon: -110.875 },
+      zoom: 13,
+    }),
+    "#point-source-lab"
+  );
+  assert.equal(
+    serializeUrlState({
+      view: "explore",
+      focusView: "flow3d",
+      depth3d: "all3",
+      basemap: "light",
+      center: { lat: 43.475, lon: -110.82 },
+      zoom: 11,
+    }),
+    "#flow-3d"
+  );
+  assert.equal(
+    serializeUrlState({
+      view: "explore",
+      focusView: null,
+      basemap: "light",
+      center: { lat: 43.475, lon: -110.82 },
+      zoom: 11,
+      explore: {
+        mode: "timeline",
+        scen: "historical",
+        yr: 2026,
+        contams: [...DEFAULT_EXPLORE_CONTAMS],
+        hz: "WS",
+        conf: "holistic",
+        style: "multilayer",
+        geol: [],
+        geolOp: 55,
+        wells: true,
+        wsync: true,
+        wuse: "all",
+        wdepth: "all",
+        srcs: true,
+        mit: false,
+        sstat: "all",
+        wqp: true,
+        wqpp: "all",
+        imp: true,
+        usgs: true,
+        gw: true,
+        spr: false,
+      },
+    }),
+    "#explore"
+  );
+});
+
+test("round-trip Capture-Zone custom coordinates, depth, basemap, camera, selection", () => {
+  const hash = serializeUrlState({
+    view: "explore",
+    focusView: "capture",
+    capture: { preset: "custom", lat: 43.49102, lon: -110.86104, depth: "deep" },
+    basemap: "satellite",
+    center: { lat: 43.5012, lon: -110.8555 },
+    zoom: 13.5,
+    sel: { kind: "src", id: "jac_afff_pfas" },
+  });
+  assert.ok(hash.startsWith("#capture-zone?"));
+  const parsed = parseUrlHash(hash);
+  assert.equal(parsed.view, "explore");
+  assert.equal(parsed.focusView, "capture");
+  assert.equal(parsed.params.preset, "custom");
+  assert.equal(parsed.params.lat, 43.49102);
+  assert.equal(parsed.params.lon, -110.86104);
+  assert.equal(parsed.params.depth, "deep");
+  assert.equal(parsed.params.basemap, "satellite");
+  assert.equal(parsed.params.center.lat, 43.5012);
+  assert.equal(parsed.params.center.lon, -110.8555);
+  assert.equal(parsed.params.zoom, 13.5);
+  assert.deepEqual(parsed.params.sel, { kind: "src", id: "jac_afff_pfas" });
+  assert.equal(parsed.hasCamera, true);
+});
+
+test("round-trip Point-Source Lab custom drop, contaminant, quantity, step", () => {
+  const hash = serializeUrlState({
+    view: "explore",
+    focusView: "lab",
+    lab: { lat: 43.45512, lon: -110.82134, contam: "pfas", qty: "large", step: 3 },
+    center: { lat: 43.4551, lon: -110.8213 },
+    zoom: 14,
+  });
+  const parsed = parseUrlHash(hash);
+  assert.equal(parsed.focusView, "lab");
+  assert.equal(parsed.params.lat, 43.45512);
+  assert.equal(parsed.params.lon, -110.82134);
+  assert.equal(parsed.params.contam, "pfas");
+  assert.equal(parsed.params.qty, "large");
+  assert.equal(parsed.params.step, 3);
+  assert.equal(parsed.params.zoom, 14);
+});
+
+test("round-trip Stories step & Full Explorer with layers, scenario, and transect", () => {
+  const storyHash = serializeUrlState({
+    view: "explore",
+    focusView: "pubplace",
+    step: 4,
+    center: { lat: 43.418, lon: -110.771 },
+    zoom: 14,
+  });
+  const pStory = parseUrlHash(storyHash);
+  assert.equal(pStory.focusView, "pubplace");
+  assert.equal(pStory.params.step, 4);
+  assert.equal(pStory.params.zoom, 14);
+
+  const exHash = serializeUrlState({
+    view: "explore",
+    focusView: null,
+    basemap: "terrain",
+    center: { lat: 43.4815, lon: -110.7625 },
+    zoom: 14.5,
+    explore: {
+      mode: "timeline",
+      scen: "dewatering",
+      gpm: 400,
+      yr: 2026,
+      contams: ["benzene"],
+      hz: "L1",
+      conf: "verified",
+      style: "hazard",
+      geol: ["unified", "faults"],
+      geolOp: 70,
+      wells: false,
+      wsync: false,
+      wuse: "domestic",
+      wdepth: "shallow",
+      srcs: true,
+      mit: true,
+      sstat: "active",
+      wqp: false,
+      wqpp: "nitrate_n",
+      imp: false,
+      usgs: false,
+      gw: false,
+      spr: true,
+      transect: {
+        open: true,
+        preset: "custom",
+        lat1: 43.485,
+        lon1: -110.875,
+        lat2: 43.475,
+        lon2: -110.765,
+        corridorM: 1000,
+        ve: 20,
+        showPlumes: false,
+        expanded: true,
+      },
+    },
+  });
+  const pEx = parseUrlHash(exHash);
+  assert.equal(pEx.view, "explore");
+  assert.equal(pEx.focusView, null);
+  assert.equal(pEx.params.scen, "dewatering");
+  assert.equal(pEx.params.gpm, 400);
+  assert.deepEqual(pEx.params.contams, ["benzene"]);
+  assert.equal(pEx.params.hz, "L1");
+  assert.equal(pEx.params.conf, "verified");
+  assert.equal(pEx.params.style, "hazard");
+  assert.deepEqual(pEx.params.geol, ["unified", "faults"]);
+  assert.equal(pEx.params.geolOp, 70);
+  assert.equal(pEx.params.wells, false);
+  assert.equal(pEx.params.wsync, false);
+  assert.equal(pEx.params.wuse, "domestic");
+  assert.equal(pEx.params.wdepth, "shallow");
+  assert.equal(pEx.params.mit, true);
+  assert.equal(pEx.params.spr, true);
+  assert.equal(pEx.params.basemap, "terrain");
+  assert.equal(pEx.params.transect.preset, "custom");
+  assert.equal(pEx.params.transect.lat1, 43.485);
+  assert.equal(pEx.params.transect.lon2, -110.765);
+  assert.equal(pEx.params.transect.corridorM, 1000);
+  assert.equal(pEx.params.transect.ve, 20);
+  assert.equal(pEx.params.transect.showPlumes, false);
+  assert.equal(pEx.params.transect.expanded, true);
+});
+
+test("round-trip 3D Well Map settings, camera, and well ID", () => {
+  const hash = serializeUrlState({
+    view: "wells3d",
+    wells3d: {
+      reg: "hoback",
+      ve: 7,
+      op: 40,
+      wf: "domestic",
+      geol: false,
+      wt: false,
+      wil: false,
+      cam: [-1.25, 2.5, 4.125, 0.1, -0.2, 0.3],
+      well: "P12345.0W",
+    },
+  });
+  const parsed = parseUrlHash(hash);
+  assert.equal(parsed.view, "wells3d");
+  assert.equal(parsed.params.reg, "hoback");
+  assert.equal(parsed.params.ve, 7);
+  assert.equal(parsed.params.op, 40);
+  assert.equal(parsed.params.wf, "domestic");
+  assert.equal(parsed.params.geol, false);
+  assert.equal(parsed.params.wt, false);
+  assert.equal(parsed.params.wil, false);
+  assert.deepEqual(parsed.params.cam, [-1.25, 2.5, 4.125, 0.1, -0.2, 0.3]);
+  assert.equal(parsed.params.well, "P12345.0W");
+});
+
+test("bounds clamping & invalid query sanitization never throw", () => {
+  const bad = parseUrlHash(
+    "#capture-zone?lat=999&lon=-500&depth=invalid&z=99&c=foo,bar&sel=bad:123"
+  );
+  assert.equal(bad.focusView, "capture");
+  assert.equal(bad.params.lat, undefined);
+  assert.equal(bad.params.lon, undefined);
+  assert.equal(bad.params.depth, undefined);
+  assert.equal(bad.params.zoom, 18); // clamped to BOUNDS.maxZoom
+  assert.equal(bad.params.center, undefined);
+  assert.equal(bad.params.sel, undefined);
+
+  const badEx = parseUrlHash("#explore?yr=1800&contams=none&geol=none&hz=NOPE&tx=custom&txa=bad");
+  assert.equal(badEx.params.yr, 1915);
+  assert.deepEqual(badEx.params.contams, []);
+  assert.deepEqual(badEx.params.geol, []);
+  assert.equal(badEx.params.hz, undefined);
+  assert.equal(badEx.params.transect, undefined);
+});
+
+test("buildShareUrl preserves GitHub Pages and reverse-proxy subpaths", () => {
+  assert.equal(
+    buildShareUrl("https://wroscoe.github.io/teton_water_model/#home", "#capture-zone?depth=deep"),
+    "https://wroscoe.github.io/teton_water_model/#capture-zone?depth=deep"
+  );
+  assert.equal(
+    buildShareUrl("http://homegpu:8140/water/#explore", "#pubplace-story?step=4"),
+    "http://homegpu:8140/water/#pubplace-story?step=4"
+  );
+});

@@ -83,3 +83,8 @@ node --test tests/*.mjs
 - **WYDEQ & EPA:** SHWD LUST (`52` sites), Class V UIC (`36` non-geothermal facilities), Hoback SWF/NOV commercial septics (`2`: Hoback RV Park `NOV 6016-20`, Hoback Market `SWF2016-0034`), VRP (`7` sites), WYPDES (`6`), UST (`124`; `17` inventory-only non-LUST open facilities), SDWIS / RTCR / GWR notices, CWA § 303(d) impaired streams (`20`), Water Quality Portal (`645` stations).
 - **WSEO & WSGS:** Permitted groundwater wells (`5,847`, owner PII stripped), 1:24k / 1:100k surficial & 1:500k bedrock geology, Quaternary faults & landslides.
 - **Local Partners:** Protect Our Water Jackson Hole (POWJH), Teton Conservation District (TCD), Jackson Hole Airport Board (JAC), Town of Jackson.
+
+## License
+
+All code, modeling scripts, and compiled public datasets in this repository are released under the **MIT License** (see [`LICENSE`](LICENSE)) and are free to copy, download, adapt, and reuse.
+
