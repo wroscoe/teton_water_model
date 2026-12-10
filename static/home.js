@@ -461,7 +461,14 @@ function extractSummaryMetrics(summary) {
 
 export function renderHomePage(
   rootEl,
-  { summary = null, dataUnavailable = false, onOpenExplore = null, onOpenPost = null, onOpenWiki = null } = {}
+  {
+    summary = null,
+    dataUnavailable = false,
+    onOpenExplore = null,
+    onOpenFocusView = null,
+    onOpenPost = null,
+    onOpenWiki = null,
+  } = {}
 ) {
   if (!rootEl) return;
   ensureHomeStyles();
@@ -564,6 +571,47 @@ export function renderHomePage(
         <div class="home-kpi-card">
           <div class="home-kpi-val">${esc(metrics.sitesText)}</div>
           <div class="home-kpi-lbl">${esc(metrics.sitesSub)}</div>
+        </div>
+      </section>
+
+      <section class="home-section" aria-labelledby="home-focused-heading">
+        <div class="home-section-head">
+          <h2 id="home-focused-heading" class="home-section-title">Focused Standalone Map Pages</h2>
+          <p class="home-section-sub">Single-purpose views you can open or share directly, alongside the full Explorer</p>
+        </div>
+        <div class="home-do-grid">
+          <article class="home-do-card">
+            <span class="home-do-step">PFAS · 1979–2036</span>
+            <h3 class="home-do-title">PFAS Plume Timeline</h3>
+            <p class="home-do-text">
+              PFAS-only map from 1979 through 2036 with depth horizon controls, hazard-band styling, and drilled-by-year wells.
+            </p>
+            <div class="home-do-foot">
+              <button type="button" class="btn-link" data-home-focus="pfas">Open PFAS Plume →</button>
+            </div>
+          </article>
+
+          <article class="home-do-card">
+            <span class="home-do-step">3D Hydraulics · 2026</span>
+            <h3 class="home-do-title">3D Current Groundwater Flow</h3>
+            <p class="home-do-text">
+              Clean animated velocity streamlines showing how groundwater speed and direction change at 25 ft, 95 ft, and 320 ft.
+            </p>
+            <div class="home-do-foot">
+              <button type="button" class="btn-link" data-home-focus="flow3d">Open 3D Flow →</button>
+            </div>
+          </article>
+
+          <article class="home-do-card">
+            <span class="home-do-step">Interactive Sandbox</span>
+            <h3 class="home-do-title">Point-Source Lab</h3>
+            <p class="home-do-text">
+              Click anywhere on the valley floor or choose a preset to drop a contaminant and watch 0–5 yr transport and impacted wells.
+            </p>
+            <div class="home-do-foot">
+              <button type="button" class="btn-link" data-home-focus="lab">Open Point-Source Lab →</button>
+            </div>
+          </article>
         </div>
       </section>
 
@@ -693,6 +741,12 @@ export function renderHomePage(
     const postSlug = target.getAttribute("data-home-post");
     if (postSlug) {
       if (typeof onOpenPost === "function") onOpenPost(postSlug);
+      return;
+    }
+
+    const focusPage = target.getAttribute("data-home-focus");
+    if (focusPage) {
+      if (typeof onOpenFocusView === "function") onOpenFocusView(focusPage);
       return;
     }
 

@@ -3272,18 +3272,23 @@ summary:focus-visible {
     order: 3;
     flex: 1 0 100%;
     width: 100%;
-    display: grid;
-    grid-template-columns: repeat(4, minmax(0, 1fr));
+    display: flex;
+    flex-wrap: nowrap;
     gap: 2px;
-    overflow: visible;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+
+  .topbar .segmented::-webkit-scrollbar {
+    display: none;
   }
 
   .topbar .segmented-btn {
-    padding: 5px 4px;
+    flex: 0 0 auto;
+    padding: 5px 9px;
     font-size: 11.8px;
     text-align: center;
-    overflow: hidden;
-    text-overflow: ellipsis;
+    white-space: nowrap;
   }
 
   .s3d-controls-row {
@@ -7366,6 +7371,81 @@ body,
 #view-explore[data-mode="lab"] #rail-panel-plumes,
 #view-explore[data-mode="lab"] #valley-scrubber,
 #view-explore[data-mode="lab"] #sync-wells-year-row {
+  display: none;
+}
+
+/* Focused standalone map views (#pfas-plume, #flow-3d, #point-source-lab) */
+.rail-focus-banner {
+  display: none;
+  background: var(--paper);
+  border-bottom: 1px solid var(--border);
+}
+
+#view-explore[data-focus-view] .rail-focus-banner {
+  display: block;
+}
+
+.focus-banner-kicker {
+  margin: 0 0 3px 0;
+  font-size: 10px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--river);
+}
+
+.focus-banner-title {
+  margin: 0 0 5px 0;
+  font-size: 15px;
+  font-weight: 650;
+  line-height: 1.25;
+  color: var(--ink);
+}
+
+.focus-banner-desc {
+  margin: 0 0 8px 0;
+  font-size: 11.8px;
+  line-height: 1.45;
+  color: var(--ink-secondary);
+}
+
+.focus-banner-link {
+  font-size: 12px;
+  font-weight: 600;
+  padding: 0;
+}
+
+/* Hide full-Explorer chrome when viewing a focused standalone page */
+#view-explore[data-focus-view] #rail-section-mode,
+#view-explore[data-focus-view] #rail-panel-transect,
+#view-explore[data-focus-view] #rail-panel-wq-geol,
+#view-explore[data-focus-view] #basemap-geol-quick-row,
+#view-explore[data-focus-view] .valley-transect-tools,
+#view-explore[data-focus-view] #transect-dock {
+  display: none !important;
+}
+
+/* Focused PFAS (1979-2036): keep Plume Style, Depth Horizon, Wells toggle, Basemap, and 1979-2036 scrubber */
+#view-explore[data-focus-view="pfas"] .plume-check-list,
+#view-explore[data-focus-view="pfas"] #plume-confidence-block,
+#view-explore[data-focus-view="pfas"] #valley-scenario-block,
+#view-explore[data-focus-view="pfas"] #dewatering-gpm-wrap,
+#view-explore[data-focus-view="pfas"] #rail-sources-extra {
+  display: none;
+}
+
+/* Focused 3D Current Flow: keep ONLY 3-Level Groundwater Flow + Basemap */
+#view-explore[data-focus-view="flow3d"] #rail-panel-plumes,
+#view-explore[data-focus-view="flow3d"] #rail-panel-sources {
+  display: none;
+}
+
+/* Focused Point-Source Lab: keep Point-Source Lab + optional 3-Level Flow + Basemap */
+#view-explore[data-focus-view="lab"] #rail-panel-sources {
+  display: none;
+}
+
+body.is-focus-pfas #focus-area-select {
   display: none;
 }
 

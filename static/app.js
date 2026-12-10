@@ -435,21 +435,27 @@ function parseHashRoute() {
     return { view: "home" };
   }
 
+  // Dedicated standalone focused map views (#pfas-plume, #flow-3d, #point-source-lab)
+  if (lower === "pfas-plume" || lower === "pfas-map" || lower === "explore/pfas") {
+    return { view: "explore", focusView: "pfas" };
+  }
+  if (lower === "flow-3d" || lower === "current-flow" || lower === "3d-flow" || lower === "flow3d" || lower === "explore/flow3d") {
+    return { view: "explore", focusView: "flow3d" };
+  }
+  if (lower === "point-source-lab" || lower === "point-source" || lower === "lab" || lower === "explore/lab") {
+    return { view: "explore", focusView: "lab" };
+  }
+
   // Explorer & legacy map / simulation / subsurface aliases
   if (lower === "explore" || lower === "map" || lower === "explore/timeline") {
-    return { view: "explore", exploreMode: "timeline" };
-  }
-  if (lower === "explore/flow3d" || lower === "flow3d") {
-    return { view: "explore", exploreMode: "flow3d" };
-  }
-  if (lower === "explore/lab" || lower === "lab") {
-    return { view: "explore", exploreMode: "lab" };
+    return { view: "explore", exploreMode: "timeline", focusView: null };
   }
   if (lower === "simulations" || lower.startsWith("simulations/")) {
     const parts = raw.split("/");
     return {
       view: "explore",
       exploreMode: "lab",
+      focusView: "lab",
       scenarioId: parts[1] ? decodeURIComponent(parts[1]).trim() : null,
     };
   }
@@ -533,6 +539,29 @@ function init() {
 
   const views = Object.fromEntries(VALID_VIEWS.map((k) => [k, $(`view-${k}`)]));
   const tabs = Object.fromEntries(VALID_VIEWS.map((k) => [k, $(`tab-${k}`)]));
+  const FOCUS_VIEW_META = {
+    pfas: {
+      hash: "#pfas-plume",
+      kicker: "Focused Map View · 1979–2036",
+      title: "Airport PFAS Plume (1979–2036)",
+      desc: "Jackson Hole Airport AFFF releases (1979–Oct 2023) and modeled legacy transport through 2036.",
+      tabEl: $("tab-pfas-plume"),
+    },
+    flow3d: {
+      hash: "#flow-3d",
+      kicker: "Focused Map View · 2026 Hydraulics",
+      title: "3D Current Groundwater Flow",
+      desc: "Animated 2026 velocity streamlines across shallow (25 ft), well-screen (95 ft), and deep (320 ft) aquifer depths.",
+      tabEl: $("tab-flow-3d"),
+    },
+    lab: {
+      hash: "#point-source-lab",
+      kicker: "Focused Map View · 0–5 Yr Screening",
+      title: "Point-Source Lab",
+      desc: "Click anywhere on the valley floor or pick a preset to simulate downgradient transport and impacted wells.",
+      tabEl: $("tab-point-source-lab"),
+    },
+  };
   const focusSelect = $("focus-area-select");
   const btnLayers = $("btn-layers");
   const btnCloseRail = $("btn-close-rail");
@@ -540,6 +569,8 @@ function init() {
   const railBackdrop = $("rail-backdrop");
 
   let currentView = "home";
+  let focusedView = null; // null (full Explorer) | "pfas" | "flow3d" | "lab"
+  let explorerSavedState = null;
   let explorerInitialized = false;
   let waterMap = null;
   let valleyPlumes = null;
@@ -842,7 +873,7 @@ function init() {
       host.classList.add("is-hidden");
       return;
     }
-    const checked = getCheckedContaminants();
+    const checked = focusedView === "pfas" ? ["pfas"] : getCheckedContaminants();
     const spec = valleyPlumes
       ? valleyPlumes.getHazardBandSpecs(checked)
       : getHazardBandSpecs(checked);
@@ -1033,6 +1064,155 @@ function init() {
     }
   }
 
+  function syncFocusedOverlayLayers() {
+    if (!waterMap) return;
+    if (focusedView) {
+      waterMap.setLayerVisible("wqp", false);
+      waterMap.setLayerVisible("impaired", false);
+      waterMap.setLayerVisible("usgsLive", false);
+      waterMap.setLayerVisible("gwLevels", false);
+      waterMap.setLayerVisible("springs", false);
+      if (focusedView === "flow3d") {
+        waterMap.setLayerVisible("wells", false);
+      } else if (focusedView === "pfas") {
+        waterMap.setLayerVisible("wells", Boolean($("toggle-wells")?.checked));
+      } else if (focusedView === "lab") {
+        waterMap.setLayerVisible("wells", true);
+      }
+    } else {
+      waterMap.setLayerVisible("wqp", Boolean($("toggle-wqp")?.checked));
+      waterMap.setLayerVisible("impaired", Boolean($("toggle-impaired")?.checked));
+      waterMap.setLayerVisible("usgsLive", Boolean($("toggle-usgs-live")?.checked));
+      waterMap.setLayerVisible("gwLevels", Boolean($("toggle-gw-levels")?.checked));
+      waterMap.setLayerVisible("springs", Boolean($("toggle-springs")?.checked));
+      waterMap.setLayerVisible("wells", Boolean($("toggle-wells")?.checked));
+    }
+  }
+
+  function applyFocusedView(fv, { skipFly = false } = {}) {
+    const nextFv = fv && FOCUS_VIEW_META[fv] ? fv : null;
+    if (nextFv && !focusedView && explorerInitialized) {
+      explorerSavedState = {
+        contaminants: getCheckedContaminants(),
+        scenarioKey: currentScenarioKey,
+        year: currentYear,
+        exploreMode,
+        wellsChecked: Boolean($("toggle-wells")?.checked),
+        sourcesChecked: Boolean($("toggle-verified-sources")?.checked),
+        showMitigated: showMitigatedSources,
+      };
+    }
+
+    const prevFv = focusedView;
+    focusedView = nextFv;
+    document.body.classList.toggle("is-focus-pfas", focusedView === "pfas");
+
+    if (!focusedView) {
+      views.explore?.removeAttribute("data-focus-view");
+      if (prevFv && explorerInitialized) {
+        const sliderEl = $("valley-year-slider");
+        if (sliderEl) sliderEl.min = "1915";
+        const saved = explorerSavedState;
+        const restoreContams =
+          saved && Array.isArray(saved.contaminants) && saved.contaminants.length
+            ? saved.contaminants
+            : ["nitrate", "pfas"];
+        setCheckedContaminants(restoreContams);
+        const restoreWells = saved ? saved.wellsChecked : true;
+        const cbWells = $("toggle-wells");
+        if (cbWells) cbWells.checked = restoreWells;
+        const restoreSources = saved ? saved.sourcesChecked : true;
+        const cbSrc = $("toggle-verified-sources");
+        if (cbSrc) cbSrc.checked = restoreSources;
+        valleyPlumes?.setState({ contaminants: restoreContams });
+        verifiedSources?.setFilter({
+          visible: restoreSources,
+          activeContaminants: restoreContams,
+          filterByContaminant: false,
+          hideMitigated: !showMitigatedSources,
+        });
+        syncFocusedOverlayLayers();
+        const restoreScen = saved?.scenarioKey || "historical";
+        const restoreYr = saved?.year ?? 2026;
+        const restoreMode = saved?.exploreMode || "timeline";
+        setExploreMode(restoreMode, { autoPickLab: false });
+        applyValleyScenario(restoreScen, { flyToDewatering: false });
+        if (restoreYr !== currentYear) {
+          syncYearToLayers(restoreYr, { scrubbing: false });
+        }
+        renderHazardBandLegend();
+        explorerSavedState = null;
+      }
+      return;
+    }
+
+    const meta = FOCUS_VIEW_META[focusedView];
+    views.explore?.setAttribute("data-focus-view", focusedView);
+    const kickerEl = $("focus-banner-kicker");
+    const titleEl = $("focus-banner-title");
+    const descEl = $("focus-banner-desc");
+    if (kickerEl) kickerEl.textContent = meta.kicker;
+    if (titleEl) titleEl.textContent = meta.title;
+    if (descEl) descEl.textContent = meta.desc;
+
+    if (!explorerInitialized) return;
+    transectModal?.close?.();
+
+    if (focusedView === "pfas") {
+      setExploreMode("timeline", { autoPickLab: false });
+      const plumesHeading = $("plumes-section-heading");
+      if (plumesHeading) plumesHeading.textContent = "PFAS Plume Controls (1979–2036)";
+      currentScenarioKey = "baseline_2036";
+      currentDewateringGpm = 0;
+      const sliderEl = $("valley-year-slider");
+      if (sliderEl) {
+        sliderEl.min = "1979";
+        sliderEl.max = "2036";
+      }
+      setScrubberLocked(false);
+      valleyPlumes?.setState({ contaminants: ["pfas"], confidence: "holistic" });
+      verifiedSources?.setFilter({
+        visible: true,
+        activeContaminants: ["pfas"],
+        filterByContaminant: true,
+        hideMitigated: false,
+      });
+      const cbWells = $("toggle-wells");
+      if (cbWells) cbWells.checked = true;
+      syncFocusedOverlayLayers();
+      currentYear = currentYear >= 1979 && currentYear <= 2036 ? currentYear : 2026;
+      if (prevFv !== "pfas") currentYear = 2026;
+      updateQuickYearChips(2036);
+      syncYearToLayers(currentYear, { scrubbing: false });
+      renderHazardBandLegend();
+      if (!skipFly) {
+        requestAnimationFrame(() => waterMap?.flyToArea({ center: [-110.77, 43.52], zoom: 11 }));
+      }
+    } else if (focusedView === "flow3d") {
+      setExploreMode("flow3d", { autoPickLab: false });
+      valleyPlumes?.setState({ contaminants: [] });
+      verifiedSources?.setFilter({ visible: false });
+      syncFocusedOverlayLayers();
+      applyStreamDepthMode("all3", { remember: false });
+      ensureFlowField3D();
+      if (!skipFly) {
+        requestAnimationFrame(() => waterMap?.flyToArea("all"));
+      }
+    } else if (focusedView === "lab") {
+      setExploreMode("lab", { autoPickLab: true });
+      valleyPlumes?.setState({ contaminants: [] });
+      verifiedSources?.setFilter({ visible: false });
+      syncFocusedOverlayLayers();
+      syncWellsYearFilter();
+      applyStreamDepthMode("off", { remember: false });
+      ensureFlowField().catch(() => null);
+      ensureFlowField3D();
+      if (!skipFly) {
+        requestAnimationFrame(() => waterMap?.flyToArea("all"));
+      }
+    }
+  }
+
   function formatYearLabel(year, scenarioKey) {
     const yr = Math.round(Number(year) || 2026);
     if (scenarioKey === "dewatering") {
@@ -1040,6 +1220,7 @@ function init() {
     }
     if (yr === 2026) return "2026 Today";
     if (yr > 2026) {
+      if (focusedView === "pfas") return `${yr} Projected`;
       return scenarioKey === "mitigated_2036" ? `${yr} Mitigated` : `${yr} Status Quo`;
     }
     return String(yr);
@@ -1141,6 +1322,24 @@ function init() {
     const loadingList = valleyPlumes?.getState()?.loadingContaminants || [];
     const loadingSuffix = loadingList.length ? ` · Loading ${loadingList.join(", ")}…` : "";
 
+    if (focusedView === "pfas") {
+      const pfasParts = [formatYearLabel(currentYear, currentScenarioKey)];
+      if (currentYear === 1979) pfasParts.push("FAA AFFF foam testing begins at JAC");
+      else if (currentYear < 2023) pfasParts.push("Active airport AFFF firefighting foam era");
+      else if (currentYear === 2023) pfasParts.push("AFFF eliminated Oct 2023 (replaced with F3 foam)");
+      else if (currentYear <= 2026) pfasParts.push("Legacy plume post-AFFF purge (filtration keeps tap water ND)");
+      else pfasParts.push("Projected legacy plume migration & attenuation");
+      const pfasObj = yrRow?.pfas;
+      if (pfasObj && pfasObj.ver_gt4_km2 != null) {
+        pfasParts.push(`>4 ppt MCL: ${formatPlumeArea(Number(pfasObj.ver_gt4_km2))}`);
+      }
+      if (yrRow && yrRow.wseo_wells_total != null) {
+        pfasParts.push(`${Number(yrRow.wseo_wells_total).toLocaleString("en-US")} wells`);
+      }
+      statsEl.textContent = `${pfasParts.join(" · ")}${loadingSuffix}`;
+      return;
+    }
+
     const parts = [formatYearLabel(currentYear, currentScenarioKey)];
     const milestoneText =
       (yrRow && (yrRow.era_note || yrRow.milestone || yrRow.headline)) ||
@@ -1184,9 +1383,11 @@ function init() {
     const chipsWrap = $("valley-year-chips");
     if (!chipsWrap) return;
     const years =
-      maxYear > 2026
-        ? [1915, 1959, 1979, 1996, 2026, 2036]
-        : [1915, 1959, 1979, 1996, 2026];
+      focusedView === "pfas"
+        ? [1979, 1990, 2005, 2015, 2023, 2026, 2036]
+        : maxYear > 2026
+          ? [1915, 1959, 1979, 1996, 2026, 2036]
+          : [1915, 1959, 1979, 1996, 2026];
     chipsWrap.innerHTML = years
       .map(
         (yr) =>
@@ -1284,7 +1485,7 @@ function init() {
       if (benzCb && !benzCb.checked) {
         benzCb.checked = true;
       }
-      const checked = getCheckedContaminants();
+      const checked = focusedView === "pfas" ? ["pfas"] : getCheckedContaminants();
       if (valleyPlumes) valleyPlumes.setState({ contaminants: checked });
       if (verifiedSources) verifiedSources.setFilter({ activeContaminants: checked });
       const targetGpm =
@@ -2230,6 +2431,7 @@ function init() {
 
       if ($("toggle-gw-levels")?.checked) jobs.push(ensureLazyLayer("gwLevels"));
       await Promise.allSettled(jobs);
+      syncFocusedOverlayLayers();
     })();
 
     // Initialize default Timeline mode visuals without triggering lazy 3D flow download
@@ -2243,10 +2445,8 @@ function init() {
   // ---- Cross-Tab Explorer Deep-Link Handler ----
 
   function openExplore(opts = {}) {
-    setActiveView("explore", { updateHash: true });
-    ensureExplorerInitialized();
-
     const {
+      focusView: reqFocusView = null,
       mode = null,
       plumeStyle = null,
       contaminants = null,
@@ -2266,11 +2466,20 @@ function init() {
       dropPlume = false,
     } = opts || {};
 
+    setActiveView("explore", {
+      updateHash: true,
+      focusView: reqFocusView || null,
+      skipFocusFly: Boolean(bbox || center || focusArea || scenarioId),
+    });
+    ensureExplorerInitialized();
+
     const scenKey = scenarioId ? String(scenarioId).trim() : null;
     const scenPreset = scenKey ? SCENARIO_EXPLORE_PRESETS[scenKey] || null : null;
 
-    const targetMode = mode || (scenKey || dropPlume ? "lab" : "timeline");
-    setExploreMode(targetMode, { autoPickLab: !(scenKey || dropPlume) });
+    if (!reqFocusView) {
+      const targetMode = mode || (scenKey || dropPlume ? "lab" : "timeline");
+      setExploreMode(targetMode, { autoPickLab: !(scenKey || dropPlume) });
+    }
 
     if (plumeStyle) {
       setPlumeRenderStyle(plumeStyle);
@@ -2286,7 +2495,7 @@ function init() {
 
     if (Array.isArray(effContaminants) && effContaminants.length) {
       setCheckedContaminants(effContaminants);
-      const checked = getCheckedContaminants();
+      const checked = focusedView === "pfas" ? ["pfas"] : getCheckedContaminants();
       valleyPlumes?.setState({ contaminants: checked });
       verifiedSources?.setFilter({ activeContaminants: checked });
       renderHazardBandLegend();
@@ -2437,6 +2646,7 @@ function init() {
       summary: valleySummaryCache,
       dataUnavailable,
       onOpenExplore: (opts) => openExplore(opts),
+      onOpenFocusView: (fv) => setActiveView("explore", { focusView: fv, updateHash: true }),
       onOpenPost: (slug) => setActiveView("posts", { postSlug: slug || "all", updateHash: true }),
       onOpenWiki: (sec) => setActiveView("wiki", { wikiSection: sec || "how-it-works", updateHash: true }),
     });
@@ -2508,9 +2718,15 @@ function init() {
       openTransect = false,
       open3d = false,
       exploreMode: requestedExploreMode = null,
+      focusView: requestedFocusView = null,
+      skipFocusFly = false,
     } = {}
   ) {
     const targetView = VALID_VIEWS.includes(viewName) ? viewName : "home";
+    const nextFocusView =
+      targetView === "explore" && requestedFocusView && FOCUS_VIEW_META[requestedFocusView]
+        ? requestedFocusView
+        : null;
     currentView = targetView;
     const isExplore = targetView === "explore";
     const isPosts = targetView === "posts";
@@ -2520,12 +2736,21 @@ function init() {
     for (const key of VALID_VIEWS) {
       const active = key === targetView;
       views[key]?.classList.toggle("is-hidden", !active);
-      tabs[key]?.classList.toggle("is-active", active);
-      tabs[key]?.setAttribute("aria-selected", String(active));
+      const tabActive = active && !(key === "explore" && nextFocusView);
+      tabs[key]?.classList.toggle("is-active", tabActive);
+      tabs[key]?.setAttribute("aria-selected", String(tabActive));
+    }
+    for (const [fvKey, meta] of Object.entries(FOCUS_VIEW_META)) {
+      const tabActive = isExplore && nextFocusView === fvKey;
+      meta.tabEl?.classList.toggle("is-active", tabActive);
+      meta.tabEl?.setAttribute("aria-selected", String(tabActive));
     }
 
     btnLayers?.classList.toggle("is-hidden", !isExplore);
     document.body.classList.toggle("is-non-map", !isExplore);
+    if (!isExplore) {
+      document.body.classList.remove("is-focus-pfas");
+    }
 
     if (!isExplore) {
       stopScrubberPlayback();
@@ -2549,7 +2774,9 @@ function init() {
 
     if (updateHash) {
       let nextHash = `#${targetView}`;
-      if (isPosts) {
+      if (isExplore && nextFocusView) {
+        nextHash = FOCUS_VIEW_META[nextFocusView].hash;
+      } else if (isPosts) {
         const slug = postSlug || postsView.getActivePost();
         nextHash = slug && slug !== "all" ? `#posts/${encodeURIComponent(slug)}` : "#posts";
       } else if (isWiki) {
@@ -2565,17 +2792,18 @@ function init() {
       ensureHomeRendered();
     } else if (isExplore) {
       ensureExplorerInitialized();
-      if (requestedExploreMode && requestedExploreMode !== exploreMode) {
+      applyFocusedView(nextFocusView, { skipFly: skipFocusFly });
+      if (!nextFocusView && requestedExploreMode && requestedExploreMode !== exploreMode) {
         setExploreMode(requestedExploreMode, { autoPickLab: true });
       }
       if (dataUnavailable) showMapDataNotice();
       requestAnimationFrame(() => {
         waterMap?.invalidateSize();
         mapFlowOverlay?.setActive(true);
-        if (openTransect && !isPhoneViewport()) {
+        if (!nextFocusView && openTransect && !isPhoneViewport()) {
           ensureTransectModal().then((m) => m?.openPreset());
         }
-        if (open3d) {
+        if (!nextFocusView && open3d) {
           open3DSubsurfaceModal();
         }
       });
@@ -2585,13 +2813,26 @@ function init() {
   // ---- Topbar & Global Event Listeners ----
 
   for (const key of VALID_VIEWS) {
-    tabs[key]?.addEventListener("click", () => setActiveView(key, { updateHash: true }));
+    tabs[key]?.addEventListener("click", () => setActiveView(key, { updateHash: true, focusView: null }));
   }
+  for (const [fvKey, meta] of Object.entries(FOCUS_VIEW_META)) {
+    meta.tabEl?.addEventListener("click", () =>
+      setActiveView("explore", { focusView: fvKey, updateHash: true })
+    );
+  }
+  $("btn-open-full-explorer")?.addEventListener("click", () => {
+    setActiveView("explore", { focusView: null, updateHash: true });
+    closeMobileRail();
+  });
 
   focusSelect?.addEventListener("change", () => {
     const val = focusSelect.value;
     if (!FOCUS_AREAS[val]) return;
-    openExplore({ focusArea: val });
+    if (currentView === "explore" && focusedView) {
+      waterMap?.flyToArea(val);
+    } else {
+      openExplore({ focusArea: val });
+    }
     closeMobileRail();
   });
 
@@ -2609,7 +2850,11 @@ function init() {
   window.addEventListener("hashchange", () => {
     const route = parseHashRoute();
     if (route.view === "explore" && route.scenarioId) {
-      openExplore({ scenarioId: route.scenarioId, mode: route.exploreMode || "lab" });
+      openExplore({
+        scenarioId: route.scenarioId,
+        mode: route.exploreMode || "lab",
+        focusView: route.focusView || null,
+      });
       return;
     }
     setActiveView(route.view, {
@@ -2619,6 +2864,7 @@ function init() {
       openTransect: Boolean(route.openTransect),
       open3d: Boolean(route.open3d),
       exploreMode: route.exploreMode || null,
+      focusView: route.focusView || null,
     });
   });
 
@@ -2638,7 +2884,11 @@ function init() {
   const hadInitialHash = Boolean(window.location.hash);
   const initialRoute = parseHashRoute();
   if (initialRoute.view === "explore" && initialRoute.scenarioId) {
-    openExplore({ scenarioId: initialRoute.scenarioId, mode: initialRoute.exploreMode || "lab" });
+    openExplore({
+      scenarioId: initialRoute.scenarioId,
+      mode: initialRoute.exploreMode || "lab",
+      focusView: initialRoute.focusView || null,
+    });
   } else {
     setActiveView(initialRoute.view, {
       updateHash: hadInitialHash,
@@ -2647,6 +2897,7 @@ function init() {
       openTransect: Boolean(initialRoute.openTransect),
       open3d: Boolean(initialRoute.open3d),
       exploreMode: initialRoute.exploreMode || null,
+      focusView: initialRoute.focusView || null,
     });
     if (!hadInitialHash && initialRoute.view === "home") {
       loadValleySummary().catch(() => {

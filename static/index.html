@@ -32,6 +32,9 @@
       <div class="segmented topbar-tabs" role="tablist" aria-label="Primary view">
         <button type="button" id="tab-home" class="segmented-btn is-active" role="tab" aria-selected="true" data-view="home">Home</button>
         <button type="button" id="tab-explore" class="segmented-btn" role="tab" aria-selected="false" data-view="explore">Explorer</button>
+        <button type="button" id="tab-pfas-plume" class="segmented-btn" role="tab" aria-selected="false" data-focus-page="pfas">PFAS</button>
+        <button type="button" id="tab-flow-3d" class="segmented-btn" role="tab" aria-selected="false" data-focus-page="flow3d">3D Flow</button>
+        <button type="button" id="tab-point-source-lab" class="segmented-btn" role="tab" aria-selected="false" data-focus-page="lab">Lab</button>
         <button type="button" id="tab-posts" class="segmented-btn" role="tab" aria-selected="false" data-view="posts">Posts</button>
         <button type="button" id="tab-wiki" class="segmented-btn" role="tab" aria-selected="false" data-view="wiki">Wiki</button>
       </div>
@@ -56,8 +59,16 @@
           <button type="button" id="btn-close-rail" class="btn-text">Close</button>
         </div>
 
+        <!-- Focused Standalone Page Header (shown only on #pfas-plume, #flow-3d, #point-source-lab) -->
+        <div id="rail-focus-banner" class="rail-section rail-focus-banner">
+          <p id="focus-banner-kicker" class="focus-banner-kicker">Focused Map View</p>
+          <h2 id="focus-banner-title" class="focus-banner-title">PFAS Plume (1979–2036)</h2>
+          <p id="focus-banner-desc" class="micro-note focus-banner-desc"></p>
+          <button type="button" id="btn-open-full-explorer" class="btn-link focus-banner-link">Open Full Explorer →</button>
+        </div>
+
         <!-- 3-Mode Explorer Bar -->
-        <div class="rail-section rail-section-mode">
+        <div id="rail-section-mode" class="rail-section rail-section-mode">
           <div id="explore-mode-bar" class="segmented explore-mode-bar" role="tablist" aria-label="Explorer mode">
             <button type="button" id="btn-mode-timeline" class="segmented-btn is-active" role="tab" aria-selected="true" data-explore-mode="timeline">Timeline</button>
             <button type="button" id="btn-mode-flow3d" class="segmented-btn" role="tab" aria-selected="false" data-explore-mode="flow3d">Current &amp; 3D Flow</button>
@@ -227,7 +238,7 @@
             </label>
           </div>
 
-          <div class="plume-control-block">
+          <div id="plume-confidence-block" class="plume-control-block">
             <span class="subcontrol-label">Confidence Mode</span>
             <div class="segmented plume-seg-full" role="group" aria-label="Confidence mode">
               <button type="button" id="btn-conf-holistic" class="segmented-btn is-active" data-conf="holistic" aria-pressed="true">Verified + Estimated</button>
@@ -283,30 +294,32 @@
           </label>
           <div id="wells-year-readout" class="rail-readout num">Loading wells…</div>
 
-          <label class="layer-row" style="margin-top:6px;">
-            <input type="checkbox" id="toggle-verified-sources" checked>
-            <span class="swatch swatch-dot" style="background:#8c2d52;" aria-hidden="true"></span>
-            <span class="layer-label">Developments &amp; incidents</span>
-            <span class="layer-count num" id="count-verified-sources">—</span>
-          </label>
+          <div id="rail-sources-extra">
+            <label class="layer-row" style="margin-top:6px;">
+              <input type="checkbox" id="toggle-verified-sources" checked>
+              <span class="swatch swatch-dot" style="background:#8c2d52;" aria-hidden="true"></span>
+              <span class="layer-label">Developments &amp; incidents</span>
+              <span class="layer-count num" id="count-verified-sources">—</span>
+            </label>
 
-          <label class="layer-row layer-row-sub">
-            <input type="checkbox" id="toggle-show-mitigated">
-            <span class="layer-label">Show mitigated / historical sites</span>
-          </label>
-          <div id="sources-lifecycle-readout" class="rail-readout num">Loading source sites…</div>
+            <label class="layer-row layer-row-sub">
+              <input type="checkbox" id="toggle-show-mitigated">
+              <span class="layer-label">Show mitigated / historical sites</span>
+            </label>
+            <div id="sources-lifecycle-readout" class="rail-readout num">Loading source sites…</div>
 
-          <details class="rail-details" id="source-status-details">
-            <summary>Filter regulatory status</summary>
-            <div class="details-body">
-              <label class="subcontrol-label" for="filter-source-status">Regulatory status</label>
-              <select id="filter-source-status" class="select-full">
-                <option value="all">All</option>
-                <option value="active">Active / Open</option>
-                <option value="resolved">Closed / Resolved</option>
-              </select>
-            </div>
-          </details>
+            <details class="rail-details" id="source-status-details">
+              <summary>Filter regulatory status</summary>
+              <div class="details-body">
+                <label class="subcontrol-label" for="filter-source-status">Regulatory status</label>
+                <select id="filter-source-status" class="select-full">
+                  <option value="all">All</option>
+                  <option value="active">Active / Open</option>
+                  <option value="resolved">Closed / Resolved</option>
+                </select>
+              </div>
+            </details>
+          </div>
         </div>
 
         <!-- Section 2b: Cross-Section Transect Launcher (Desktop & Tablet >= 760px) -->
@@ -326,7 +339,7 @@
         </div>
 
         <!-- Section 3: Water Quality, Wells & Geology (Collapsible Groups) -->
-        <div class="rail-section">
+        <div id="rail-panel-wq-geol" class="rail-section">
           <h2 class="rail-heading">Water Quality, Well Filters &amp; Geology</h2>
 
           <details class="rail-details rail-group-details" id="group-wq-details">
@@ -504,7 +517,7 @@
         <!-- Section 4: Basemap -->
         <div class="rail-section rail-section-last">
           <h2 class="rail-heading">Basemap</h2>
-          <label class="layer-row" style="margin-bottom:8px;">
+          <label id="basemap-geol-quick-row" class="layer-row" style="margin-bottom:8px;">
             <input type="checkbox" id="toggle-geology-quick">
             <span class="swatch swatch-poly swatch-geol-unified" aria-hidden="true"></span>
             <span class="layer-label">Show Geology Overlay</span>
