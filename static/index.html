@@ -15,7 +15,10 @@
         Layers
       </button>
       <h1 class="site-title">
-        <a href="#home" id="site-title-link" class="site-title-link">Teton County Water Explorer</a>
+        <a href="#home" id="site-title-link" class="site-title-link">
+          <span class="site-title-full">Teton County Water Explorer</span>
+          <span class="site-title-short" aria-hidden="true">Teton Water</span>
+        </a>
       </h1>
     </div>
 
@@ -540,6 +543,12 @@
 
           <!-- Standalone Story Card Overlay (shown only on #pfas-plume, #flow-3d, #point-source-lab) -->
           <aside id="focus-story-card" class="focus-story-card" aria-live="polite" aria-label="Map story narrative">
+            <div id="fsc-sheet-bar" class="fsc-sheet-bar mobile-only">
+              <button type="button" id="btn-fsc-sheet-handle" class="fsc-sheet-handle-btn" aria-label="Expand or collapse panel">
+                <span class="fsc-sheet-pill" aria-hidden="true"></span>
+              </button>
+              <button type="button" id="btn-fsc-sheet-toggle" class="fsc-sheet-toggle-btn" aria-expanded="false">Details ▴</button>
+            </div>
             <div class="fsc-top">
               <span id="fsc-kicker" class="fsc-kicker">Story View</span>
               <span id="fsc-time-badge" class="fsc-time-badge num"></span>
@@ -590,7 +599,19 @@
                 </div>
               </div>
             </div>
+            <div id="fsc-flow3d-setup" class="fsc-lab-setup is-hidden">
+              <div class="fsc-lab-row">
+                <span class="fsc-lab-label">Flow Depth</span>
+                <div id="fsc-flow3d-depth-bar" class="segmented fsc-flow3d-bar" role="group" aria-label="3D groundwater flow depth">
+                  <button type="button" class="segmented-btn is-active" data-fsc-flow-depth="all3" aria-pressed="true">All 3</button>
+                  <button type="button" class="segmented-btn" data-fsc-flow-depth="shallow" aria-pressed="false">25 ft</button>
+                  <button type="button" class="segmented-btn" data-fsc-flow-depth="mid" aria-pressed="false">95 ft</button>
+                  <button type="button" class="segmented-btn" data-fsc-flow-depth="deep" aria-pressed="false">320 ft</button>
+                </div>
+              </div>
+            </div>
             <h2 id="fsc-title" class="fsc-title"></h2>
+            <div id="fsc-mobile-peek-bar" class="fsc-mobile-peek-bar mobile-only is-hidden"></div>
             <p id="fsc-body" class="fsc-body"></p>
             <div id="fsc-key" class="fsc-key is-hidden" aria-label="Plume color key"></div>
             <div id="fsc-capture-report" class="fsc-capture-report is-hidden" aria-label="Upgradient water source report"></div>

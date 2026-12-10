@@ -251,6 +251,9 @@ export function createInspector({
 
   function hide() {
     rootEl.classList.add("is-hidden");
+    if (typeof document !== "undefined" && document.body) {
+      document.body.classList.toggle("has-open-inspector", false);
+    }
     if (typeof onClose === "function") onClose();
   }
 
@@ -260,9 +263,16 @@ export function createInspector({
     bodyEl.innerHTML = html;
     bodyEl.scrollTop = 0;
     rootEl.classList.remove("is-hidden");
+    if (typeof document !== "undefined" && document.body) {
+      document.body.classList.toggle("has-open-inspector", true);
+    }
   }
 
   closeBtn.addEventListener("click", hide);
+  const handleEl = rootEl?.querySelector?.(".inspector-handle");
+  if (handleEl) {
+    handleEl.addEventListener("click", hide);
+  }
 
   function showWqpStation(props, preferredParam = null) {
     const token = ++currentToken;

@@ -509,11 +509,13 @@ export function createMapFlowOverlay({
 
     const srcPt = map.latLngToContainerPoint([st.lat, st.lon]);
 
+    const coordDigits = cssW < 480 ? 3 : 4;
+
     if (!sim.valid) {
       lastFrame = sim.getFrameAtDay(st.timeDays);
       lastImpacted = emptyImpacted();
       // Draw subtle muted crosshair pin so user sees where they clicked outside aquifer
-      drawSourcePin(ctx, srcPt.x, srcPt.y, "#6e736f", "Outside aquifer", formatLatLonCompass(st.lat, st.lon, 4));
+      drawSourcePin(ctx, srcPt.x, srcPt.y, "#6e736f", "Outside aquifer", formatLatLonCompass(st.lat, st.lon, coordDigits));
       ctx.restore();
       notifyPlumeUpdate(sim, lastFrame, lastImpacted);
       return;
@@ -645,7 +647,7 @@ export function createMapFlowOverlay({
 
     // 4. Clean crisp source pin at release point with coordinates
     if (srcPt.x >= -60 && srcPt.x <= cssW + 60 && srcPt.y >= -60 && srcPt.y <= cssH + 60) {
-      drawSourcePin(ctx, srcPt.x, srcPt.y, hex, "Source", formatLatLonCompass(st.lat, st.lon, 4));
+      drawSourcePin(ctx, srcPt.x, srcPt.y, hex, "Source", formatLatLonCompass(st.lat, st.lon, coordDigits));
     }
 
     ctx.restore();
@@ -700,7 +702,8 @@ export function createMapFlowOverlay({
       if (lx + boxW > cssW - 8 && x - 11 - boxW >= 8) {
         lx = x - 11 - boxW;
       }
-      const ly = y - boxH / 2;
+      lx = clamp(lx, 8, Math.max(8, cssW - boxW - 8));
+      const ly = clamp(y - boxH / 2, 8, Math.max(8, cssH - boxH - 8));
 
       ctx.fillStyle = "rgba(255, 255, 255, 0.94)";
       ctx.strokeStyle = "rgba(29, 35, 32, 0.28)";

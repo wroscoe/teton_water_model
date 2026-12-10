@@ -66,7 +66,7 @@ function ensureHomeStyles() {
       max-width: 74ch;
       background: var(--surface);
       border: 1px solid var(--border);
-      border-left: 3px solid var(--pine);
+      border-left: 3px solid var(--moss);
       border-radius: var(--radius);
       font-size: 13px;
       line-height: 1.52;
@@ -422,6 +422,9 @@ function ensureHomeStyles() {
       font-size: 12px;
       color: var(--ink-secondary);
     }
+    :where(.home-shelf-swipe-hint) {
+      display: none;
+    }
     @media (max-width: 900px) {
       :where(.home-kpi-strip) {
         grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -434,9 +437,96 @@ function ensureHomeStyles() {
         min-width: 260px;
       }
     }
-    @media (max-width: 720px) {
+    @media (max-width: 759px) {
       :where(.home-page) {
-        padding: 18px 14px 48px 14px;
+        padding: 14px 12px calc(44px + env(safe-area-inset-bottom, 0px)) 12px;
+      }
+      :where(.home-hero) {
+        padding-bottom: 14px;
+        margin-bottom: 16px;
+      }
+      :where(.home-kicker) {
+        font-size: 10px;
+        margin-bottom: 5px;
+      }
+      :where(.home-title) {
+        font-size: 22px;
+        margin-bottom: 7px;
+      }
+      :where(.home-lead) {
+        font-size: 13.4px;
+        line-height: 1.48;
+        margin-bottom: 10px;
+      }
+      :where(.home-open-note) {
+        padding: 8px 11px;
+        margin-bottom: 12px;
+        font-size: 12px;
+        line-height: 1.44;
+      }
+      :where(.home-cta-row) {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 8px;
+      }
+      .home-btn-primary,
+      .home-btn-secondary {
+        min-height: 44px;
+        padding: 8px 10px;
+        font-size: 12.2px;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        text-align: center;
+        line-height: 1.25;
+      }
+      :where(.home-section) {
+        margin-bottom: 22px;
+      }
+      :where(.home-section-head) {
+        gap: 3px 10px;
+        margin-bottom: 10px;
+      }
+      :where(.home-section-sub) {
+        flex: 1 0 100%;
+        font-size: 11.8px;
+      }
+      :where(.home-shelf-swipe-hint) {
+        display: inline-flex;
+        align-items: center;
+        font-size: 11px;
+        font-weight: 600;
+        color: var(--river);
+        letter-spacing: 0.02em;
+      }
+      :where(.home-card-shelf) {
+        margin-left: -12px;
+        margin-right: -12px;
+        padding-left: 12px;
+        padding-right: 12px;
+        padding-bottom: 8px;
+        gap: 10px;
+        scroll-padding-left: 12px;
+        scroll-snap-type: x mandatory;
+        -webkit-overflow-scrolling: touch;
+      }
+      :where(.home-card-shelf > .home-do-card) {
+        flex: 0 0 78vw;
+        min-width: 248px;
+        max-width: 310px;
+        scroll-snap-align: start;
+      }
+      :where(.home-do-body) {
+        padding: 11px 13px 12px 13px;
+        gap: 5px;
+      }
+      :where(.home-do-foot .btn-link),
+      :where(.home-data-footer-links .btn-link) {
+        display: inline-flex;
+        align-items: center;
+        min-height: 40px;
+        padding: 6px 2px;
+        font-size: 12.8px;
       }
       :where(.home-highlights-grid),
       :where(.home-data-cols) {
@@ -635,6 +725,7 @@ export function renderHomePage(
       <section class="home-section" aria-labelledby="home-tools-heading">
         <div class="home-section-head">
           <h2 id="home-tools-heading" class="home-section-title">Tools</h2>
+          <span class="home-shelf-swipe-hint mobile-only" aria-hidden="true">Swipe →</span>
           <p class="home-section-sub">Interactive maps for exploring local groundwater flow and testing scenarios</p>
         </div>
         <div class="home-card-shelf" role="list" aria-label="Groundwater tools">
@@ -707,6 +798,7 @@ export function renderHomePage(
       <section class="home-section" aria-labelledby="home-stories-heading">
         <div class="home-section-head">
           <h2 id="home-stories-heading" class="home-section-title">Stories</h2>
+          <span class="home-shelf-swipe-hint mobile-only" aria-hidden="true">Swipe →</span>
           <p class="home-section-sub">Guided walkthroughs of Teton County groundwater events</p>
         </div>
         <div class="home-card-shelf" role="list" aria-label="Groundwater stories">

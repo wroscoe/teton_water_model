@@ -926,7 +926,8 @@ export function createCaptureZoneOverlay(map) {
       if (lx + boxW > cssW - 8 && x - 13 - boxW >= 8) {
         lx = x - 13 - boxW;
       }
-      const ly = y - boxH / 2;
+      lx = clamp(lx, 8, Math.max(8, cssW - boxW - 8));
+      const ly = clamp(y - boxH / 2, 8, Math.max(8, cssH - boxH - 8));
       ctx.fillStyle = "rgba(255, 255, 255, 0.95)";
       ctx.strokeStyle = "rgba(20, 83, 116, 0.45)";
       ctx.lineWidth = 1;
@@ -965,10 +966,12 @@ export function createCaptureZoneOverlay(map) {
     ctx.clearRect(0, 0, canvas.width, canvas.height);
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
+    const coordDigits = cssW < 480 ? 3 : 4;
+
     if (!currentAnalysis.valid) {
       if (Number.isFinite(currentAnalysis.lat) && Number.isFinite(currentAnalysis.lon)) {
         const tgt = map.latLngToContainerPoint([currentAnalysis.lat, currentAnalysis.lon]);
-        drawTargetPin(tgt.x, tgt.y, "Outside aquifer", formatLatLonCompass(currentAnalysis.lat, currentAnalysis.lon, 4));
+        drawTargetPin(tgt.x, tgt.y, "Outside aquifer", formatLatLonCompass(currentAnalysis.lat, currentAnalysis.lon, coordDigits));
       }
       ctx.restore();
       return;
@@ -1047,7 +1050,7 @@ export function createCaptureZoneOverlay(map) {
 
     // 4. Target well / home pin with on-map lat/lon coordinates
     const tgt = map.latLngToContainerPoint([currentAnalysis.lat, currentAnalysis.lon]);
-    drawTargetPin(tgt.x, tgt.y, "Your Location", formatLatLonCompass(currentAnalysis.lat, currentAnalysis.lon, 4));
+    drawTargetPin(tgt.x, tgt.y, "Your Location", formatLatLonCompass(currentAnalysis.lat, currentAnalysis.lon, coordDigits));
 
     ctx.restore();
   }

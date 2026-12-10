@@ -545,6 +545,7 @@ function init() {
 
   let currentView = "home";
   let focusedView = null; // null (full Explorer) | "pfas" | "flow3d" | "lab"
+  let fscSheetState = "half"; // "peek" | "half" | "expanded"
   let explorerSavedState = null;
   let focusPfasStepIdx = 0;
   let focusLabStepIdx = 0;
@@ -1959,6 +1960,124 @@ function init() {
     `;
   }
 
+  function getDefaultFocusSheetState(fv) {
+    if (fv === "capture" || fv === "flow3d") return "peek";
+    return "half";
+  }
+
+  function updateFocusSheetToggleLabel() {
+    const btn = $("btn-fsc-sheet-toggle");
+    if (!btn) return;
+    if (fscSheetState === "expanded") {
+      btn.textContent = "Map ▾";
+      btn.setAttribute("aria-expanded", "true");
+    } else if (fscSheetState === "half") {
+      btn.textContent = "More ▴";
+      btn.setAttribute("aria-expanded", "false");
+    } else {
+      btn.textContent = "Details ▴";
+      btn.setAttribute("aria-expanded", "false");
+    }
+  }
+
+  function setFocusSheetState(nextState) {
+    const valid = nextState === "peek" || nextState === "half" || nextState === "expanded" ? nextState : "half";
+    fscSheetState = valid;
+    const cardEl = $("focus-story-card");
+    if (cardEl) {
+      cardEl.setAttribute("data-sheet-state", valid);
+      if (valid === "peek") {
+        cardEl.scrollTop = 0;
+      }
+    }
+    updateFocusSheetToggleLabel();
+  }
+
+  function cycleFocusSheetState() {
+    if (focusedView === "capture" || focusedView === "flow3d") {
+      setFocusSheetState(fscSheetState === "expanded" ? "peek" : "expanded");
+      return;
+    }
+    if (fscSheetState === "peek") {
+      setFocusSheetState("half");
+    } else if (fscSheetState === "half") {
+      setFocusSheetState("expanded");
+    } else {
+      setFocusSheetState("peek");
+    }
+  }
+
+  function getFocusedFitPadding() {
+    if (isPhoneViewport()) {
+      const cardEl = $("focus-story-card");
+      const vh = typeof window !== "undefined" ? window.innerHeight || 720 : 720;
+      const cardH =
+        cardEl && cardEl.offsetHeight > 40
+          ? cardEl.offsetHeight
+          : fscSheetState === "peek"
+            ? 156
+            : Math.round(vh * 0.42);
+      const bottomPad = Math.min(Math.round(vh * 0.45), Math.max(120, Math.round(cardH + 18)));
+      return { paddingTopLeft: [24, 52], paddingBottomRight: [24, bottomPad] };
+    }
+    if (typeof window !== "undefined" && window.innerWidth <= 1024) {
+      const rightPad = Math.min(350, Math.round(window.innerWidth * 0.44) + 16);
+      return { paddingTopLeft: [36, 48], paddingBottomRight: [rightPad, 40] };
+    }
+    return { paddingTopLeft: [48, 48], paddingBottomRight: [400, 48] };
+  }
+
+  function flyToFocusedTarget(target) {
+    if (!waterMap) return;
+    if (!isPhoneViewport() || !waterMap.map) {
+      waterMap.flyToArea(target);
+      return;
+    }
+    let lat = null;
+    let lon = null;
+    let zoom = 13;
+    if (typeof target === "string") {
+      const area = FOCUS_AREAS[target] || FOCUS_AREAS.all;
+      if (area && Array.isArray(area.center)) {
+        lat = Number(area.center[0]);
+        lon = Number(area.center[1]);
+        zoom = Number(area.zoom) || 11;
+      }
+    } else if (target && Array.isArray(target.center) && target.center.length >= 2) {
+      const a = Number(target.center[0]);
+      const b = Number(target.center[1]);
+      if (Number.isFinite(a) && Number.isFinite(b)) {
+        lat = a < 0 && b > 0 ? b : a;
+        lon = a < 0 && b > 0 ? a : b;
+        zoom = Number(target.zoom) || 13;
+      }
+    } else if (target && Number.isFinite(Number(target.lat)) && Number.isFinite(Number(target.lon))) {
+      lat = Number(target.lat);
+      lon = Number(target.lon);
+      zoom = Number(target.zoom) || 13;
+    }
+    if (!Number.isFinite(lat) || !Number.isFinite(lon)) {
+      waterMap.flyToArea(target);
+      return;
+    }
+    const adjZoom = zoom <= 13.5 ? Math.max(9.5, zoom - 0.5) : zoom;
+    const cardEl = $("focus-story-card");
+    const vh = typeof window !== "undefined" ? window.innerHeight || 720 : 720;
+    const sheetH =
+      cardEl && cardEl.offsetHeight > 40
+        ? cardEl.offsetHeight
+        : fscSheetState === "peek"
+          ? 148
+          : Math.round(vh * 0.42);
+    try {
+      const pt = waterMap.map.project([lat, lon], adjZoom);
+      const shifted = waterMap.map.unproject([pt.x, pt.y + sheetH * 0.5], adjZoom);
+      waterMap.map.flyTo(shifted, adjZoom, { duration: 0.7 });
+    } catch (_err) {
+      waterMap.flyToArea({ center: [lon, lat], zoom: adjZoom });
+    }
+  }
+
   function renderFocusStoryCard() {
     if (!focusedView) return;
     const kickerEl = $("fsc-kicker");
@@ -1973,6 +2092,9 @@ function init() {
     const capPresetSel = $("fsc-capture-preset");
     const capDepthBar = $("fsc-capture-depth-bar");
     const capReportEl = $("fsc-capture-report");
+    const flow3dSetupEl = $("fsc-flow3d-setup");
+    const flow3dDepthBar = $("fsc-flow3d-depth-bar");
+    const mobilePeekEl = $("fsc-mobile-peek-bar");
     const titleEl = $("fsc-title");
     const bodyEl = $("fsc-body");
     const keyEl = $("fsc-key");
@@ -1985,6 +2107,13 @@ function init() {
     if (focusedView !== "capture") {
       capSetupEl?.classList.add("is-hidden");
       capReportEl?.classList.add("is-hidden");
+    }
+    if (focusedView !== "flow3d") {
+      flow3dSetupEl?.classList.add("is-hidden");
+    }
+    if (mobilePeekEl && focusedView !== "capture" && focusedView !== "lab") {
+      mobilePeekEl.classList.add("is-hidden");
+      mobilePeekEl.innerHTML = "";
     }
 
     if (isTimelineStory(focusedView)) {
@@ -2075,8 +2204,23 @@ function init() {
       if (hintEl) hintEl.textContent = cfg.hint;
     } else if (focusedView === "flow3d") {
       labSetupEl?.classList.add("is-hidden");
+      flow3dSetupEl?.classList.remove("is-hidden");
+      const activeFlowDepth = flowStore.getState().streamDepthMode || "all3";
+      if (flow3dDepthBar) {
+        flow3dDepthBar.querySelectorAll("button[data-fsc-flow-depth]").forEach((btn) => {
+          const active = btn.getAttribute("data-fsc-flow-depth") === activeFlowDepth;
+          btn.classList.toggle("is-active", active);
+          btn.setAttribute("aria-pressed", String(active));
+        });
+      }
+      const depthBadgeMap = {
+        all3: "3 Depths Live",
+        shallow: "25 ft Shallow",
+        mid: "95 ft Well Zone",
+        deep: "320 ft Deep",
+      };
       if (kickerEl) kickerEl.textContent = "3D Groundwater Flow · 2026";
-      if (badgeEl) badgeEl.textContent = "3 Depths Live";
+      if (badgeEl) badgeEl.textContent = depthBadgeMap[activeFlowDepth] || "3 Depths Live";
       progWrap?.classList.add("is-hidden");
       if (titleEl) titleEl.textContent = "Why Depth Changes Where Groundwater Goes";
       if (bodyEl) {
@@ -2116,6 +2260,14 @@ function init() {
       }
       if (labQtyNote) {
         labQtyNote.textContent = `${qInfo.label}: ${qInfo.desc} — ${qInfo.scaleNote}`;
+      }
+      if (mobilePeekEl) {
+        mobilePeekEl.innerHTML = `
+          <span class="fsc-peek-chip">${esc(story.label || focusLabContaminant)}</span>
+          <span class="fsc-peek-chip is-muted">${esc(qInfo.label)}</span>
+          <button type="button" class="fsc-peek-change-btn" data-fsc-expand="true">Change</button>
+        `;
+        mobilePeekEl.classList.remove("is-hidden");
       }
 
       if (kickerEl) kickerEl.textContent = `Point-Source Lab · ${focusLabLocationLabel}`;
@@ -2198,6 +2350,10 @@ function init() {
         if (titleEl) titleEl.textContent = "Tracing Upgradient Water Sources…";
         if (bodyEl) bodyEl.textContent = "Loading MODFLOW 6 groundwater flow fields to trace where water at your location originates.";
         capReportEl?.classList.add("is-hidden");
+        if (mobilePeekEl) {
+          mobilePeekEl.innerHTML = `<span class="fsc-peek-chip is-muted">Tap map</span>`;
+          mobilePeekEl.classList.remove("is-hidden");
+        }
       } else if (!captureAnalysis.valid) {
         if (titleEl) titleEl.textContent = "Outside Modeled Valley Aquifer";
         if (bodyEl) {
@@ -2205,6 +2361,10 @@ function init() {
             "That clicked point sits in bedrock uplands outside the modeled valley-floor aquifer. Click anywhere on the Jackson Hole valley floor (Wilson, South Park, Jackson, Teton Village, or Hoback) to trace its capture zone.";
         }
         capReportEl?.classList.add("is-hidden");
+        if (mobilePeekEl) {
+          mobilePeekEl.innerHTML = `<span class="fsc-peek-chip is-muted">Tap map</span>`;
+          mobilePeekEl.classList.remove("is-hidden");
+        }
       } else {
         const a = captureAnalysis;
         const up = captureUpgradient || { activeSources: [], mitigatedSources: [], counts: { total: 0, tier1: 0, tier2: 0, tier3: 0, mitigated: 0 } };
@@ -2212,6 +2372,19 @@ function init() {
           a.zone15YrSqMi >= 0.3
             ? `${a.zone15YrSqMi.toFixed(2)} sq mi`
             : `${Math.max(1, Math.round(a.zone15YrAcres))} acres`;
+        const reach5Str =
+          a.reach5YrMi >= 0.2 ? `${a.reach5YrMi.toFixed(1)} mi` : `${Math.round(a.reach5YrMi * 5280)} ft`;
+        if (mobilePeekEl) {
+          const siteCnt = up.counts?.total ?? 0;
+          const siteCls = siteCnt > 0 ? "fsc-peek-chip is-alert fsc-peek-chip-btn" : "fsc-peek-chip is-muted fsc-peek-chip-btn";
+          mobilePeekEl.innerHTML = `
+            <span class="fsc-peek-chip num">${a.speedFtDay.toFixed(1)} ft/d</span>
+            <span class="fsc-peek-chip num">WT ~${Math.round(a.waterTableDepthFt)} ft</span>
+            <span class="fsc-peek-chip num">5-yr ${reach5Str}</span>
+            <button type="button" class="${siteCls} num" data-fsc-expand="true">${siteCnt} site${siteCnt === 1 ? "" : "s"}</button>
+          `;
+          mobilePeekEl.classList.remove("is-hidden");
+        }
         if (titleEl) titleEl.textContent = `Water Flows From the ${a.flowFromCompass} (${Math.round(a.flowFromDeg)}°)`;
         if (bodyEl) {
           const dryNote = a.usedFallbackFromDryShallow
@@ -2319,6 +2492,7 @@ function init() {
       if (metaEl) metaEl.innerHTML = "";
       if (hintEl) hintEl.textContent = "Click anywhere on the valley floor to check your location";
     }
+    updateFocusSheetToggleLabel();
   }
 
   function runCaptureZoneAnalysis({ fitBounds = false } = {}) {
@@ -2345,15 +2519,16 @@ function init() {
     if (fitBounds && analysis.valid && analysis.grid && waterMap?.map) {
       const g = analysis.grid;
       try {
+        const fitPad = getFocusedFitPadding();
         waterMap.map.fitBounds(
           [
             [g.south, g.west],
             [g.north, g.east],
           ],
-          { paddingTopLeft: [48, 48], paddingBottomRight: [400, 48], maxZoom: 14, animate: true }
+          { ...fitPad, maxZoom: 14, animate: true }
         );
       } catch (_err) {
-        waterMap?.flyToArea({ center: [captureLon, captureLat], zoom: 12.5 });
+        flyToFocusedTarget({ center: [captureLon, captureLat], zoom: 12.5 });
       }
     }
   }
@@ -2490,6 +2665,7 @@ function init() {
       captureOverlay?.setActive(false);
       captureOverlay?.clear();
       views.explore?.removeAttribute("data-focus-view");
+      $("focus-story-card")?.removeAttribute("data-sheet-state");
       if (prevFv && explorerInitialized) {
         const sliderEl = $("valley-year-slider");
         if (sliderEl) sliderEl.min = "1915";
@@ -2537,6 +2713,9 @@ function init() {
 
     const meta = FOCUS_VIEW_META[focusedView];
     views.explore?.setAttribute("data-focus-view", focusedView);
+    if (isPhoneViewport()) {
+      setFocusSheetState(getDefaultFocusSheetState(focusedView));
+    }
     const kickerEl = $("focus-banner-kicker");
     const titleEl = $("focus-banner-title");
     const descEl = $("focus-banner-desc");
@@ -2589,7 +2768,7 @@ function init() {
       updateMapCoordsPill();
       requestAnimationFrame(() => {
         waterMap?.invalidateSize();
-        if (!skipFly) waterMap?.flyToArea({ center: cfg.center, zoom: cfg.zoom });
+        if (!skipFly) flyToFocusedTarget({ center: cfg.center, zoom: cfg.zoom });
       });
     } else if (focusedView === "flow3d") {
       setExploreMode("flow3d", { autoPickLab: false });
@@ -2603,7 +2782,7 @@ function init() {
       updateMapCoordsPill();
       requestAnimationFrame(() => {
         waterMap?.invalidateSize();
-        if (!skipFly) waterMap?.flyToArea("all");
+        if (!skipFly) flyToFocusedTarget("all");
       });
     } else if (focusedView === "lab") {
       const hLab = hydratedParams || {};
@@ -2693,7 +2872,7 @@ function init() {
         if (!skipFly) {
           const flyLon = hasCustomCoord ? hLab.lon : -110.875;
           const flyLat = hasCustomCoord ? hLab.lat : 43.488;
-          waterMap?.flyToArea({ center: [flyLon, flyLat], zoom: 13 });
+          flyToFocusedTarget({ center: [flyLon, flyLat], zoom: 13 });
         }
       });
     } else if (focusedView === "capture") {
@@ -2744,7 +2923,7 @@ function init() {
       requestAnimationFrame(() => {
         waterMap?.invalidateSize();
         if (!skipFly && !captureAnalysis) {
-          waterMap?.flyToArea({ center: [captureLon, captureLat], zoom: 12.5 });
+          flyToFocusedTarget({ center: [captureLon, captureLat], zoom: 12.5 });
         }
       });
     }
@@ -3199,6 +3378,9 @@ function init() {
             timeDays: 0,
           });
           triggerFlowFieldLoad();
+          if (isPhoneViewport() && fscSheetState === "expanded") {
+            setFocusSheetState("half");
+          }
           renderFocusStoryCard();
           updateMapCoordsPill();
           scheduleUrlSync();
@@ -3209,6 +3391,9 @@ function init() {
           captureLon = latlng.lng;
           captureLat = latlng.lat;
           captureLocationLabel = `${latlng.lat.toFixed(3)}° N, ${Math.abs(latlng.lng).toFixed(3)}° W`;
+          if (isPhoneViewport()) {
+            setFocusSheetState("peek");
+          }
           updateMapCoordsPill();
           scheduleUrlSync();
           const seq = ++captureRunSeq;
@@ -4838,6 +5023,9 @@ function init() {
     setActiveView("explore", { focusView: null, updateHash: true });
   });
   $("btn-fsc-next")?.addEventListener("click", () => {
+    if (isPhoneViewport() && fscSheetState === "expanded") {
+      setFocusSheetState("half");
+    }
     if (isTimelineStory(focusedView)) {
       const steps = TIMELINE_STORIES[focusedView].steps;
       if (focusIsAnimating) {
@@ -4912,6 +5100,9 @@ function init() {
     captureLon = preset.lon;
     captureLat = preset.lat;
     captureLocationLabel = preset.label;
+    if (isPhoneViewport()) {
+      setFocusSheetState("peek");
+    }
     updateMapCoordsPill();
     scheduleUrlSync();
     const seq = ++captureRunSeq;
@@ -4954,8 +5145,78 @@ function init() {
       id: props.id || props.permit_id || props.name || null,
       label: props.name || props.id || "Regulatory Site",
     });
+    if (isPhoneViewport()) {
+      setFocusSheetState("peek");
+    }
     inspector.showVerifiedSource(props);
   });
+  $("fsc-flow3d-depth-bar")?.addEventListener("click", (e) => {
+    const btn = e.target.closest("button[data-fsc-flow-depth]");
+    if (!btn) return;
+    const mode = String(btn.getAttribute("data-fsc-flow-depth") || "all3").toLowerCase();
+    if (!["all3", "shallow", "mid", "deep"].includes(mode)) return;
+    applyStreamDepthMode(mode, { remember: false });
+    renderFocusStoryCard();
+    scheduleUrlSync();
+  });
+  $("fsc-mobile-peek-bar")?.addEventListener("click", (e) => {
+    const btn = e.target.closest("[data-fsc-expand]");
+    if (!btn) return;
+    setFocusSheetState("expanded");
+  });
+  {
+    const sheetBar = $("fsc-sheet-bar");
+    let sheetTouchStartY = null;
+    let sheetSwipedRecently = false;
+    const handleSheetClick = () => {
+      if (sheetSwipedRecently) {
+        sheetSwipedRecently = false;
+        return;
+      }
+      cycleFocusSheetState();
+    };
+    $("btn-fsc-sheet-handle")?.addEventListener("click", handleSheetClick);
+    $("btn-fsc-sheet-toggle")?.addEventListener("click", handleSheetClick);
+    if (sheetBar) {
+      sheetBar.addEventListener(
+        "touchstart",
+        (e) => {
+          if (e.touches && e.touches.length === 1) {
+            sheetTouchStartY = e.touches[0].clientY;
+          }
+        },
+        { passive: true }
+      );
+      sheetBar.addEventListener(
+        "touchend",
+        (e) => {
+          if (sheetTouchStartY === null) return;
+          const touch = e.changedTouches && e.changedTouches[0];
+          const dy = touch ? touch.clientY - sheetTouchStartY : 0;
+          sheetTouchStartY = null;
+          if (Math.abs(dy) < 24) return;
+          sheetSwipedRecently = true;
+          const isPeekDefault = focusedView === "capture" || focusedView === "flow3d";
+          if (dy < 0) {
+            // Swipe up -> expand
+            if (fscSheetState === "peek") {
+              setFocusSheetState(isPeekDefault ? "expanded" : "half");
+            } else if (fscSheetState === "half") {
+              setFocusSheetState("expanded");
+            }
+          } else {
+            // Swipe down -> collapse
+            if (fscSheetState === "expanded") {
+              setFocusSheetState(isPeekDefault ? "peek" : "half");
+            } else if (fscSheetState === "half") {
+              setFocusSheetState("peek");
+            }
+          }
+        },
+        { passive: true }
+      );
+    }
+  }
   $("btn-fsc-prev")?.addEventListener("click", () => {
     if (isTimelineStory(focusedView) && focusPfasStepIdx > 0) {
       stepTimelineStoryTo(focusPfasStepIdx - 1, { animate: false });

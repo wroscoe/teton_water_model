@@ -222,63 +222,70 @@ export function createSubsurface3DView(rootEl, { loadTerrain3d, loadWells3d, onS
       <div class="s3d-layout">
         <!-- Controls Bar -->
         <div class="s3d-controls-card">
-          <div class="s3d-controls-row">
-            <div class="s3d-ctrl">
-              <label class="cs-control-label" for="s3d-region">Region</label>
-              <select id="s3d-region" class="select-full"></select>
-            </div>
-
-            <div class="s3d-ctrl">
-              <span class="cs-control-label">Vertical Exaggeration</span>
-              <div class="segmented cs-seg" id="s3d-ve-group" role="group" aria-label="3D vertical exaggeration">
-                <button type="button" class="segmented-btn" data-ve="1">1×</button>
-                <button type="button" class="segmented-btn" data-ve="2">2×</button>
-                <button type="button" class="segmented-btn is-active" data-ve="4">4×</button>
-                <button type="button" class="segmented-btn" data-ve="7">7×</button>
-                <button type="button" class="segmented-btn" data-ve="10">10×</button>
+          <div class="s3d-controls-grid">
+            <div class="s3d-mobile-bar">
+              <div class="s3d-ctrl s3d-ctrl-region">
+                <label class="cs-control-label" for="s3d-region">Region</label>
+                <select id="s3d-region" class="select-full"></select>
               </div>
+              <button type="button" id="btn-s3d-controls-toggle" class="btn-action btn-action-sm mobile-only s3d-controls-toggle-btn" aria-expanded="false" aria-controls="s3d-controls-collapsible">
+                Controls ▾
+              </button>
             </div>
 
-            <div class="s3d-ctrl s3d-ctrl-slider">
-              <div class="s3d-slider-head">
-                <label class="cs-control-label" for="s3d-opacity">Terrain Opacity</label>
-                <span id="s3d-opacity-val" class="num s3d-opacity-val">58%</span>
+            <div id="s3d-controls-collapsible" class="s3d-controls-collapsible">
+              <div class="s3d-ctrl">
+                <span class="cs-control-label">Vertical Exaggeration</span>
+                <div class="segmented cs-seg" id="s3d-ve-group" role="group" aria-label="3D vertical exaggeration">
+                  <button type="button" class="segmented-btn" data-ve="1">1×</button>
+                  <button type="button" class="segmented-btn" data-ve="2">2×</button>
+                  <button type="button" class="segmented-btn is-active" data-ve="4">4×</button>
+                  <button type="button" class="segmented-btn" data-ve="7">7×</button>
+                  <button type="button" class="segmented-btn" data-ve="10">10×</button>
+                </div>
               </div>
-              <input type="range" id="s3d-opacity" min="0" max="100" step="1" value="58">
-            </div>
 
-            <div class="s3d-ctrl">
-              <label class="cs-control-label" for="s3d-well-filter">Well Filter</label>
-              <select id="s3d-well-filter" class="select-full">
-                <option value="all">All Wells</option>
-                <option value="depth_swl">With Depth &amp; SWL</option>
-                <option value="domestic">Domestic</option>
-                <option value="deep">Deep (&gt;150 ft)</option>
-              </select>
-            </div>
-          </div>
+              <div class="s3d-ctrl s3d-ctrl-slider">
+                <div class="s3d-slider-head">
+                  <label class="cs-control-label" for="s3d-opacity">Terrain Opacity</label>
+                  <span id="s3d-opacity-val" class="num s3d-opacity-val">58%</span>
+                </div>
+                <input type="range" id="s3d-opacity" min="0" max="100" step="1" value="58">
+              </div>
 
-          <div class="s3d-controls-row s3d-controls-row-2">
-            <div class="cs-toggles-row" style="margin:0;">
-              <label class="cs-check">
-                <input type="checkbox" id="s3d-toggle-geol" checked>
-                <span>Geology Drape</span>
-              </label>
-              <label class="cs-check">
-                <input type="checkbox" id="s3d-toggle-wt" checked>
-                <span>3D Water Table</span>
-              </label>
-              <label class="cs-check">
-                <input type="checkbox" id="s3d-toggle-wilson" checked>
-                <span>Wilson 6,151 ft Plane</span>
-              </label>
-            </div>
+              <div class="s3d-ctrl">
+                <label class="cs-control-label" for="s3d-well-filter">Well Filter</label>
+                <select id="s3d-well-filter" class="select-full">
+                  <option value="all">All Wells</option>
+                  <option value="depth_swl">With Depth &amp; SWL</option>
+                  <option value="domestic">Domestic</option>
+                  <option value="deep">Deep (&gt;150 ft)</option>
+                </select>
+              </div>
 
-            <div class="s3d-camera-btns" role="group" aria-label="Camera presets">
-              <button type="button" class="btn-action btn-action-sm" data-cam="oblique">Oblique Valley</button>
-              <button type="button" class="btn-action btn-action-sm" data-cam="cutaway">Subsurface Cutaway</button>
-              <button type="button" class="btn-action btn-action-sm" data-cam="top">Top-Down</button>
-              <button type="button" class="btn-action btn-action-sm" data-cam="reset">Reset</button>
+              <div class="s3d-controls-row s3d-controls-row-2">
+                <div class="cs-toggles-row" style="margin:0;">
+                  <label class="cs-check">
+                    <input type="checkbox" id="s3d-toggle-geol" checked>
+                    <span>Geology Drape</span>
+                  </label>
+                  <label class="cs-check">
+                    <input type="checkbox" id="s3d-toggle-wt" checked>
+                    <span>3D Water Table</span>
+                  </label>
+                  <label class="cs-check">
+                    <input type="checkbox" id="s3d-toggle-wilson" checked>
+                    <span>Wilson 6,151 ft Plane</span>
+                  </label>
+                </div>
+
+                <div class="s3d-camera-btns" role="group" aria-label="Camera presets">
+                  <button type="button" class="btn-action btn-action-sm" data-cam="oblique">Oblique Valley</button>
+                  <button type="button" class="btn-action btn-action-sm" data-cam="cutaway">Subsurface Cutaway</button>
+                  <button type="button" class="btn-action btn-action-sm" data-cam="top">Top-Down</button>
+                  <button type="button" class="btn-action btn-action-sm" data-cam="reset">Reset</button>
+                </div>
+              </div>
             </div>
           </div>
         </div>
@@ -294,14 +301,17 @@ export function createSubsurface3DView(rootEl, { loadTerrain3d, loadWells3d, onS
                 <span class="s3d-compass-n">N</span>
               </div>
               <div id="s3d-hud" class="s3d-hud num"></div>
-              <div class="s3d-legend-chip">
-                <span><i class="s3d-dot s3d-dot-dry"></i>Dry casing</span>
-                <span><i class="s3d-dot s3d-dot-sat"></i>Water column</span>
-                <span><i class="s3d-dot s3d-dot-zone"></i>Water zone</span>
-                <span><i class="s3d-dot s3d-dot-wt"></i>Water table</span>
-                <span><i class="s3d-dot s3d-dot-wilson"></i>Wilson 6,151'</span>
+              <div class="s3d-nav-hint">
+                <span class="s3d-hint-mouse">Drag: orbit · Right-drag / 2-finger: pan · Scroll: zoom · Click wellbore: inspect</span>
+                <span class="s3d-hint-touch">1-finger: orbit · 2-finger: pinch &amp; pan · Tap well: inspect</span>
               </div>
-              <div class="s3d-nav-hint">Drag: orbit · Right-drag / 2-finger: pan · Scroll: zoom · Click wellbore: inspect</div>
+            </div>
+            <div class="s3d-legend-chip">
+              <span><i class="s3d-dot s3d-dot-dry"></i>Dry casing</span>
+              <span><i class="s3d-dot s3d-dot-sat"></i>Water column</span>
+              <span><i class="s3d-dot s3d-dot-zone"></i>Water zone</span>
+              <span><i class="s3d-dot s3d-dot-wt"></i>Water table</span>
+              <span><i class="s3d-dot s3d-dot-wilson"></i>Wilson 6,151'</span>
             </div>
           </div>
 
@@ -317,6 +327,8 @@ export function createSubsurface3DView(rootEl, { loadTerrain3d, loadWells3d, onS
     `;
 
     els = {
+      controlsCard: rootEl.querySelector(".s3d-controls-card"),
+      controlsToggleBtn: rootEl.querySelector("#btn-s3d-controls-toggle"),
       regionSelect: rootEl.querySelector("#s3d-region"),
       veGroup: rootEl.querySelector("#s3d-ve-group"),
       opacitySlider: rootEl.querySelector("#s3d-opacity"),
@@ -331,6 +343,7 @@ export function createSubsurface3DView(rootEl, { loadTerrain3d, loadWells3d, onS
       hoverTip: rootEl.querySelector("#s3d-hover-tip"),
       compassArrow: rootEl.querySelector("#s3d-compass-arrow"),
       hud: rootEl.querySelector("#s3d-hud"),
+      inspectorEl: rootEl.querySelector("#s3d-inspector"),
       clearSelBtn: rootEl.querySelector("#s3d-clear-sel"),
       inspBody: rootEl.querySelector("#s3d-insp-body"),
     };
@@ -509,6 +522,14 @@ export function createSubsurface3DView(rootEl, { loadTerrain3d, loadWells3d, onS
   }
 
   function bindUiEvents() {
+    if (els.controlsToggleBtn && els.controlsCard) {
+      els.controlsToggleBtn.addEventListener("click", () => {
+        const expanded = els.controlsCard.classList.toggle("is-expanded");
+        els.controlsToggleBtn.setAttribute("aria-expanded", String(expanded));
+        els.controlsToggleBtn.textContent = expanded ? "Controls ▴" : "Controls ▾";
+      });
+    }
+
     els.regionSelect.addEventListener("change", () => {
       state.regionId = els.regionSelect.value;
       state.selectedWell = null;
@@ -673,29 +694,53 @@ export function createSubsurface3DView(rootEl, { loadTerrain3d, loadWells3d, onS
     });
 
     const dom = renderer.domElement;
+    const activePointers = new Set();
+    let hadMultiTouch = false;
     dom.addEventListener("pointerdown", (e) => {
+      activePointers.add(e.pointerId);
       state.isPointerDown = true;
-      state.pointerDownPos = { x: e.clientX, y: e.clientY };
+      if (activePointers.size > 1) {
+        hadMultiTouch = true;
+        state.pointerDownPos = null;
+      } else if (!hadMultiTouch) {
+        state.pointerDownPos = { x: e.clientX, y: e.clientY, pointerType: e.pointerType };
+      }
       cancelPendingHover();
       hideHoverTip();
     });
     dom.addEventListener("pointerup", (e) => {
-      state.isPointerDown = false;
-      if (!state.pointerDownPos) return;
-      const dist = Math.hypot(e.clientX - state.pointerDownPos.x, e.clientY - state.pointerDownPos.y);
+      activePointers.delete(e.pointerId);
+      const wasMulti = hadMultiTouch;
+      if (activePointers.size === 0) {
+        state.isPointerDown = false;
+        hadMultiTouch = false;
+      }
+      const down = state.pointerDownPos;
       state.pointerDownPos = null;
-      if (dist <= 5) {
+      if (wasMulti || !down) return;
+      const dist = Math.hypot(e.clientX - down.x, e.clientY - down.y);
+      const tol = down.pointerType === "touch" || e.pointerType === "touch" ? 12 : 5;
+      if (dist <= tol) {
         handleCanvasClick(e);
       }
     });
-    dom.addEventListener("pointercancel", () => {
-      state.isPointerDown = false;
+    dom.addEventListener("pointercancel", (e) => {
+      activePointers.delete(e.pointerId);
+      if (activePointers.size === 0) {
+        state.isPointerDown = false;
+        hadMultiTouch = false;
+      }
       state.pointerDownPos = null;
       cancelPendingHover();
       hideHoverTip();
     });
-    dom.addEventListener("pointerleave", () => {
-      state.isPointerDown = false;
+    dom.addEventListener("pointerleave", (e) => {
+      if (e.pointerType === "mouse") {
+        activePointers.delete(e.pointerId);
+        if (activePointers.size === 0) {
+          state.isPointerDown = false;
+        }
+      }
       cancelPendingHover();
       hideHoverTip();
     });
@@ -1398,6 +1443,9 @@ export function createSubsurface3DView(rootEl, { loadTerrain3d, loadWells3d, onS
       renderInspector(well);
       requestRender();
       notifyStateChange();
+      if (typeof window !== "undefined" && window.innerWidth < 760 && els.inspectorEl) {
+        els.inspectorEl.scrollIntoView({ behavior: "smooth", block: "nearest" });
+      }
     }
   }
 
