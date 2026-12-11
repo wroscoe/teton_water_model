@@ -1001,7 +1001,7 @@ export function renderHomePage(
       return;
     }
     if (action === "browse-wiki") {
-      if (typeof onOpenWiki === "function") onOpenWiki("briefing");
+      if (typeof onOpenWiki === "function") onOpenWiki("how-it-works");
       return;
     }
 

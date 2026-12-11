@@ -392,8 +392,128 @@ function ensureHowItWorksStyles() {
       color: var(--amber);
       border: 1px solid rgba(158, 107, 36, 0.34);
     }
+    :where(.hiw-pill-muted) {
+      background: var(--paper-alt, #efede7);
+      color: var(--ink-secondary);
+      border: 1px solid var(--border-strong);
+    }
+    :where(.hiw-three-col) {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 11px;
+      margin: 12px 0 16px 0;
+    }
+    :where(.hiw-discrepancy-box) {
+      margin: 14px 0 18px 0;
+      padding: 14px 16px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-left: 4px solid var(--amber);
+      border-radius: var(--radius);
+    }
+    :where(.hiw-discrepancy-box h4) {
+      margin: 0 0 6px 0;
+      font-size: 14px;
+      font-weight: 700;
+      color: var(--ink);
+    }
+    :where(.hiw-discrepancy-box p) {
+      margin: 0 0 10px 0;
+      font-size: 12.6px;
+      line-height: 1.52;
+      color: var(--ink-secondary);
+    }
+    :where(.hiw-glossary-controls) {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px 12px;
+      margin: 10px 0 12px 0;
+    }
+    :where(.hiw-glossary-input) {
+      flex: 1 1 240px;
+      max-width: 380px;
+      padding: 6px 10px;
+      border: 1px solid var(--border-strong);
+      border-radius: var(--radius);
+      background: var(--surface);
+      color: var(--ink);
+      font-size: 12.5px;
+      font-family: inherit;
+    }
+    :where(.hiw-glossary-input:focus) {
+      outline: 2px solid rgba(44, 93, 124, 0.25);
+      border-color: var(--river);
+    }
+    :where(.hiw-glossary-group-title) {
+      margin: 16px 0 8px 0;
+      font-size: 11.5px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--river);
+    }
+    :where(.hiw-glossary-grid) {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 9px;
+      margin: 0 0 12px 0;
+    }
+    :where(.hiw-glossary-item) {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 9px 11px;
+    }
+    :where(.hiw-glossary-term) {
+      font-size: 12.6px;
+      font-weight: 700;
+      color: var(--ink);
+      margin-bottom: 3px;
+    }
+    :where(.hiw-glossary-def) {
+      margin: 0;
+      font-size: 12px;
+      line-height: 1.46;
+      color: var(--ink-secondary);
+    }
+    :where(.hiw-details) {
+      margin: 16px 0 18px 0;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 10px 14px;
+    }
+    :where(.hiw-details summary) {
+      cursor: pointer;
+      font-size: 12.6px;
+      font-weight: 650;
+      color: var(--ink);
+      list-style: none;
+    }
+    :where(.hiw-details summary::-webkit-details-marker) {
+      display: none;
+    }
+    :where(.hiw-details summary::before) {
+      content: "▸ ";
+      color: var(--river);
+    }
+    :where(.hiw-details[open] summary::before) {
+      content: "▾ ";
+    }
+    :where(.hiw-details-body) {
+      margin-top: 10px;
+      padding-top: 9px;
+      border-top: 1px solid var(--border);
+      font-size: 12.2px;
+      line-height: 1.5;
+      color: var(--ink-secondary);
+    }
     @media (max-width: 820px) {
-      :where(.hiw-cal-cols) {
+      :where(.hiw-cal-cols),
+      :where(.hiw-three-col),
+      :where(.hiw-glossary-grid) {
         grid-template-columns: 1fr;
         gap: 9px;
       }
@@ -720,11 +840,96 @@ function svgTimelineErasDiagram() {
 }
 
 // ---------------------------------------------------------------------------
-// Visual 4: Industry-Software Equivalence & GPU Pipeline SVG (Consultant Ref)
+// Visual 4: Hydraulic Gradient, Darcy Flux & Seepage Velocity SVG
+// ---------------------------------------------------------------------------
+function svgFlowVectorsGradientsDiagram() {
+  return `
+    <svg viewBox="0 0 760 252" role="img" aria-label="Diagram showing hydraulic head slope (gradient), Darcy flux versus faster pore seepage velocity, and depth-dependent flow vectors across losing and gaining reaches">
+      <defs>
+        <marker id="hiw-arr-vec" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+          <path d="M0,1 L9,5 L0,9 z" fill="#2c5d7c" />
+        </marker>
+        <marker id="hiw-arr-amber" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+          <path d="M0,1 L9,5 L0,9 z" fill="#9e6b24" />
+        </marker>
+      </defs>
+
+      <rect x="0" y="0" width="760" height="252" fill="#f7f6f2" rx="4" />
+
+      <!-- Left panel: Head Gradient -> Darcy Flux -> Seepage Velocity -->
+      <rect x="14" y="14" width="356" height="224" rx="4" fill="#ffffff" stroke="#d5d1c6" />
+      <text x="26" y="34" font-size="11" font-weight="700" fill="#1e4964">1. From Water Levels to Map Flow Vectors</text>
+
+      <!-- Two piezometers showing h1 > h2 -->
+      <line x1="34" y1="68" x2="352" y2="94" stroke="#5b554b" stroke-width="1.4" />
+      <path d="M34,86 L352,130 L352,188 L34,188 Z" fill="#d5e5ef" opacity="0.72" />
+      <line x1="34" y1="86" x2="352" y2="130" stroke="#1f5578" stroke-width="2" stroke-dasharray="5,3" />
+
+      <!-- Well A (h1) -->
+      <line x1="88" y1="54" x2="88" y2="156" stroke="#222a30" stroke-width="2" />
+      <rect x="85" y="138" width="6" height="16" fill="#2c5d7c" />
+      <circle cx="88" cy="93.5" r="3" fill="#1f5578" />
+      <text x="88" y="49" text-anchor="middle" font-size="9.5" font-weight="700" fill="#222a30">Well A (h₁)</text>
+
+      <!-- Well B (h2) -->
+      <line x1="278" y1="68" x2="278" y2="168" stroke="#222a30" stroke-width="2" />
+      <rect x="275" y="150" width="6" height="16" fill="#2c5d7c" />
+      <circle cx="278" cy="119.5" r="3" fill="#1f5578" />
+      <text x="278" y="63" text-anchor="middle" font-size="9.5" font-weight="700" fill="#222a30">Well B (h₂)</text>
+
+      <!-- Delta h and Delta L bracket -->
+      <line x1="88" y1="93.5" x2="278" y2="93.5" stroke="#9a3e2a" stroke-width="1" stroke-dasharray="3,2" />
+      <line x1="278" y1="93.5" x2="278" y2="119.5" stroke="#9a3e2a" stroke-width="1.6" />
+      <text x="290" y="109" font-size="9.5" font-weight="700" fill="#9a3e2a">Δh</text>
+      <text x="183" y="88" text-anchor="middle" font-size="9.2" fill="#9a3e2a">ΔL · Gradient i = Δh / ΔL</text>
+
+      <!-- Darcy flux vs faster seepage velocity arrow -->
+      <path d="M108,142 L170,150" stroke="#9e6b24" stroke-width="2.2" marker-end="url(#hiw-arr-amber)" />
+      <text x="108" y="164" font-size="9.2" font-weight="600" fill="#7c5218">Darcy flux q = −K · i</text>
+
+      <path d="M108,125 L234,142" stroke="#2c5d7c" stroke-width="2.4" marker-end="url(#hiw-arr-vec)" />
+      <text x="116" y="119" font-size="9.5" font-weight="700" fill="#1e4964">Seepage velocity v = q / nₑ (faster in pores)</text>
+
+      <!-- Bottom formula summary -->
+      <rect x="26" y="196" width="332" height="32" rx="3" fill="#f7f6f2" stroke="#e2dfd6" />
+      <text x="35" y="210" font-size="9.4" font-weight="600" fill="#2c3338">Example (JAC Outwash): K ≈ 780 m/d, i = 0.0069, nₑ = 0.30</text>
+      <text x="35" y="222" font-size="9.2" fill="#525a61">Pore water moves ~38–39 ft/day (3.3× faster than bulk Darcy flux).</text>
+
+      <!-- Right panel: 3 Depth Horizons & Vertical Gradients -->
+      <rect x="386" y="14" width="360" height="224" rx="4" fill="#ffffff" stroke="#d5d1c6" />
+      <text x="398" y="34" font-size="11" font-weight="700" fill="#1e4964">2. Depth Shear &amp; Vertical Gradients (3D Model)</text>
+
+      <!-- Three horizontal depth bands -->
+      <rect x="400" y="48" width="332" height="44" fill="#fbf5e9" stroke="#e5d6b7" />
+      <rect x="400" y="92" width="332" height="48" fill="#edf4f8" stroke="#c3d7e4" />
+      <rect x="400" y="140" width="332" height="48" fill="#f3eef5" stroke="#d4c6dc" />
+
+      <text x="410" y="64" font-size="10" font-weight="700" fill="#8b5a14">25 ft Shallow (L1)</text>
+      <text x="410" y="79" font-size="9.1" fill="#5b5449">Masked where dry (vadose &gt; 25 ft); river exchange</text>
+      <path d="M626,64 L692,68" stroke="#9e6b24" stroke-width="2" marker-end="url(#hiw-arr-amber)" />
+      <path d="M668,72 L674,88" stroke="#2c5d7c" stroke-width="1.3" stroke-dasharray="2,2" marker-end="url(#hiw-arr-vec)" />
+
+      <text x="410" y="109" font-size="10" font-weight="700" fill="#1e4964">95 ft Well Zone (L2–L3)</text>
+      <text x="410" y="124" font-size="9.1" fill="#46525c">Peak gravel velocity; splits around bedrock buttes</text>
+      <path d="M614,113 L714,116" stroke="#2c5d7c" stroke-width="2.4" marker-end="url(#hiw-arr-vec)" />
+
+      <text x="410" y="157" font-size="10" font-weight="700" fill="#6b3461">320 ft Deep Fill (L4–L6)</text>
+      <text x="410" y="172" font-size="9.1" fill="#544b57">Slower glacial fill / fractured bedrock; azimuth shear</text>
+      <path d="M642,163 L686,161" stroke="#6b3461" stroke-width="1.8" marker-end="url(#hiw-arr-vec)" />
+
+      <rect x="400" y="196" width="332" height="32" rx="3" fill="#f7f6f2" stroke="#e2dfd6" />
+      <text x="409" y="210" font-size="9.3" font-weight="600" fill="#2c3338">Vertical gradient iᵥ = −Δh/Δz (Kₕ / Kᵥ = 9.0 anisotropy)</text>
+      <text x="409" y="222" font-size="9.1" fill="#525a61">Downward under losing rivers; upward near gaining creeks &amp; wells.</text>
+    </svg>
+  `;
+}
+
+// ---------------------------------------------------------------------------
+// Visual 5: Industry-Software Equivalence & Pipeline SVG (Consultant Ref)
 // ---------------------------------------------------------------------------
 function svgArchitectureEquivalenceDiagram() {
   return `
-    <svg viewBox="0 0 760 226" role="img" aria-label="Technical pipeline mapping MODFLOW 6, PEST++, and MT3D-USGS / MODPATH concepts to our GPU flow, adjoint inversion, RWPT transport, and browser binary layers">
+    <svg viewBox="0 0 760 226" role="img" aria-label="Technical pipeline mapping USGS MODFLOW 6, PEST++, and MT3D-USGS / MODPATH concepts to our 3D groundwater flow, regularized K calibration, particle transport, and browser visualization">
       <defs>
         <marker id="hiw-arr-pipe" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
           <path d="M0,1 L9,5 L0,9 z" fill="#465563" />
@@ -737,76 +942,185 @@ function svgArchitectureEquivalenceDiagram() {
       <text x="16" y="22" font-size="10" font-weight="700" letter-spacing="0.06em" fill="#5a636b">STAGE 1 · 3D FLOW SOLVER</text>
       <text x="206" y="22" font-size="10" font-weight="700" letter-spacing="0.06em" fill="#5a636b">STAGE 2 · CALIBRATION</text>
       <text x="396" y="22" font-size="10" font-weight="700" letter-spacing="0.06em" fill="#5a636b">STAGE 3 · 3D TRANSPORT</text>
-      <text x="586" y="22" font-size="10" font-weight="700" letter-spacing="0.06em" fill="#5a636b">STAGE 4 · DELIVERY</text>
+      <text x="586" y="22" font-size="10" font-weight="700" letter-spacing="0.06em" fill="#5a636b">STAGE 4 · MAP DELIVERY</text>
 
       <!-- Stage 1 Box -->
       <rect x="14" y="32" width="166" height="106" rx="4" fill="#ffffff" stroke="#2c5d7c" stroke-width="1.5" />
-      <text x="24" y="51" font-size="11.5" font-weight="700" fill="#1e4964">GPU Newton-Raphson FV</text>
+      <text x="24" y="51" font-size="11.2" font-weight="700" fill="#1e4964">3D Finite-Volume Flow</text>
       <text x="24" y="67" font-size="9.8" fill="#3a4248">6 × 490 × 355 (100 m)</text>
-      <text x="24" y="81" font-size="9.8" fill="#3a4248">488 quarterly SPs (1915–2036)</text>
-      <text x="24" y="95" font-size="9.8" fill="#3a4248">float64 BiCGSTAB · 0.000% MB</text>
-      <text x="24" y="111" font-size="9.5" font-weight="600" fill="#2f5238">0.0014 ft MedAE vs CPU MF6</text>
-      <text x="24" y="126" font-size="9.2" fill="#636b73">RIV · RCH · WEL · GHB · STO</text>
+      <text x="24" y="81" font-size="9.8" fill="#3a4248">768,882 active 3D cells</text>
+      <text x="24" y="95" font-size="9.8" fill="#3a4248">488 quarterly periods</text>
+      <text x="24" y="111" font-size="9.5" font-weight="600" fill="#2f5238">0.000% mass-balance err</text>
+      <text x="24" y="126" font-size="9.2" fill="#636b73">Rivers · Recharge · Wells</text>
 
       <!-- Arrow 1->2 -->
       <line x1="180" y1="85" x2="201" y2="85" stroke="#465563" stroke-width="1.6" marker-end="url(#hiw-arr-pipe)" />
 
       <!-- Stage 2 Box -->
       <rect x="204" y="32" width="166" height="106" rx="4" fill="#ffffff" stroke="#4a6b53" stroke-width="1.5" />
-      <text x="214" y="51" font-size="11.5" font-weight="700" fill="#2f5238">IFT Adjoint Spatial-K</text>
-      <text x="214" y="67" font-size="9.8" fill="#3a4248">Exact adjoint dL / d(log K)</text>
-      <text x="214" y="81" font-size="9.8" fill="#3a4248">65 Adam steps · 3D Tikhonov</text>
-      <text x="214" y="95" font-size="9.8" fill="#3a4248">163 USGS + 3,460 WSEO wells</text>
-      <text x="214" y="111" font-size="9.5" font-weight="600" fill="#2f5238">USGS MedAE 6.66 → 3.84 ft</text>
-      <text x="214" y="126" font-size="9.2" fill="#636b73">0.0% FD error · Butte fixed</text>
+      <text x="214" y="51" font-size="11.2" font-weight="700" fill="#2f5238">Regularized K Inversion</text>
+      <text x="214" y="67" font-size="9.8" fill="#3a4248">9 geologic zones + smooth</text>
+      <text x="214" y="81" font-size="9.8" fill="#3a4248">cell-by-cell K refinement</text>
+      <text x="214" y="95" font-size="9.8" fill="#3a4248">163 USGS + 3,460 WSEO</text>
+      <text x="214" y="111" font-size="9.5" font-weight="600" fill="#2f5238">USGS MedAE 6.8 → 4.1 ft</text>
+      <text x="214" y="126" font-size="9.2" fill="#636b73">20% spatial holdout CV</text>
 
       <!-- Arrow 2->3 -->
       <line x1="370" y1="85" x2="391" y2="85" stroke="#465563" stroke-width="1.6" marker-end="url(#hiw-arr-pipe)" />
 
       <!-- Stage 3 Box -->
       <rect x="394" y="32" width="166" height="106" rx="4" fill="#ffffff" stroke="#9a3e2a" stroke-width="1.5" />
-      <text x="404" y="51" font-size="10.8" font-weight="700" fill="#80301e">GPU 3D RWPT + Fine Grids</text>
-      <text x="404" y="67" font-size="9.8" fill="#3a4248">6 species · 2-half VRAM stream</text>
-      <text x="404" y="81" font-size="9.8" fill="#3a4248">Dispersion + R + Decay + IST</text>
-      <text x="404" y="95" font-size="9.8" fill="#3a4248">FIFO ring-pools · 0 dry stalls</text>
-      <text x="404" y="111" font-size="9.5" font-weight="600" fill="#2f5238">5 fused 10–50 m calibrated grids</text>
-      <text x="404" y="126" font-size="9.2" fill="#636b73">0.00% drift on 8 anchors</text>
+      <text x="404" y="51" font-size="10.8" font-weight="700" fill="#80301e">3D Particle Tracking</text>
+      <text x="404" y="67" font-size="9.8" fill="#3a4248">Advection + Xu-Eckstein</text>
+      <text x="404" y="81" font-size="9.8" fill="#3a4248">Dispersion + Sorption (R)</text>
+      <text x="404" y="95" font-size="9.8" fill="#3a4248">Dual-domain tailing + decay</text>
+      <text x="404" y="111" font-size="9.5" font-weight="600" fill="#2f5238">5 nested 10–50 m studies</text>
+      <text x="404" y="126" font-size="9.2" fill="#636b73">Site peaks preserved</text>
 
       <!-- Arrow 3->4 -->
       <line x1="560" y1="85" x2="581" y2="85" stroke="#465563" stroke-width="1.6" marker-end="url(#hiw-arr-pipe)" />
 
       <!-- Stage 4 Box -->
       <rect x="584" y="32" width="162" height="106" rx="4" fill="#ffffff" stroke="#6c757d" stroke-width="1.5" />
-      <text x="594" y="51" font-size="11.5" font-weight="700" fill="#2c3338">Static Binary &amp; Canvas</text>
-      <text x="594" y="67" font-size="9.8" fill="#3a4248">VPL1 (2026) + 6× VPH2 RLE</text>
-      <text x="594" y="81" font-size="9.8" fill="#3a4248">79/81 steps · 4-bit anchored</text>
-      <text x="594" y="95" font-size="9.8" fill="#3a4248">3.7 MB raw · 1.7 MB gzip</text>
-      <text x="594" y="111" font-size="9.5" font-weight="600" fill="#2f5238">&lt; 10 MB tablet JS RAM</text>
-      <text x="594" y="126" font-size="9.2" fill="#636b73">Zero backend compute needed</text>
+      <text x="594" y="51" font-size="11.2" font-weight="700" fill="#2c3338">Interactive Web Atlas</text>
+      <text x="594" y="67" font-size="9.8" fill="#3a4248">112-yr plumes (4 horizons)</text>
+      <text x="594" y="81" font-size="9.8" fill="#3a4248">3-depth flow streamlines</text>
+      <text x="594" y="95" font-size="9.8" fill="#3a4248">1/5/15-yr capture zones</text>
+      <text x="594" y="111" font-size="9.5" font-weight="600" fill="#2f5238">Verified vs. Est. toggle</text>
+      <text x="594" y="126" font-size="9.2" fill="#636b73">Open code &amp; data (MIT)</text>
 
       <!-- Industry Software Equivalents Row -->
       <rect x="14" y="152" width="166" height="58" rx="3" fill="#edf2f5" stroke="#c3d3de" />
       <text x="24" y="168" font-size="9.5" font-weight="700" fill="#2c5d7c">STANDARD EQUIVALENT</text>
       <text x="24" y="183" font-size="10" font-weight="600" fill="#232b32">USGS MODFLOW 6 (GWF)</text>
-      <text x="24" y="197" font-size="9.2" fill="#525b63">NPF · Newton · Upstream · STO</text>
+      <text x="24" y="197" font-size="9.2" fill="#525b63">Unconfined Newton + STO</text>
 
       <rect x="204" y="152" width="166" height="58" rx="3" fill="#eef3ef" stroke="#c5d6c9" />
       <text x="214" y="168" font-size="9.5" font-weight="700" fill="#3e6147">STANDARD EQUIVALENT</text>
-      <text x="214" y="183" font-size="10" font-weight="600" fill="#232b32">PEST++ / SVD-Assist</text>
-      <text x="214" y="197" font-size="9.2" fill="#525b63">Regularized pilot-point K field</text>
+      <text x="214" y="183" font-size="10" font-weight="600" fill="#232b32">PEST++ / Pilot Points</text>
+      <text x="214" y="197" font-size="9.2" fill="#525b63">Tikhonov-regularized K</text>
 
       <rect x="394" y="152" width="166" height="58" rx="3" fill="#f6eeec" stroke="#dfc4be" />
       <text x="404" y="168" font-size="9.5" font-weight="700" fill="#8f3222">STANDARD EQUIVALENT</text>
       <text x="404" y="183" font-size="9.3" font-weight="600" fill="#232b32">MT3D-USGS / RW3D / MODPATH</text>
-      <text x="404" y="197" font-size="9.2" fill="#525b63">Advection · Dispersion · IST · LGR</text>
+      <text x="404" y="197" font-size="9.2" fill="#525b63">Advection · Dispersion · LGR</text>
 
       <rect x="584" y="152" width="162" height="58" rx="3" fill="#f0efe9" stroke="#d4d0c5" />
       <text x="594" y="168" font-size="9.5" font-weight="700" fill="#4f5860">STANDARD EQUIVALENT</text>
       <text x="594" y="183" font-size="10" font-weight="600" fill="#232b32">GMS / Visual MODFLOW View</text>
-      <text x="594" y="197" font-size="9.2" fill="#525b63">Pre-rendered S3 / browser GIS</text>
+      <text x="594" y="197" font-size="9.2" fill="#525b63">Static browser GIS layers</text>
     </svg>
   `;
 }
+
+const GLOSSARY_GROUPS = [
+  {
+    title: "Hydrogeology, Flow & Transport Terms",
+    items: [
+      {
+        term: "Hydraulic head (h)",
+        def: "Total groundwater energy elevation (feet or meters above NAVD88 sea level) measured as the water level inside a piezometer or static well. Groundwater always flows from higher hydraulic head toward lower hydraulic head.",
+      },
+      {
+        term: "Hydraulic gradient (i = −∇h)",
+        def: "The slope of the water table or potentiometric surface: head drop divided by distance (dimensionless, e.g., 0.0069 ≈ 36.5 ft/mi at Jackson Hole Airport). Vertical gradient (i_v = −Δh/Δz) drives water downward beneath losing rivers or upward toward gaining creeks and pumping wells.",
+      },
+      {
+        term: "Darcy flux (q) vs. Seepage velocity (v)",
+        def: "Darcy flux (q = −K·i) is bulk volumetric flow per unit cross-sectional area of aquifer (gravel plus pores). Actual groundwater pore speed — called average linear or seepage velocity (v = q / n_e) — is faster because water only moves through open pore spaces (n_e).",
+      },
+      {
+        term: "Hydraulic conductivity (K_h, K_v) & Anisotropy",
+        def: "How easily water moves through sediment or rock (m/d or ft/d). Horizontal conductivity (K_h) is modeled 9× larger than vertical conductivity (K_v) because layered gravel and silt beds transmit water much more easily sideways than straight down.",
+      },
+      {
+        term: "Effective porosity (n_e) & Specific yield (S_y)",
+        def: "n_e is the fraction of interconnected pore space that carries moving groundwater (0.28–0.30 in coarse outwash; 0.03–0.06 in fractured bedrock). S_y is the volume of water drained per unit decline in an unconfined water table.",
+      },
+      {
+        term: "Advection & Mechanical Dispersion (α_L, α_T)",
+        def: "Advection moves dissolved chemicals along the average flow vector. Dispersion spreads a plume lengthwise (α_L), sideways (α_TH), and vertically (α_TV) due to irregular gravel pathways; this model scales dispersivity with travel distance using Xu & Eckstein (1995).",
+      },
+      {
+        term: "Retardation factor (R)",
+        def: "Ratio of groundwater velocity to chemical travel speed (v_chemical = v / R). Conservative nitrate has R = 1.0 (moves at full water speed); PFAS (R = 1.4) and benzene (R = 1.6–2.0) sorb to sediment grains or organic carbon and move slower than water.",
+      },
+      {
+        term: "Dual-domain / Immobile-storage tailing (IST)",
+        def: "Physical process where dissolved contaminants diffuse out of fast gravel channels (mobile domain) into slow silt/sand pockets (immobile domain) and then bleed back out for years after a surface source is shut off. Parameterized by capacity ratio (β) and exchange rate (k_im).",
+      },
+      {
+        term: "Losing vs. Gaining river reach",
+        def: "A losing reach sits above the surrounding water table and leaks river water downward into the aquifer (Upper Snake, Gros Ventre fan). A gaining reach sits below the water table and receives groundwater discharge (Fish Creek, Lower Snake, Lower Flat Creek).",
+      },
+      {
+        term: "Vadose (unsaturated) zone",
+        def: "Partially air-filled soil and gravel between the ground surface and the water table. Water percolates roughly vertically through this zone before reaching groundwater, adding a multi-year lag for septic nitrate and filtering out short-lived bacteria.",
+      },
+      {
+        term: "Wellhead capture zone (1-, 5-, 15-year)",
+        def: "Upgradient land area from which groundwater is expected to reach a target well within 1, 5, or 15 years, traced by integrating backward along the modeled velocity field (−v_x, −v_y) with transverse spreading.",
+      },
+      {
+        term: "LNAPL & Smear zone",
+        def: "Light Non-Aqueous Phase Liquid — fuel (gasoline/diesel) lighter than water that floats near the water table. As seasonal water tables rise and fall, fuel smears across a thin zone (modeled as a 2.5 m mixing band) that slowly dissolves benzene into passing groundwater.",
+      },
+      {
+        term: "RWPT (Random-Walk Particle Tracking) & Domenico model",
+        def: "RWPT simulates 3D contaminant transport by moving millions of virtual solute packets via advection plus random dispersive steps (comparable to MODPATH/RW3D). The Domenico model is a classic 3D analytical steady-state equation used here for compact 5–10 m leaking-tank benzene plumes.",
+      },
+      {
+        term: "MedAE, MAE, RMSE & Bias",
+        def: "Calibration error metrics comparing modeled vs. observed well heads. MedAE (median absolute error) shows typical valley-floor error; MAE (mean absolute error) and RMSE (root-mean-square error) capture large foothill/outlier errors; negative bias means modeled water levels average below observed levels.",
+      },
+    ],
+  },
+  {
+    title: "Wyoming & Federal Regulatory / Study Acronyms",
+    items: [
+      {
+        term: "WSEO (Wyoming State Engineer's Office)",
+        def: "State agency that permits groundwater wells and records drill dates, depths, static water levels, and lithology logs (5,847 Teton County wells mapped here with owner names stripped).",
+      },
+      {
+        term: "WDEQ / SHWD",
+        def: "Wyoming Department of Environmental Quality and its Solid & Hazardous Waste Division, which regulates underground fuel tanks, spills, landfills, and cleanups.",
+      },
+      {
+        term: "LUST, UST & NFA",
+        def: "Leaking Underground Storage Tank (confirmed fuel release), Underground Storage Tank (registered tank inventory, no confirmed leak), and No Further Action (regulatory closure after remediation or monitoring).",
+      },
+      {
+        term: "Class V UIC & 5C2 geothermal wells",
+        def: "EPA/WDEQ Underground Injection Control permits for shallow wastewater disposal (e.g., large septic/leachfields or treated effluent). Subtype 5C2 wells are clean closed/open geothermal heat-pump loops excluded from contaminant loading.",
+      },
+      {
+        term: "VRP & UCA",
+        def: "WDEQ Voluntary Remediation Program for supervised site cleanups, and Use Control Area (recorded institutional groundwater-use restriction).",
+      },
+      {
+        term: "WYPDES, SWF & NOV",
+        def: "Wyoming Pollutant Discharge Elimination System (surface-water outfall permits), Small Wastewater Facility permit (county/state commercial septic), and Notice of Violation (formal enforcement action).",
+      },
+      {
+        term: "PWS, PWSID & MCL",
+        def: "Public Water System, its EPA identification number (e.g., WY5600213 for Town of Jackson), and Maximum Contaminant Level (enforceable federal drinking-water limit: 10 mg/L Nitrate-N, 4 ppt PFOA/PFOS, 5 ppb Benzene).",
+      },
+      {
+        term: "WQP & USGS NWIS",
+        def: "Federal Water Quality Portal (645 Teton County monitoring stations) and USGS National Water Information System (stream gauges and 163 groundwater head observation sites).",
+      },
+      {
+        term: "CSM, GWUDI, RTCR & GWR",
+        def: "Conceptual Site Model (e.g., WDEQ Dec 2024 Hoback CSM); Groundwater Under the Direct Influence of surface water; EPA Revised Total Coliform Rule; and EPA Ground Water Rule.",
+      },
+      {
+        term: "Local Districts & Sites (JAC, TCD, POWJH, TVWSD, APWSD, HJWSD, WSK, WGFD)",
+        def: "Jackson Hole Airport (JAC), Teton Conservation District (TCD), Protect Our Water Jackson Hole (POWJH), Teton Village / Aspens / Hoback Junction Water & Sewer Districts (TVWSD, APWSD, HJWSD), West Snow King municipal well (WSK), and Wyoming Game & Fish Department (WGFD).",
+      },
+    ],
+  },
+];
 
 export function renderHowItWorksPage(
   container,
@@ -819,24 +1133,60 @@ export function renderHowItWorksPage(
   const inv = summary?.historical_invariants || {};
   const exp = summary?.export_stats || {};
   const hydro = summary?.hydrology_1915_1978 || {};
+  const cp = summary?.calibration_parity || {};
+  const wqp = summary?.wqp_validation || {};
+
   const totalVphMb = exp.tier2_total_raw_bytes
     ? fmtNum(exp.tier2_total_raw_bytes / 1_000_000, 1)
-    : "3.7";
+    : "3.3";
   const totalVphGzMb = exp.tier2_total_gzip_bytes
     ? fmtNum(exp.tier2_total_gzip_bytes / 1_000_000, 1)
-    : "1.7";
+    : "1.5";
   const tier1Kb = exp.tier1_raw_bytes
     ? fmtNum(exp.tier1_raw_bytes / 1000, 0)
-    : "452";
+    : "512";
   const seamMedM =
     hydro?.seam_1978q4_to_1979q1?.wet_l1_median_abs_diff_m != null
       ? fmtNum(hydro.seam_1978q4_to_1979q1.wet_l1_median_abs_diff_m, 2)
-      : "0.14";
+      : "0.13";
   const seamMeanM =
     hydro?.seam_1978q4_to_1979q1?.wet_l1_mean_abs_diff_m != null
       ? fmtNum(hydro.seam_1978q4_to_1979q1.wet_l1_mean_abs_diff_m, 2)
-      : "0.30";
-  const peakVram = inv.peak_vram_gib != null ? fmtNum(inv.peak_vram_gib, 2) : "3.70";
+      : "0.26";
+  const peakVram = inv.peak_vram_gib != null ? fmtNum(inv.peak_vram_gib, 2) : "3.80";
+
+  // Live sub-model & WQP metrics with Dec 2026 fallbacks
+  const hbNativeL1 = fmtNum(cp.hoback_junction_nitrate?.submodel_2026_hol_l1_excess_peak_mgL ?? 21.23, 2);
+  const hbFusedL1 = fmtNum(cp.hoback_junction_nitrate?.valley_fused_2026_hol_l1_excess_peak_mgL ?? 22.01, 2);
+  const hbWs = fmtNum(cp.hoback_junction_nitrate?.submodel_2026_hol_ws_excess_peak_mgL ?? 15.42, 2);
+  const hbVerL1 = fmtNum(cp.hoback_junction_nitrate?.submodel_2026_ver_l1_excess_peak_mgL ?? 16.42, 2);
+  const wqpNo3N = wqp.nitrate_n?.n_stations_active_grid ?? 43;
+  const wqpNo3Rho = fmtNum(wqp.nitrate_n?.spearman_rho_holistic ?? 0.305, 3);
+  const wqpNo3P = fmtNum(wqp.nitrate_n?.p_value_holistic ?? 0.0466, 4);
+  const wqpNh3N = wqp.ammonia?.n_stations_active_grid ?? 22;
+  const wqpNh3Rho = fmtNum(wqp.ammonia?.spearman_rho_holistic ?? 0.254, 3);
+  const wqpNh3P = fmtNum(wqp.ammonia?.p_value_holistic ?? 0.2544, 3);
+  const wqpEcN = wqp.ecoli?.n_stations_active_grid ?? 15;
+  const wqpEcRho = fmtNum(wqp.ecoli?.spearman_rho_holistic ?? 0.195, 3);
+  const wqpEcP = fmtNum(wqp.ecoli?.p_value_holistic ?? 0.4858, 3);
+
+  const glossaryHtml = GLOSSARY_GROUPS.map(
+    (grp) => `
+      <div class="hiw-glossary-group" data-glossary-group>
+        <h4 class="hiw-glossary-group-title">${esc(grp.title)}</h4>
+        <div class="hiw-glossary-grid">
+          ${grp.items
+            .map(
+              (item) => `
+              <div class="hiw-glossary-item" data-glossary-item="${esc((item.term + " " + item.def).toLowerCase())}">
+                <div class="hiw-glossary-term">${esc(item.term)}</div>
+                <p class="hiw-glossary-def">${esc(item.def)}</p>
+              </div>`
+            )
+            .join("")}
+        </div>
+      </div>`
+  ).join("");
 
   container.innerHTML = `
     <div class="doc-page hiw-page">
@@ -845,21 +1195,28 @@ export function renderHowItWorksPage(
         <h1 class="doc-title">How the Groundwater Model Works</h1>
         <p class="doc-subtitle">
           A two-part guide to the Teton County Water Explorer. <strong>Part I</strong> explains how underground water
-          and contaminant plumes move through Jackson Hole in plain English with diagrams. <strong>Part II</strong>
-          provides the governing equations, grid discretization, MODFLOW 6 parity benchmarks, adjoint inversion diagnostics,
-          and engineering limitations for hydrogeologists and environmental consultants.
+          and contaminant plumes move through Jackson Hole in plain English. <strong>Part II</strong> documents the
+          flow vectors, hydraulic gradients, transport mechanisms, full calibration residuals (including tail errors and
+          known weaknesses), why site-scale field measurements can differ from regional model outputs, and a searchable
+          glossary of hydrogeologic and regulatory terms.
         </p>
 
         <div class="hiw-jump-bar" role="navigation" aria-label="Page sections">
           <div class="hiw-jump-tabs">
             <button type="button" class="hiw-jump-btn is-primary" data-hiw-scroll="hiw-layperson">
-              Part I · Plain-English Guide
+              Part I · Plain English
             </button>
-            <button type="button" class="hiw-jump-btn" data-hiw-scroll="hiw-technical">
-              Part II · Technical Reference
+            <button type="button" class="hiw-jump-btn" data-hiw-scroll="hiw-flow-vectors">
+              Flow Vectors &amp; Gradients
             </button>
-            <button type="button" class="hiw-jump-btn" data-hiw-scroll="hiw-calibration-data">
-              Calibration Data by Pollutant
+            <button type="button" class="hiw-jump-btn" data-hiw-scroll="hiw-transport">
+              Transport Mechanisms
+            </button>
+            <button type="button" class="hiw-jump-btn" data-hiw-scroll="hiw-calibration">
+              Calibration &amp; Empirical Gaps
+            </button>
+            <button type="button" class="hiw-jump-btn" data-hiw-scroll="hiw-glossary">
+              Glossary
             </button>
           </div>
           <div class="hiw-jump-tabs">
@@ -867,7 +1224,7 @@ export function renderHowItWorksPage(
               Open 112-Year Explorer →
             </button>
             <button type="button" class="btn-link" data-hiw-wiki="methodology">
-              Calibration &amp; Sources
+              Data Audit &amp; Parity
             </button>
             <button type="button" class="btn-link" data-hiw-wiki="records">
               Public Records
@@ -981,20 +1338,20 @@ export function renderHowItWorksPage(
             </div>
             <div class="hiw-species-meta">Short-lived · WY Class I 0.5 mg/L</div>
             <p class="hiw-species-body">
-              Discharged from clay- and GCL-lined sewage lagoons with unverified liner integrity (and Jackson&rsquo;s pre-1978 Flat Creek outfall). Rapidly converts to nitrate
+              Seepage from clay- and geosynthetic-lined sewage lagoons with unverified liner integrity (and Jackson&rsquo;s pre-1978 Flat Creek outfall). Rapidly converts to nitrate
               when oxygen is present, so it stays tightly concentrated near the source.
             </p>
           </div>
           <div class="hiw-species-card">
             <div class="hiw-species-head">
               <span class="hiw-swatch" style="background:#8c2d52"></span>
-              <span class="hiw-species-name">Benzene / Fuel (LUST)</span>
+              <span class="hiw-species-name">Benzene / Fuel Tanks</span>
             </div>
             <div class="hiw-species-meta">Site-scale (70–470 ft) · EPA limit 5 ppb</div>
             <p class="hiw-species-body">
-              Leaks from underground fuel tanks (gas stations, maintenance yards). Naturally consumed by microbes in
-              oxygen-rich gravel (t½ = 7–12 d oxic; 32–40 d in O₂-depleted smear cores), keeping active plumes localized
-              unless construction dewatering pulls the smear zone.
+              Leaks from underground fuel tanks (gas stations, maintenance yards). Naturally broken down by microbes in
+              oxygen-rich gravel (half-life ~7–12 days; 32–40 days inside oxygen-depleted fuel cores), keeping active plumes
+              localized unless construction dewatering pulls water toward an excavation.
             </p>
           </div>
           <div class="hiw-species-card">
@@ -1033,12 +1390,12 @@ export function renderHowItWorksPage(
           </div>
           <div class="hiw-card is-accent-moss">
             <p class="hiw-card-kicker">Site-Scale Biodegradable Plumes</p>
-            <h4>Benzene / LUST (70–470 ft) &amp; E. coli Die-Off</h4>
+            <h4>Benzene / Fuel Tanks (70–470 ft) &amp; E. coli Die-Off</h4>
             <p class="doc-prose" style="margin:0;">
-              <strong>Benzene</strong> degrades rapidly in oxygenated gravel (t½ = 7–12 d; 32–40 d in O₂-depleted smear cores)
-              and <strong>E. coli</strong> dies off in weeks (t½ = 14 d). Active 2026 LUST benzene plumes stay tightly
+              <strong>Benzene</strong> breaks down rapidly in oxygenated gravel (half-life 7–12 days; 32–40 days in oxygen-depleted fuel cores)
+              and <strong>E. coli</strong> dies off in weeks (half-life ~14 days). Active 2026 leaking-tank benzene plumes stay tightly
               localized within <strong>67–468 ft (20.5–142.8 m)</strong> of confirmed releases (2.68 acres valley-wide &gt;5 ppb)
-              and are resolved at <strong>5–10 m site scale</strong> rather than smeared onto 100 m valley cells.
+              and are resolved at <strong>5–10 m site scale</strong> rather than smeared across 100 m regional blocks.
             </p>
           </div>
         </div>
@@ -1092,73 +1449,152 @@ export function renderHowItWorksPage(
            PART II — TECHNICAL REFERENCE FOR HYDROGEOLOGISTS & CONSULTANTS
            ================================================================= -->
       <div id="hiw-technical" class="hiw-part-banner is-tech">
-        <p class="hiw-part-kicker">Part II · Technical Specification for Hydrogeologists &amp; Environmental Consultants</p>
-        <h2 class="hiw-part-title">Numerical Formulation, MODFLOW 6 Parity, Adjoint Inversion &amp; RWPT Architecture</h2>
+        <p class="hiw-part-kicker">Part II · Technical Reference for Hydrogeologists &amp; Environmental Consultants</p>
+        <h2 class="hiw-part-title">Flow Vectors, Gradients, Transport Mechanisms, Calibration &amp; Field Limits</h2>
         <p class="hiw-part-sub">
-          Designed for practitioners familiar with <strong>MODFLOW 6</strong>, <strong>MT3D-USGS / MODPATH / RW3D</strong>,
-          <strong>PEST++</strong>, <strong>GMS</strong>, <strong>Visual MODFLOW Flex</strong>, or <strong>FEFLOW</strong>.
-          Every solver residual, parameter value, and validation metric below comes directly from our reproducible GPU scripts and verification JSON outputs.
+          Written in standard hydrogeology terms for practitioners familiar with <strong>MODFLOW 6</strong>,
+          <strong>MT3D-USGS / MODPATH</strong>, <strong>PEST++</strong>, and <strong>GMS / FEFLOW</strong>.
+          Every parameter, residual, and caveat below comes directly from the open Python modeling scripts and verification
+          files in this repository&mdash;including tail errors, non-significant correlations, and places where site-scale
+          empirical data should override this regional model.
         </p>
       </div>
 
-      <section class="doc-section">
-        <h3 class="doc-section-title">5. Software Equivalence &amp; Solver Architecture</h3>
+      <!-- SECTION 5: FLOW VECTORS & HYDRAULIC GRADIENTS -->
+      <section id="hiw-flow-vectors" class="doc-section">
+        <h3 class="doc-section-title">5. Flow Vectors, Hydraulic Gradients &amp; Velocity Fields</h3>
         <div class="hiw-kpi-strip num">
           <div class="hiw-kpi">
-            <div class="hiw-kpi-val">0.0014 ft</div>
-            <div class="hiw-kpi-lbl">L1 Wet MedAE vs. CPU MF6</div>
-            <div class="hiw-kpi-sub">0.43 mm median diff; 0.00000% MB</div>
+            <div class="hiw-kpi-val">1.8 ft/d</div>
+            <div class="hiw-kpi-lbl">Median Pore Velocity</div>
+            <div class="hiw-kpi-sub">p25 1.2 · p75 5.8 · p95 22.5 ft/d</div>
           </div>
           <div class="hiw-kpi">
-            <div class="hiw-kpi-val">3.84 ft</div>
+            <div class="hiw-kpi-val">0.0069</div>
+            <div class="hiw-kpi-lbl">JAC Airport Gradient</div>
+            <div class="hiw-kpi-sub">~36.5 ft/mi · 38.8 ft/d @ 224.6&deg;</div>
+          </div>
+          <div class="hiw-kpi">
+            <div class="hiw-kpi-val">4.05 ft</div>
             <div class="hiw-kpi-lbl">USGS Head MedAE (n=163)</div>
-            <div class="hiw-kpi-sub">Down from 6.66 ft via IFT adjoint K</div>
+            <div class="hiw-kpi-sub">MAE 7.9 · RMSE 32.7 · Bias &minus;3.1 ft</div>
           </div>
           <div class="hiw-kpi">
-            <div class="hiw-kpi-val">488 SPs</div>
-            <div class="hiw-kpi-lbl">1915 Q1 – 2036 Q4 Transient</div>
-            <div class="hiw-kpi-sub">256 historical + 232 modern/A-B</div>
-          </div>
-          <div class="hiw-kpi">
-            <div class="hiw-kpi-val">0.00%</div>
-            <div class="hiw-kpi-lbl">Sub-Model Fusion Drift</div>
-            <div class="hiw-kpi-sub">All 8 calibrated anchors preserved</div>
+            <div class="hiw-kpi-val">0.000%</div>
+            <div class="hiw-kpi-lbl">Water-Budget Error</div>
+            <div class="hiw-kpi-sub">488 quarterly periods (1915–2036)</div>
           </div>
         </div>
 
-        <figure class="hiw-figure">
-          <p class="hiw-figure-title">Figure 4 — End-to-End GPU Modeling Pipeline &amp; Industry Software Equivalence</p>
-          <div class="hiw-svg-wrap">${svgArchitectureEquivalenceDiagram()}</div>
-          <figcaption class="hiw-figcaption">
-            Rather than treating GPU execution as an approximation, Stage 1 solves the exact same 3D unconfined finite-volume
-            Newton-Raphson equations as <strong>USGS MODFLOW 6 (GWF)</strong> in IEEE <code>float64</code>, enabling exact
-            implicit-differentiation adjoint inversion (Stage 2) and multi-million-particle 3D RWPT transport (Stage 3) on a
-            single NVIDIA RTX PRO 5000 Blackwell workstation (peak transport VRAM <code>${esc(peakVram)} GiB</code>).
-          </figcaption>
-        </figure>
-      </section>
-
-      <section class="doc-section">
-        <h3 class="doc-section-title">6. Governing Equations &amp; 3D Spatial Discretization</h3>
         <p class="doc-prose">
-          The regional flow model is a structured 6-layer, 3D unconfined/convertible finite-volume grid covering the entire
-          Jackson Hole alluvial valley from Moose to Hoback Junction in <strong>NAD83 / UTM Zone 12N (EPSG:26912)</strong>.
+          The animated streamlines, hover speed readouts, and wellhead capture zones in the Explorer are all derived from
+          one underlying 3D groundwater flow solution (6 layers, 100 m horizontal grid, unconfined/convertible finite-volume
+          formulation equivalent to <strong>USGS MODFLOW 6</strong>). For every active cell and quarterly season, the flow
+          solver computes hydraulic head <em>h</em> (feet/meters above NAVD88 sea level), then derives three quantities:
         </p>
 
         <div class="hiw-eq-block">
-          <span class="hiw-eq-label">3D Unconfined Finite-Volume Flow (MODFLOW 6 NPF + STO + Newton-Raphson Equivalent)</span>
-          &nabla; &middot; [ K(x) &middot; s<sub>upw</sub>(h) &middot; &nabla;h ] + q<sub>RIV</sub>(h) + q<sub>GHB</sub>(h) + q<sub>RCH</sub> + q<sub>WEL</sub> = [ S<sub>y</sub> &middot; &part;s/&part;h + S<sub>s</sub> &middot; b &middot; s(h) ] &middot; (&part;h/&part;t)<br>
-          &bull; Smooth convertible saturation s(h) &isin; [s<sub>min</sub>=10<sup>&minus;4</sup>, 1], upstream-weighted horizontal conductance, harmonic vertical conductance.<br>
-          &bull; Solved per stress period in <code>float64</code> via damped Newton-Raphson (dh<sub>tol</sub> = 10<sup>&minus;4</sup> m, MB<sub>tol</sub> &lt; 0.05%) + preconditioned BiCGSTAB (rtol = 10<sup>&minus;8</sup>, h<sub>ref</sub> = 1900.0 m).
+          <span class="hiw-eq-label">From Hydraulic Head to Map Flow Vectors (3D Darcy&rsquo;s Law &rarr; Seepage Velocity)</span>
+          1. <strong>Hydraulic Gradient:</strong>&nbsp; i = &minus;&nabla;h &nbsp;(horizontal i<sub>h</sub> = &minus;&Delta;h/&Delta;L;&nbsp; vertical i<sub>v</sub> = &minus;&Delta;h/&Delta;z)<br>
+          2. <strong>Specific Discharge (Darcy Flux):</strong>&nbsp; q<sub>x</sub> = &minus;K<sub>h</sub> (&part;h/&part;x), &nbsp; q<sub>y</sub> = &minus;K<sub>h</sub> (&part;h/&part;y), &nbsp; q<sub>z</sub> = &minus;K<sub>v</sub> (&part;h/&part;z)<br>
+          3. <strong>Average Linear (Seepage) Velocity:</strong>&nbsp; v = q / n<sub>e</sub> &nbsp;(actual pore-water speed plotted on the map)<br>
+          &bull; Governing 3D flow balance: &nabla;&middot;[K(x)&middot;s(h)&middot;&nabla;h] + q<sub>RIV</sub>(h) + q<sub>GHB</sub>(h) + q<sub>RCH</sub> + q<sub>WEL</sub> = [S<sub>y</sub>&middot;&part;s/&part;h + S<sub>s</sub>&middot;b&middot;s(h)]&middot;(&part;h/&part;t), with horizontal-to-vertical anisotropy K<sub>h</sub>/K<sub>v</sub> = 9.0.
         </div>
 
-        <div class="hiw-eq-block">
-          <span class="hiw-eq-label">3D Lagrangian RWPT + Dual-Domain Markov IST + Zero-Variance Decay</span>
-          X(t + &Delta;t) = X(t) + [ v(X)/R + &nabla;&middot;D(v)/R ]&Delta;t + &radic;(2 D(v) &Delta;t / R) &middot; &xi;, &nbsp;&nbsp; &xi; ~ N(0, I<sub>3</sub>)<br>
-          &bull; Pore velocity v = q / n<sub>e</sub> interpolated trilinearly from face fluxes (q<sub>x</sub>, q<sub>y</sub>, q<sub>z</sub>); dry L1 terrace injections automatically route to deepest wet cell k<sub>wet</sub> (0 stalled particles).<br>
-          &bull; Continuous-Time Markov Immobile-Storage Tailing (IST): exact 2-state transition matrix between mobile and immobile gravel-matrix pockets (capacity ratio &beta;, exchange rate k<sub>im</sub>).<br>
-          &bull; Decaying species (NH<sub>3</sub>, Benzene, Pesticides, E. coli) use continuous zero-variance particle mass attenuation w<sub>i</sub> &larr; w<sub>i</sub> e<sup>&minus;&lambda;&Delta;t</sup> with fixed-lifetime FIFO ring-pools (&ge; 15 half-lives before slot reuse, &lt; 0.025% truncation error).
+        <figure class="hiw-figure">
+          <p class="hiw-figure-title">Figure 4 — Hydraulic Gradient, Darcy Flux vs. Seepage Velocity &amp; 3D Depth Shear</p>
+          <div class="hiw-svg-wrap">${svgFlowVectorsGradientsDiagram()}</div>
+          <figcaption class="hiw-figcaption">
+            <strong>Why seepage velocity exceeds Darcy flux:</strong> Water only moves through open pore space (effective
+            porosity <em>n<sub>e</sub></em> = 0.24–0.30 in gravel, 0.03–0.06 in fractured bedrock), so actual travel speed
+            <em>v = q / n<sub>e</sub></em> is 3.3&times; to 16&times; faster than bulk Darcy flux. Vertical head gradients
+            (<em>i<sub>v</sub></em>) push shallow plumes downward beneath losing rivers and lift them upward toward gaining
+            creeks and pumping wells.
+          </figcaption>
+        </figure>
+
+        <h4 style="margin:16px 0 8px 0;font-size:13.5px;color:var(--ink);">How the App&rsquo;s Three Velocity Products Differ</h4>
+        <p class="doc-prose">
+          Consultants inspecting the Explorer should note that three related velocity representations are used across
+          different views, and two explicit display/stability heuristics apply to the interactive map overlays:
+        </p>
+        <div class="hiw-table-wrap">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>Velocity Product</th>
+                <th>Where Used</th>
+                <th>How Vectors Are Computed</th>
+                <th>Important Simplifications / Heuristics</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><strong>1. Full 3D Transient Face Fluxes</strong><br><span class="micro-note">6 layers &times; 100 m &times; 488 quarters</span></td>
+                <td>112-year contaminant plume modeling &amp; 5 fine-grid sub-models</td>
+                <td>Exact 3D finite-volume cell-face Darcy fluxes (<em>q<sub>x</sub>, q<sub>y</sub>, q<sub>z</sub></em>) divided by zone <em>n<sub>e</sub></em>, trilinearly interpolated in 3D at every time step.</td>
+                <td>Quarterly (91.25-day) stress periods damp short May–June snowmelt stage spikes (~7&times; smaller swing than instantaneous peak-to-trough).</td>
+              </tr>
+              <tr>
+                <td><strong>2. 3-Depth Interactive Streamlines</strong><br><span class="micro-note">25 ft / 95 ft / 320 ft below ground</span></td>
+                <td>&ldquo;3D Flow&rdquo; animated streamlines &amp; depth-selectable capture zones</td>
+                <td>2026 annual-mean 3D pore velocities extracted at 25 ft (shallow L1), 95 ft (well zone L2), and 320 ft (deep L3–L5) below land surface.</td>
+                <td>Annual mean (not seasonal); cells where the water table sits deeper than 25 ft are masked dry on the shallow slice.</td>
+              </tr>
+              <tr>
+                <td><strong>3. 2D Transmissivity-Weighted Field</strong><br><span class="micro-note">Capture zones &amp; spill lab</span></td>
+                <td>2D flow readout, Point-Source Lab, and fallback capture-zone tracking</td>
+                <td>Transmissivity-weighted average of Layers 1–3 pore velocity (falling back to Layers 4–6 where shallow terraces are dry).</td>
+                <td><strong>Two explicit heuristics:</strong> (a) speeds above <code>65 ft/d</code> are softly capped toward <code>85 ft/d</code>; (b) upper mountain-flank cells where L1–L5 are dry rescale the Layer-6 residual vector to <code>0.15–1.8 ft/d</code> for foothill continuity.</td>
+              </tr>
+            </tbody>
+          </table>
         </div>
+
+        <h4 style="margin:16px 0 8px 0;font-size:13.5px;color:var(--ink);">Stream-Aquifer Exchange Budget &amp; Backward Capture-Zone Tracking</h4>
+        <div class="hiw-two-col">
+          <div class="hiw-card">
+            <p class="hiw-card-kicker">Modeled Steady-State River Exchange (Total Budget 2.75M m&sup3;/d)</p>
+            <h4>Losing (+) vs. Gaining (&minus;) Reaches</h4>
+            <div class="hiw-table-wrap" style="margin:6px 0 4px 0;">
+              <table class="data-table num" style="font-size:11.8px;">
+                <thead>
+                  <tr><th>River / Creek Reach</th><th>Net Flux (cfs)</th><th>Dominant Regime</th></tr>
+                </thead>
+                <tbody>
+                  <tr><td>Gros Ventre River</td><td>+103.0 cfs</td><td>Losing (recharges fan)</td></tr>
+                  <tr><td>Upper Snake (Moose–Wilson)</td><td>+39.6 cfs</td><td>Losing (river &rarr; gravel)</td></tr>
+                  <tr><td>Lower Snake (Wilson–Hoback)</td><td>&minus;395.4 cfs</td><td>Strongly gaining</td></tr>
+                  <tr><td>Fish Creek (West Bank)</td><td>&minus;195.0 cfs</td><td>Strongly gaining</td></tr>
+                  <tr><td>Upper Flat Creek</td><td>&minus;89.3 cfs</td><td>Net gaining (mixed cells)</td></tr>
+                  <tr><td>Hoback River</td><td>&minus;26.8 cfs</td><td>Gaining</td></tr>
+                  <tr><td>Lower Flat Creek (Jackson–SP)</td><td>&minus;11.9 cfs</td><td>Gaining</td></tr>
+                </tbody>
+              </table>
+            </div>
+            <p class="micro-note">Positive = river water infiltrating into aquifer; negative = groundwater discharging into stream. Individual river cells can locally differ from reach totals depending on riverbed elevation vs. adjacent water table.</p>
+          </div>
+          <div class="hiw-card">
+            <p class="hiw-card-kicker">Upgradient Capture-Zone Engine</p>
+            <h4>How 1-, 5- &amp; 15-Year Capture Zones Are Traced</h4>
+            <ul>
+              <li><strong>Backward particle tracking:</strong> Releases a fan of virtual particles around the clicked well and steps backward in time along <code>(&minus;v<sub>x</sub>, &minus;v<sub>y</sub>)</code> using 2nd-order Runge-Kutta integration plus transverse lateral dispersion.</li>
+              <li><strong>Depth presets:</strong> Uses the 25 ft, 95 ft, or 320 ft velocity slice so shallow vs. deep wells reflect depth-dependent direction and speed differences.</li>
+              <li><strong>What it omits:</strong> Uses the 2026 annual-mean horizontal field without adding a custom local pumping cone of depression (so high-capacity municipal wells or construction dewatering pull a wider capture envelope than the ambient regional trace).</li>
+            </ul>
+          </div>
+        </div>
+      </section>
+
+      <!-- SECTION 6: GRID, HYDRAULIC ZONES & BOUNDARIES -->
+      <section id="hiw-grid-zones" class="doc-section">
+        <h3 class="doc-section-title">6. 3D Grid Discretization, 9 Hydraulic Zones &amp; Boundary Conditions</h3>
+        <p class="doc-prose">
+          The regional flow grid covers the Jackson Hole alluvial basin and surrounding foothill recharge flanks from
+          Moose to Hoback Junction in <strong>NAD83 / UTM Zone 12N (EPSG:26912)</strong>: <code>6 layers &times; 490 rows &times; 355 columns</code>
+          at <strong>100 m &times; 100 m</strong> horizontal spacing (35.5 km &times; 49.0 km), with <strong>128,147 active cells per layer</strong>
+          (<strong>768,882 active 3D cells</strong>) spanning elevations from <strong>1,768 m to 2,760 m</strong> (5,800–9,056 ft).
+        </p>
 
         <div class="hiw-table-wrap">
           <table class="data-table num">
@@ -1174,235 +1610,445 @@ export function renderHowItWorksPage(
             <tbody>
               <tr>
                 <td><strong>L1</strong></td>
-                <td>Shallow water-table alluvium, hyporheic river exchange (RIV), shallow wells &amp; vadose interface</td>
+                <td>Shallow water-table alluvium, river-aquifer exchange (RIV), shallow wells &amp; vadose interface</td>
                 <td>28.0 m (91.9 ft)</td>
                 <td>18.0 – 59.2 m</td>
-                <td>77,770</td>
+                <td>128,147</td>
               </tr>
               <tr>
                 <td><strong>L2</strong></td>
-                <td>Upper-middle drinking-water gravel (primary WSEO domestic &amp; JAC monitoring screen zone)</td>
+                <td>Upper-middle drinking-water gravel (primary WSEO domestic &amp; JAC monitoring well screens)</td>
                 <td>15.0 m (49.2 ft)</td>
                 <td>15.0 m uniform</td>
-                <td>77,770</td>
+                <td>128,147</td>
               </tr>
               <tr>
                 <td><strong>L3</strong></td>
-                <td>Lower drinking-water gravel &amp; municipal production screen horizon (Town / deep domestic)</td>
+                <td>Lower drinking-water gravel &amp; municipal production screen horizon</td>
                 <td>20.0 m (65.6 ft)</td>
                 <td>20.0 m uniform</td>
-                <td>77,770</td>
+                <td>128,147</td>
               </tr>
               <tr>
                 <td><strong>L4</strong></td>
                 <td>Intermediate glacial outwash / deep underflow beneath river channels</td>
                 <td>35.0 m (114.8 ft)</td>
                 <td>35.0 m uniform</td>
-                <td>77,770</td>
+                <td>128,147</td>
               </tr>
               <tr>
                 <td><strong>L5</strong></td>
                 <td>Deep alluvial trough fill (thickens in central Snake River graben)</td>
                 <td>45.0 m (147.6 ft)</td>
                 <td>45.0 – 144.8 m</td>
-                <td>77,770</td>
+                <td>128,147</td>
               </tr>
               <tr>
                 <td><strong>L6</strong></td>
                 <td>Basal cobble / fractured bedrock floor transition</td>
                 <td>80.0 m (262.5 ft)</td>
                 <td>80.0 m uniform</td>
-                <td>77,770</td>
+                <td>128,147</td>
               </tr>
             </tbody>
           </table>
         </div>
-        <p class="micro-note">
-          <strong>Domain Footprint:</strong> <code>6 &times; 490 &times; 355</code> = 1,043,700 structured cells (<strong>466,620 active 3D cells</strong>;
-          100 m &times; 100 m horizontal resolution; UTM 12N X: 504,550–539,950 m, Y: 4,788,050–4,836,950 m; 35.5 km &times; 49.0 km).
-        </p>
-      </section>
 
-      <section class="doc-section">
-        <h3 class="doc-section-title">7. Hydraulic Parameterization, Boundary Conditions &amp; 1915–2036 Forcing</h3>
-        <div class="hiw-two-col">
-          <div class="hiw-card">
-            <p class="hiw-card-kicker">9-Zone Hydraulic Prior (Before Adjoint &Delta;log K)</p>
-            <h4>Calibrated Base K<sub>h</sub> &amp; Anisotropy (K<sub>h</sub> / K<sub>v</sub> = 9.0)</h4>
-            <ul>
-              <li><strong>Zone 1 (Snake River Alluvium):</strong> 300 m/d</li>
-              <li><strong>Zone 2 (Fish Creek / West Bank Alluvium):</strong> 240 m/d</li>
-              <li><strong>Zone 3 (Gros Ventre Alluvial Fan):</strong> 105 m/d</li>
-              <li><strong>Zone 4 (Older Glacial / Terrace Gravel):</strong> 65 m/d</li>
-              <li><strong>Zone 5 (Colluvium / Glacial Till, n<sub>e</sub>=0.10):</strong> 14 m/d</li>
-              <li><strong>Zone 6 (Fine-Grained / Low-K Terrace):</strong> 1.6 m/d</li>
-              <li><strong>Zone 7 (JAC Glaciofluvial Apron):</strong> 780 m/d (L1 &times;0.08, deep &times;0.012)</li>
-              <li><strong>Zone 8 (Snake Paleochannel):</strong> 415 m/d</li>
-              <li><strong>Zone 9 (W. Gros Ventre Butte Bedrock):</strong> 0.30 m/d <em>(hard-pinned: &Delta;log K = 0.0)</em></li>
-            </ul>
-          </div>
-          <div class="hiw-card">
-            <p class="hiw-card-kicker">Boundary Packages &amp; Historical Hydrology</p>
-            <h4>RIV, GHB, RCH, WEL &amp; Dam-Immune Regression</h4>
-            <ul>
-              <li><strong>RIV (2,401 cells):</strong> Snake Upper (c=0.9), Snake Lower (2.6), Fish Ck (3.2), Flat Ck (2.6), Gros Ventre (0.9), Hoback (1.4). Pre-levee 1915–1958 conductance smoothly ramps across the 1959–1964 USACE 24.5-mi levee construction.</li>
-              <li><strong>GHB (980 cells):</strong> 490 northern inflow + 490 southern outflow head-dependent boundaries.</li>
-              <li><strong>RCH:</strong> Base 0.00024 m/d + 0.60 orographic boost + 0.0030 m/d irrigation return flow, scaled quarterly.</li>
-              <li><strong>WEL:</strong> Municipal pumping (incl. West Snow King &minus;538 gpm), Elk Refuge, TVWSD (1969+) &amp; APWSD (1972+) Class V UICs.</li>
-              <li><strong>1915–1978 Forcing:</strong> Uses 1,467 monthly USGS Moran (13011000) + 891 Alpine (13022500) + 600 Flat Ck (13018750) records. Tributaries &amp; recharge use per-quarter log-power regression on unregulated intervening runoff <code>Q<sub>interv</sub> = max(Q<sub>13022500</sub> &minus; Q<sub>13011000</sub>, 10 cfs)</code> (R<sup>2</sup> = 0.82–0.996), preventing pre-1960 Jackson Lake Dam winter-shutoff bias. 1927 Q2 Kelly Flood adds +0.83 m Gros Ventre stage pulse.</li>
-            </ul>
-          </div>
-        </div>
-      </section>
-
-      <section class="doc-section">
-        <h3 class="doc-section-title">8. Solver Verification, Adjoint Inversion &amp; Calibration Benchmarks</h3>
+        <h4 style="margin:16px 0 8px 0;font-size:13.5px;color:var(--ink);">9-Zone Hydraulic Property Prior (Before Spatial-K Calibration)</h4>
         <p class="doc-prose">
-          Instead of finite-difference PEST Jacobian matrices (which scale with the number of pilot points), we differentiate
-          through the converged Newton-Raphson residual using the <strong>Implicit Function Theorem (IFT)</strong>:
-          solving one linear adjoint system <code>J<sup>T</sup>&lambda; = &part;L/&part;h</code> gives the exact gradient with
-          respect to all <strong>466,620</strong> active 3D cells simultaneously. Regularization uses 3D Tikhonov smoothing
-          (<code>&lambda;<sub>h</sub> = 25.0</code>, <code>&lambda;<sub>v</sub> = 8.0</code>, <code>&lambda;<sub>0</sub> = 1.5</code>)
-          across 65 Adam steps, keeping <code>&Delta;log K &isin; [&minus;1.153, +1.160]</code> (std = 0.469).
+          Mapped directly from WSGS 1:24k/1:100k surficial and 1:500k bedrock geology plus published USGS studies
+          (Wright 2013; Nelson 1992). All zones use a vertical anisotropy ratio of <strong>K<sub>h</sub> / K<sub>v</sub> = 9.0</strong>.
+          During Stage 2 calibration, cell-by-cell conductivity is smoothly adjusted around these priors (bounded within
+          &plusmn;1.14 in natural log space, i.e., ~0.32&times; to 3.1&times;), except Zone 9 bedrock buttes which stay strictly locked.
         </p>
 
         <div class="hiw-table-wrap">
           <table class="data-table num">
             <thead>
               <tr>
-                <th>Verification / Calibration Benchmark</th>
-                <th>Prior / Reference</th>
-                <th>Post-Inversion / Achieved</th>
-                <th>Status</th>
+                <th>Zone</th>
+                <th>Hydrogeologic Unit (WSGS Mapping)</th>
+                <th>Prior K<sub>h</sub> (m/d)</th>
+                <th>Prior K<sub>h</sub> (ft/d)</th>
+                <th>Porosity n<sub>e</sub></th>
+                <th>Specific Yield S<sub>y</sub></th>
+                <th>Vadose v<sub>vad</sub> (m/d)</th>
               </tr>
             </thead>
             <tbody>
               <tr>
-                <td><strong>GPU FV vs. CPU MODFLOW 6 (SP1 Parity)</strong></td>
-                <td>CPU <code>mf6</code> gwf6 (2,690,465 m&sup3;/d)</td>
-                <td>L1 wet MedAE <strong>0.0014 ft</strong> · USGS 0.0016 ft · WSEO 0.0009 ft</td>
-                <td><span class="hiw-pill hiw-pill-pass">PASS</span></td>
+                <td><strong>1</strong></td>
+                <td>Coarse Snake River Alluvium / Outwash (<em>Qal, Qag, Qa, Qao</em>)</td>
+                <td>300</td>
+                <td>984</td>
+                <td>0.28</td>
+                <td>0.26</td>
+                <td>0.80</td>
               </tr>
               <tr>
-                <td><strong>IFT Adjoint Gradient Gate (5 random 3D cells)</strong></td>
-                <td>Central finite difference (&epsilon; = 10<sup>&minus;4</sup>)</td>
-                <td>Transpose err <code>3.92e-16</code> · Max FD rel. error <strong>0.0%</strong></td>
-                <td><span class="hiw-pill hiw-pill-pass">PASS</span></td>
+                <td><strong>2</strong></td>
+                <td>Floodplain / Overbank Alluvium (<em>Qfp, Qal2, Qac</em>)</td>
+                <td>240</td>
+                <td>787</td>
+                <td>0.26</td>
+                <td>0.24</td>
+                <td>0.80</td>
               </tr>
               <tr>
-                <td><strong>Volumetric Mass Balance (488 Transient SPs)</strong></td>
-                <td>&lt; 0.05% inc. &amp; cum. gate</td>
-                <td>Max |inc MB| = <strong>0.00000%</strong> · Max |cum MB| = <strong>0.00000%</strong></td>
-                <td><span class="hiw-pill hiw-pill-pass">PASS</span></td>
+                <td><strong>3</strong></td>
+                <td>Alluvial Fan &amp; Terrace Gravel (<em>Qtg, Qf, Qaf</em>)</td>
+                <td>105</td>
+                <td>344</td>
+                <td>0.24</td>
+                <td>0.22</td>
+                <td>0.80</td>
               </tr>
               <tr>
-                <td><strong>USGS Head Calibration (n = 163; 128 train / 35 held-out)</strong></td>
-                <td>MedAE 6.66 ft (val 6.17 ft)</td>
-                <td>MedAE <strong>3.84 ft</strong> (held-out val <strong>4.84 ft</strong>; bias &minus;1.54 ft)</td>
-                <td><span class="hiw-pill hiw-pill-pass">IMPROVED</span></td>
+                <td><strong>4</strong></td>
+                <td>Glacial Drift, Moraine &amp; Loess (<em>Qg, Qgm, Ql, Qgt</em>)</td>
+                <td>65</td>
+                <td>213</td>
+                <td>0.18</td>
+                <td>0.16</td>
+                <td>0.30</td>
               </tr>
               <tr>
-                <td><strong>WSEO Well Head Calibration (n = 3,460; 745 held-out)</strong></td>
-                <td>MedAE 8.29 ft (val 8.96 ft)</td>
-                <td>MedAE <strong>6.41 ft</strong> (held-out val <strong>7.82 ft</strong>)</td>
-                <td><span class="hiw-pill hiw-pill-pass">IMPROVED</span></td>
+                <td><strong>5</strong></td>
+                <td>Colluvium, Landslide &amp; Tertiary Basin Fill (<em>Qls, Qc, Tte, Tcd</em>)</td>
+                <td>14</td>
+                <td>46</td>
+                <td>0.12</td>
+                <td>0.10</td>
+                <td>0.15</td>
               </tr>
               <tr>
-                <td><strong>1978 Q4 &rarr; 1979 Q1 Flow Seam (Half 1 &rarr; Half 2)</strong></td>
-                <td>Seasonal Q4&rarr;Q1 baseline 0.78 m</td>
-                <td>Wet L1 median |&Delta;h| = <strong>${esc(seamMedM)} m</strong> (mean ${esc(seamMeanM)} m)</td>
-                <td><span class="hiw-pill hiw-pill-pass">SMOOTH</span></td>
+                <td><strong>6</strong></td>
+                <td>Fractured Sedimentary / Paleozoic Bedrock (<em>Mm, Dd, IPt, Pzs</em>)</td>
+                <td>1.6</td>
+                <td>5.2</td>
+                <td>0.06</td>
+                <td>0.03</td>
+                <td>0.15</td>
               </tr>
               <tr>
-                <td><strong>JAC Airport Gradient &amp; Velocity (JH-1 &rarr; JH-3)</strong></td>
-                <td>USGS SIR 2013-5184 (32–40 ft/d, SSW)</td>
-                <td>Grad <strong>0.00676</strong> · L2 vel <strong>37.9 ft/d</strong> · Azimuth <strong>222.8&deg;</strong></td>
-                <td><span class="hiw-pill hiw-pill-pass">CALIBRATED</span></td>
+                <td><strong>7</strong></td>
+                <td>JAC Pinedale Glacial Outwash Terrace (Wright 2013; L1 &times;0.08, L3 till &times;0.012)</td>
+                <td>780</td>
+                <td>2,559</td>
+                <td>0.30</td>
+                <td>0.30</td>
+                <td>1.00</td>
+              </tr>
+              <tr>
+                <td><strong>8</strong></td>
+                <td>West Bank / Fish Creek Alluvium (Nelson 1992)</td>
+                <td>415</td>
+                <td>1,362</td>
+                <td>0.28</td>
+                <td>0.26</td>
+                <td>0.80</td>
+              </tr>
+              <tr>
+                <td><strong>9</strong></td>
+                <td>Bedrock Buttes (W/E GV Butte, Blacktail, Snow King; L2–L6, <em>locked</em>)</td>
+                <td>0.30</td>
+                <td>1.0</td>
+                <td>0.03</td>
+                <td>0.03</td>
+                <td>0.15</td>
               </tr>
             </tbody>
           </table>
         </div>
 
-        <h4 style="margin:18px 0 8px 0;font-size:13.5px;color:var(--ink);">Multi-Scale Transport Parameters &amp; Zero-Dilution Sub-Model Fusion</h4>
+        <div class="hiw-note-box">
+          <strong>Boundary Conditions &amp; 1915–2036 Hydrologic Forcing:</strong>
+          <strong>Rivers (2,459 RIV cells)</strong> across 7 reaches use stage hydrographs anchored to USGS gauges
+          (<code>13011000</code> Moran, <code>13022500</code> Alpine, <code>13013650</code> Moose, <code>13018750</code> Flat Ck,
+          <code>13016450</code> Fish Ck, <code>13015000</code> Gros Ventre, <code>13019500</code> Hoback), with pre-1959
+          conductance ramping smoothly across the 1959–1964 USACE levee construction and an explicit +0.83 m stage pulse for the
+          1927 Q2 Kelly Flood. <strong>Valley inflow/outflow (136 GHB cells)</strong> specifies head-dependent flow at the northern
+          (116 cells) and southern (20 cells) basin necks. <strong>Recharge (RCH)</strong> combines base precipitation
+          (<code>0.00024 m/d</code>), a <code>0.60</code> orographic mountain-flank boost, and <code>0.0030 m/d</code> seasonal
+          irrigation seepage (8,550 irrigated cells). <strong>Wells (WEL)</strong> include Town of Jackson municipal wells
+          (incl. West Snow King at &minus;538 gpm), Elk Refuge wells, and Teton Village / Aspens Class V injection wells.
+          For 1915–1978, tributary stages and recharge are reconstructed from unregulated intervening runoff
+          <code>Q<sub>interv</sub> = max(Q<sub>Alpine</sub> &minus; Q<sub>Moran</sub>, 10 cfs)</code> (R<sup>2</sup> = 0.82–0.996)
+          to prevent Jackson Lake Dam winter-release bias.
+        </div>
+      </section>
+
+      <!-- SECTION 7: CONTAMINANT TRANSPORT MECHANISMS -->
+      <section id="hiw-transport" class="doc-section">
+        <h3 class="doc-section-title">7. Contaminant Transport Mechanisms</h3>
         <p class="doc-prose">
-          Five high-priority corridors are simulated at finer grid resolution (10–50 m) with specialized reaction kinetics&mdash;distinguishing
-          <strong>valley-scale persistent plumes</strong> (PFAS, Nitrate) from <strong>site-scale biodegradable plumes</strong>
-          (5–10 m dual-regime Domenico Benzene / LUST + 10 m downtown RWPT, and short-lived E. coli)&mdash;then fused into the
-          100 m valley grid via <strong>zero-dilution complement masking</strong> (pre-submodel bridge sources ramp smoothly
-          prior to sub-model start and fade to zero inside sub-model footprints from 1996 onward, guaranteeing exact
-          <code>0.00%</code> peak drift on all 8 calibrated anchors).
+          Once the 3D velocity field is solved, contaminant transport is simulated with 3D <strong>Random-Walk Particle Tracking (RWPT)</strong>
+          (conceptually equivalent to <strong>MODPATH + RW3D / MT3D-USGS</strong> without grid-based numerical dispersion), paired
+          with a 5–10 m analytical <strong>3D Domenico</strong> model for compact fuel-tank benzene plumes. Every dissolved chemical
+          is governed by six explicit physical and biogeochemical mechanisms:
         </p>
+
+        <div class="hiw-eq-block">
+          <span class="hiw-eq-label">3D Advection–Dispersion–Retardation–Decay &amp; Dual-Domain Tailing</span>
+          X(t + &Delta;t) = X(t) + [ v(X)/R + &nabla;&middot;D(v)/R ]&Delta;t + &radic;(2 D(v) &Delta;t / R) &middot; &xi;, &nbsp;&nbsp; &xi; ~ N(0, I<sub>3</sub>)<br>
+          &bull; <strong>Scale-dependent dispersivity (Xu &amp; Eckstein 1995):</strong> &alpha;<sub>L</sub> = 0.83 (log<sub>10</sub> L)<sup>2.414</sup> clamped to 2.5–22.0 m; transverse horizontal &alpha;<sub>TH</sub> = 0.12 &alpha;<sub>L</sub>; vertical &alpha;<sub>TV</sub> = 0.012 &alpha;<sub>L</sub>.<br>
+          &bull; <strong>First-order decay / biodegradation:</strong> particle solute mass decays continuously via w(t + &Delta;t) = w(t)&middot;e<sup>&minus;&lambda;&Delta;t</sup> (with &lambda; = ln 2 / t<sub>1/2</sub>).
+        </div>
+
+        <div class="hiw-three-col">
+          <div class="hiw-card is-accent-river">
+            <p class="hiw-card-kicker">1. Advection &amp; Dispersion</p>
+            <h4>Pore-water movement &amp; spreading</h4>
+            <p>
+              Particles ride the trilinearly interpolated 3D seepage velocity <code>v = q / n<sub>e</sub></code> and spread
+              longitudinally, laterally, and vertically according to scale-dependent gravel dispersivity
+              (<code>&alpha;<sub>L</sub> = 2.5–22 m</code>; <code>5.0 m</code> in 25 m Hoback shale) plus molecular diffusion.
+            </p>
+          </div>
+          <div class="hiw-card is-accent-amber">
+            <p class="hiw-card-kicker">2. Sorption &amp; Dual-Domain Tailing</p>
+            <h4>Retardation (R) &amp; slow silt bleed-out</h4>
+            <p>
+              Sorption slows travel by <code>1/R</code> (nitrate 1.0, PFAS 1.4, benzene 1.6–2.0). For PFAS and nitrate, a
+              two-state mobile/immobile exchange (capacity ratio <code>&beta;</code>, rate <code>k<sub>im</sub></code>)
+              captures solute diffusing into fine silt lenses and bleeding back out for years after source shutoff.
+            </p>
+          </div>
+          <div class="hiw-card is-accent-moss">
+            <p class="hiw-card-kicker">3. Reactions &amp; Vadose Filtration</p>
+            <h4>Biodegradation, nitrification &amp; soil lag</h4>
+            <p>
+              Nitrate is conservative in oxic gravel (with wetland denitrification in South Park); ammonia nitrifies to
+              nitrate; benzene switches from fast oxic decay (7–12 d) to slower oxygen-depleted core decay (32–40 d);
+              <em>E. coli</em> decays (14 d) and attenuates exponentially through unsaturated soil (<code>exp(&minus;d<sub>vad</sub>/4 ft)</code>).
+            </p>
+          </div>
+        </div>
 
         <div class="hiw-table-wrap">
           <table class="data-table num">
             <thead>
               <tr>
-                <th>Species</th>
-                <th>Transport Kinetics &amp; Pool</th>
-                <th>Nested Fine Sub-Model</th>
-                <th>2026 Calibrated Anchor</th>
-                <th>Fused Drift</th>
+                <th>Contaminant</th>
+                <th>Retardation (R)</th>
+                <th>Decay / Reaction Kinetics</th>
+                <th>Dual-Domain Tailing &amp; Vadose</th>
+                <th>Nested Fine-Grid Model</th>
               </tr>
             </thead>
             <tbody>
               <tr>
                 <td><strong>Nitrate (NO<sub>3</sub>-N)</strong></td>
-                <td>Conservative (k=0), weak IST (&beta;=0.08 valley / &beta;=0.12 Hoback shale), &Delta;t=10 d (2 d Hoback), 2.1M valley particles</td>
-                <td>50 m Fish Creek (2.4M, source-tagged) + 50 m South Park (2.4M, 6-tag coupled N, WT-relative L1/WS) + 25 m Hoback Junction (1.2M, 4-layer Qf/Qls 8–12 m bench over fractured Cretaceous Aspen &amp; Bear River Shales, 1955–2036)</td>
-                <td>FC excess <strong>4.633 mg/L</strong><br>SP peak <strong>17.27 L1 / 14.65 WS mg/L</strong><br>HB CSM <strong>22.84 L1 / 16.59 WS</strong> (&minus;90% in 2036B)</td>
-                <td><strong>0.00%</strong></td>
+                <td>1.0 (conservative)</td>
+                <td>No decay in oxic gravel; explicit 18.2% wetland denitrification in SE South Park</td>
+                <td>Weak matrix tailing (&beta;=0.08 valley, &beta;=0.12 Hoback shale, k<sub>im</sub>=1/365 d<sup>&minus;1</sup>); ~3.8 yr vadose lag in South Park drift</td>
+                <td>50 m Fish Creek; 50 m South Park (coupled N); 25 m Hoback Junction (4-layer gravel over fractured Aspen/Bear River shale)</td>
               </tr>
               <tr>
                 <td><strong>PFAS (PFOA/PFOS)</strong></td>
-                <td>R = 1.4, exact Continuous-Time Markov IST, strictly 0.0 before 1979</td>
-                <td>50 m JAC Airport 3D RWPT + IST (11/11 JAC wells verified vs. USGS/JAC)</td>
-                <td>JAC L1 peak <strong>122.5 ppt</strong></td>
-                <td><strong>0.00%</strong></td>
+                <td>1.4</td>
+                <td>Non-degrading (k = 0); surface release strictly 0 before 1979 &amp; halted Oct 2023</td>
+                <td>Dual-domain gravel/silt tailing (k<sub>im</sub>=0.00137 d<sup>&minus;1</sup>, ~2 yr exchange) + air-water interface vadose retention (12%, 3 yr t<sub>1/2</sub>)</td>
+                <td>50 m Jackson Hole Airport 3D plume (verified against 11 JAC monitoring wells)</td>
               </tr>
               <tr>
                 <td><strong>Ammonia (NH<sub>3</sub>-N)</strong></td>
-                <td>k = 0.025 d<sup>&minus;1</sup>, FIFO ring-pool (700k, 1,000 d = 36 t<sub>1/2</sub>)</td>
-                <td>50 m South Park Markov NH<sub>4</sub><sup>+</sup>&rarr;NO<sub>3</sub><sup>&minus;</sup> + SE WGFD denitrification (18.2% removed; 0.0% stoich. err; distinct WS &ne; L1 screen weighting)</td>
-                <td>WWTP peak <strong>4.85 L1 / 3.17 WS mg/L</strong></td>
-                <td><strong>0.00%</strong></td>
+                <td>1.0–1.4</td>
+                <td>Aerobic nitrification k = 0.025 d<sup>&minus;1</sup> (t<sub>1/2</sub> &approx; 28 d); coupled mass-conserving NH<sub>4</sub><sup>+</sup>&rarr;NO<sub>3</sub><sup>&minus;</sup> in South Park</td>
+                <td>None (short-lived near source; distinct shallow vs. well-screen vertical weighting)</td>
+                <td>50 m South Park Town WWTP lagoons &amp; WGFD wetlands</td>
               </tr>
               <tr>
-                <td><strong>Benzene / LUST</strong></td>
-                <td>Site-scale dual-regime 3D Domenico (5–10 m, b<sub>mix</sub> = 2.5 m, t<sub>1/2</sub> = 7–8 d oxic / 32–35 d core, 0.5 &micro;g/L EPA 524.2 RL); 6 Open LUSTs (20.5–142.8 m), 46 Resolved shut off at NFA, 17 compliant USTs = point inventory only (0 plume)</td>
-                <td>10 m Downtown Jackson 375 N. Cache (1.0M RWPT, &Delta;t=1 d, b<sub>mix</sub>=2.5 m, t<sub>1/2</sub>=12/40 d, 44.0 g/d, 150/400 GPM dewatering)</td>
-                <td>S0 <strong>356.3 ppb</strong> (230 m · WSK ND)<br>S1 40.8 (sump 46.1) · S2 15.9 (sump 18.4)</td>
-                <td><strong>0.00%</strong></td>
+                <td><strong>Benzene / Fuel</strong></td>
+                <td>1.6 (alluvium)<br>2.0 (till/bedrock)</td>
+                <td>Dual-regime biodegradation: t<sub>1/2</sub> = 7–12 d in oxic fringe; 32–40 d inside O<sub>2</sub>-depleted smear core (&gt;250 ppb)</td>
+                <td>Shallow LNAPL smear mixing thickness b<sub>mix</sub> = 2.5 m; 46 resolved sites shut off at closure date; 17 compliant USTs = 0 plume</td>
+                <td>10 m Downtown Jackson (375 N. Cache St., 0/150/400 GPM dewatering) + 5–10 m analytical 3D Domenico for 6 open releases</td>
               </tr>
               <tr>
                 <td><strong>Pesticides / Turf</strong></td>
-                <td>t<sub>1/2</sub> = 180 d, FIFO ring-pool (1.05M, 20.3 t<sub>1/2</sub>), strictly 0.0 before 1946; &minus;50% at 1972 DDT ban</td>
-                <td>100 m valley grid; 5 golf courses at exact opening years (1964–2009) + Walton Ranch VRP</td>
-                <td>Walton VRP <strong>6.07 ppb</strong> (2036B: 1.42)</td>
-                <td>—</td>
+                <td>1.5–2.0 (screening)</td>
+                <td>Lumped first-order t<sub>1/2</sub> = 180 d; strictly 0 before 1946; &minus;50% at 1972 DDT ban</td>
+                <td>Root-zone leaching proxies (golf courses turn on at documented opening years 1964–2009)</td>
+                <td>100 m regional screening grid + Walton Ranch VRP footprint</td>
               </tr>
               <tr>
-                <td><strong>E. coli Risk</strong></td>
-                <td>t<sub>1/2</sub> = 14 d, &Delta;t = 2 d Q3 72-d bursts (240k/burst), vadose attenuation exp(&minus;d<sub>vad</sub>/4 ft)</td>
-                <td>100 m valley bursts (explicit 1919, 1977/78, 2009/10, 2025/26 causality) + Theis drawdown module</td>
-                <td>2025 WF <strong>0.0 CFU</strong><br>2026 WF <strong>950 CFU</strong></td>
-                <td>—</td>
+                <td><strong>E. coli Bacteria</strong></td>
+                <td>1.15–3.2 (by soil)</td>
+                <td>Rapid die-off t<sub>1/2</sub> = 14 d; late-summer 72-day vulnerability bursts (&Delta;t = 2 d)</td>
+                <td>Strong unsaturated filtration exp(&minus;d<sub>vad</sub>/4 ft); negligible where depth-to-water &gt; 15 ft unless direct wellhead pathway</td>
+                <td>100 m valley bursts + analytical Theis drawdown screening at Elk Refuge wellfield</td>
               </tr>
             </tbody>
           </table>
         </div>
+
+        <p class="micro-note">
+          <strong>Fine-Grid Nesting Without Coarse-Cell Dilution:</strong> Where a 10–50 m local sub-model overlaps the 100 m
+          valley display grid, valley-grid background sources inside that footprint are masked off and the sub-model&rsquo;s
+          concentrations are mapped via peak-preserving pooling so hot-spot concentrations are not diluted across 100 m cells.
+          (Note: this makes mapped 100 m visual contours slightly wider than the native fine-grid plume area; always cite native
+          areas from the calibration tables.)
+        </p>
       </section>
 
-      <section id="hiw-calibration-data" class="doc-section">
-        <h3 class="doc-section-title">9. Calibration Data &amp; Primary Sources by Pollutant</h3>
+      <!-- SECTION 8: CALIBRATION & FULL RESIDUAL DIAGNOSTICS -->
+      <section id="hiw-calibration" class="doc-section">
+        <h3 class="doc-section-title">8. Calibration Process, Full Residual Diagnostics &amp; Pollutant Benchmarks</h3>
+        <figure class="hiw-figure">
+          <p class="hiw-figure-title">Figure 5 — End-to-End Modeling Pipeline &amp; Industry Software Equivalents</p>
+          <div class="hiw-svg-wrap">${svgArchitectureEquivalenceDiagram()}</div>
+          <figcaption class="hiw-figcaption">
+            The workflow mirrors standard consulting practice&mdash;a MODFLOW-6-equivalent 3D finite-volume flow solver,
+            two-stage regularized hydraulic conductivity calibration (analogous to PEST++ with pilot points), 3D Lagrangian
+            particle tracking with nested fine grids, and static browser visualization.
+          </figcaption>
+        </figure>
+
+        <div class="hiw-two-col">
+          <div class="hiw-card">
+            <p class="hiw-card-kicker">Stage 1 · Zonal Parameter Calibration</p>
+            <h4>23 physical parameters across geology, rivers &amp; recharge</h4>
+            <p>
+              First calibrated 9 zone horizontal conductivities (K<sub>1</sub>–K<sub>9</sub>), vertical anisotropy
+              (K<sub>h</sub>/K<sub>v</sub>), 6 reach riverbed conductance multipliers, recharge/irrigation rates, and
+              stream thalweg offsets (134 evaluations in USGS MODFLOW 6) against 163 USGS observation wells, 3,460 WSEO
+              static water levels, JAC airport gradient/velocity, and losing/gaining river fluxes.
+            </p>
+          </div>
+          <div class="hiw-card">
+            <p class="hiw-card-kicker">Stage 2 · Regularized Cell-by-Cell K Refinement</p>
+            <h4>Analogous to dense PEST++ pilot points with Tikhonov smoothing</h4>
+            <p>
+              Next refined hydraulic conductivity smoothly across all active 3D cells using exact adjoint gradients of
+              head error (55 optimization steps with 3D spatial smoothness penalties &lambda;<sub>h</sub>=25, &lambda;<sub>v</sub>=8,
+              &lambda;<sub>0</sub>=1.5), holding 20% of wells out as an independent spatial cross-validation set and keeping
+              bedrock buttes locked at 0.30 m/d.
+            </p>
+          </div>
+        </div>
+
+        <h4 style="margin:16px 0 8px 0;font-size:13.5px;color:var(--ink);">Full Hydraulic Head Calibration Residuals (Not Just Medians)</h4>
         <p class="doc-prose">
-          Not every pollutant has the same density of public lab tests in Teton County. Five corridors have direct
-          monitoring-well time series (<strong>Fish Creek</strong>, <strong>South Park</strong>, and <strong>Hoback Junction</strong>
-          for Nitrate/Ammonia; <strong>JAC Airport</strong> for PFAS; and <strong>Downtown Jackson</strong> for Benzene),
-          backed by <strong>128 mapped source pins</strong> (111 verified regulatory/monitoring pins &mdash; incl. 36 Class V UICs,
-          2 Hoback SWF/NOV commercial septics, 52 LUSTs, 7 VRPs, 6 WYPDES, 5 golf courses &mdash; plus 17 inventory-only open USTs),
-          while valley-wide <strong>Pesticides</strong> and historical pre-1957 septic loads rely more heavily on agency site
-          registries and literature screening rates. Below is the exact field data, agency provenance, and known data gap behind
-          each of the six modeled pollutants.
+          Median absolute error (MedAE) reflects typical valley-floor performance, while mean absolute error (MAE),
+          root-mean-square error (RMSE), and signed bias expose large foothill and perched-well outliers. All four metrics
+          are reported below for both the training set and the 20% spatially held-out validation wells:
+        </p>
+        <div class="hiw-table-wrap">
+          <table class="data-table num">
+            <thead>
+              <tr>
+                <th>Observation Dataset</th>
+                <th>Prior MedAE</th>
+                <th>Calibrated MedAE</th>
+                <th>Calibrated MAE</th>
+                <th>Calibrated RMSE</th>
+                <th>Mean Bias (Mod &minus; Obs)</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><strong>USGS NWIS Wells — All (n = 163)</strong></td>
+                <td>6.83 ft</td>
+                <td><strong>4.05 ft</strong></td>
+                <td>7.87 ft</td>
+                <td>32.72 ft</td>
+                <td>&minus;3.11 ft</td>
+              </tr>
+              <tr>
+                <td><strong>USGS NWIS Wells — 20% Holdout Validation (n = 35)</strong></td>
+                <td>5.12 ft</td>
+                <td><strong>4.73 ft</strong></td>
+                <td>8.10 ft</td>
+                <td>12.08 ft</td>
+                <td>&minus;1.52 ft</td>
+              </tr>
+              <tr>
+                <td><strong>WSEO Permitted Wells — All (n = 3,460)</strong></td>
+                <td>8.02 ft</td>
+                <td><strong>6.34 ft</strong></td>
+                <td>20.84 ft</td>
+                <td>65.27 ft</td>
+                <td>&minus;10.54 ft</td>
+              </tr>
+              <tr>
+                <td><strong>WSEO Permitted Wells — 20% Holdout Validation (n = 745)</strong></td>
+                <td>8.23 ft</td>
+                <td><strong>7.47 ft</strong></td>
+                <td>18.53 ft</td>
+                <td>55.86 ft</td>
+                <td>&minus;7.39 ft</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        <p class="micro-note">
+          <strong>Why RMSE and WSEO MAE are much larger than MedAE:</strong> WSEO driller static levels mix single-day
+          readings across 70+ years, perched foothill water tables, and steep valley-margin slopes where one 100 m cell spans
+          20–80 ft of surface relief. Negative mean bias indicates modeled water tables sit slightly below reported static
+          levels on average, especially along mountain flanks and alluvial fans.
+        </p>
+
+        <h4 style="margin:16px 0 8px 0;font-size:13.5px;color:var(--ink);">Valley-Wide Concentration &amp; Transient Diagnostics (Including Non-Significant Results)</h4>
+        <div class="hiw-table-wrap">
+          <table class="data-table num">
+            <thead>
+              <tr>
+                <th>Diagnostic Check</th>
+                <th>Observed Benchmark</th>
+                <th>Modeled Result</th>
+                <th>Interpretation</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><strong>JAC Airport Gradient &amp; Velocity (JH-1 &rarr; JH-3)</strong></td>
+                <td>USGS SIR 2013-5184 (32–40 ft/d, SSW)</td>
+                <td>Grad <strong>0.00691</strong> · L2 vel <strong>38.8 ft/d</strong> · Azimuth <strong>224.6&deg;</strong></td>
+                <td><span class="hiw-pill hiw-pill-pass">Calibrated</span></td>
+              </tr>
+              <tr>
+                <td><strong>JAC Seasonal Water-Table Swing (JH-1–JH-4)</strong></td>
+                <td>7.55–8.78 ft peak-to-trough</td>
+                <td>1.13–1.29 ft quarterly mean swing</td>
+                <td><span class="hiw-pill hiw-pill-warn">~7&times; Damped (Quarterly Avg)</span></td>
+              </tr>
+              <tr>
+                <td><strong>WQP Valley-Wide Nitrate-N (n = ${esc(wqpNo3N)} stations)</strong></td>
+                <td>Obs median 0.02–3.50 mg/L</td>
+                <td>Spearman &rho; = <strong>${esc(wqpNo3Rho)}</strong> (p = ${esc(wqpNo3P)}); mod 0.14–9.90 mg/L</td>
+                <td><span class="hiw-pill hiw-pill-tech">Directional Rank Match</span></td>
+              </tr>
+              <tr>
+                <td><strong>WQP Valley-Wide Ammonia (n = ${esc(wqpNh3N)} stations)</strong></td>
+                <td>Obs median 0.01–0.76 mg/L</td>
+                <td>Spearman &rho; = ${esc(wqpNh3Rho)} (p = ${esc(wqpNh3P)})</td>
+                <td><span class="hiw-pill hiw-pill-muted">Not Significant Valley-Wide</span></td>
+              </tr>
+              <tr>
+                <td><strong>WQP Valley-Wide E. coli (n = ${esc(wqpEcN)} stations)</strong></td>
+                <td>Obs median 0–162 CFU/100 mL</td>
+                <td>Spearman &rho; = ${esc(wqpEcRho)} (p = ${esc(wqpEcP)})</td>
+                <td><span class="hiw-pill hiw-pill-muted">Not Significant (Event-Driven)</span></td>
+              </tr>
+              <tr>
+                <td><strong>1978 Q4 &rarr; 1979 Q1 Historical Flow Seam</strong></td>
+                <td>Seasonal Q4&rarr;Q1 baseline 0.78 m</td>
+                <td>Wet L1 median |&Delta;h| = <strong>${esc(seamMedM)} m</strong> (mean ${esc(seamMeanM)} m)</td>
+                <td><span class="hiw-pill hiw-pill-pass">Continuous</span></td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <h4 id="hiw-calibration-data" style="margin:20px 0 8px 0;font-size:14px;color:var(--ink);">Calibration Data &amp; Known Data Gaps by Pollutant</h4>
+        <p class="doc-prose">
+          Public lab coverage varies dramatically across Teton County. Five corridors have direct monitoring-well time
+          series (<strong>Fish Creek</strong>, <strong>South Park</strong>, and <strong>Hoback Junction</strong> for
+          Nitrate/Ammonia; <strong>Jackson Hole Airport</strong> for PFAS; and <strong>Downtown Jackson</strong> for
+          Benzene), backed by <strong>128 mapped source pins</strong> (111 verified regulatory/monitoring pins plus 17
+          inventory-only compliant underground tank facilities). Valley-wide <strong>Pesticides</strong> and pre-1957
+          septic loading rely primarily on registries and screening proxies.
         </p>
 
         <div class="hiw-cal-list num">
@@ -1423,44 +2069,45 @@ export function renderHowItWorksPage(
                 <h5>Primary Data Sources</h5>
                 <p>
                   <strong>USGS SIR 2013-5172</strong> (Fish Creek nitrogen load &amp; well network) &amp; <strong>USGS GQ-1160 / GQ-705</strong>
-                  (Camp Davis &amp; Munger Mtn 1:24k geology); <strong>WDEQ Dec 2024 Hoback CSM</strong> (161-acre core: 77 county-permitted
-                  + 136 unknown-status septics = 213 systems); <strong>EPA SDWIS</strong> &amp; <strong>WYDEQ</strong> PWS compliance tests
-                  (Pub Place, O Bar B, Valley View); <strong>WQP</strong> (645 county stations); <strong>WYDEQ Class V UIC</strong>
-                  inventory (36 non-geothermal facilities, incl. TVWSD 1969+, APWSD 1972+, and coordinate-corrected <code>uic_13-021</code>
-                  at 9705 S Hwy 89) + <strong>2 Hoback commercial septic pins</strong> (<strong>Hoback RV Park NOV 6016-20</strong> &amp;
-                  <strong>Hoback Market SWF2016-0034</strong>, 1,700 gpd); <strong>WSEO</strong> well permits (5,847 total; 2,668 unsewered domestic); U.S. Census (1915–2026).
+                  (Camp Davis &amp; Munger Mtn 1:24k geology); <strong>WDEQ Dec 2024 Hoback Conceptual Site Model</strong>
+                  (161-acre core: 77 county-permitted + 136 unknown-status septics = 213 systems); <strong>EPA SDWIS</strong> &amp;
+                  <strong>WDEQ</strong> public water system tests (Pub Place, O Bar B, Valley View); <strong>WQP</strong>
+                  (645 stations); <strong>WDEQ Class V UIC</strong> inventory (36 non-geothermal facilities, incl. Teton Village 1969+,
+                  Aspens 1972+, and relocated <code>uic_13-021</code> at 9705 S Hwy 89) + <strong>2 Hoback commercial septic pins</strong>
+                  (Hoback RV Park Notice of Violation <code>6016-20</code> &amp; Hoback Market <code>SWF2016-0034</code>);
+                  <strong>WSEO</strong> well permits (5,847 total; 2,668 unsewered domestic). The valley 1915–2026 model (not these
+                  sub-model calibrations) places septic systems from the <strong>Teton County 2018 wastewater inventory</strong>
+                  (1,988 mapped septic systems + 283 unknown-type parcels, Nelson Engineering &amp; Alder Environmental).
                 </p>
               </div>
               <div class="hiw-cal-col">
-                <h5>Observed Data Used to Calibrate</h5>
+                <h5>Observed vs. Modeled Benchmarks</h5>
                 <p>
                   <strong>Fish Creek (50 m, 7 USGS wells):</strong> A-R1D-W1 (obs med 0.32 / max 4.3 mg/L vs. mod 0.20),
-                  A-Wck-W1 (0.33 vs. 0.28), Wilson-NE (0.38 vs. 0.33), TetonPines-N (0.23 vs. 0.22), A-R3D-W1, Resor-GW,
-                  ShootingStar-E, plus USGS watershed load budget (44,671 kg/yr total; 10,623 kg/yr added).<br>
-                  <strong>South Park (50 m, 6-tag WT-relative L1/WS):</strong> Water-table-relative <code>L1 (0–12 m)</code> and WSEO-weighted <code>WS</code> horizons eliminate thin-layer pinch-out artifacts (2026 peak <strong>17.27 L1 / 14.65 WS mg/L</strong>). Non-circular parcel-grounded loading tracks 30-yr <strong>Pub Place</strong> (WY5601258) rise
-                  (1995: 2.45 &rarr; 2014: 6.9 &rarr; 2023: 10.6 &rarr; Mar 2024: 14.8 mg/L vs. mod 13.54 cal / 14.50 in 2026; &lt;10 mg/L in 2031.1 &amp; 2.01 mg/L in 2036B across ~3.8 yr Zone-4 vadose lag),
-                  <strong>O Bar B</strong> (6.1 vs. 5.52), <strong>Valley View</strong> (6.4 vs. 4.17; sewered Melody Ranch ISD intercepting the upgradient unsewered S. Hwy 89 / SP Village plume),
-                  <strong>Old West Cabins</strong> (4.24 vs. 3.65 cal / 4.01 2026 at verified parcel 5755 S Hwy 89), <strong>USGS-432730110474601</strong> (3.5 mg/L May 2015 urban Flat Creek stormwater grab vs. 0.02 mod),
-                  and sewered <strong>Rafter J control</strong> (0.2 vs. 0.02 mg/L).<br>
-                  <strong>Hoback Junction (25 m, 4-layer fractured shale):</strong> Thin 8–12 m Q<sub>f</sub>/Q<sub>ls</sub> canyon bench
-                  over fractured Cretaceous <strong>Aspen &amp; Bear River Shales</strong> (K = 2.2–4.6 m/d, n<sub>e</sub> = 0.055–0.070,
-                  med yield 12 gpm, 59 ft DTW, 263&deg; westward flow into Snake–Hoback confluence). Calibrated to 161-acre CSM core
-                  (<strong>21.37 mg/L</strong> L1 / <strong>15.56 mg/L</strong> WS vs. TCD 10.1–19.6 mg/L), <strong>J-W Subdiv.</strong>
-                  (9.45 vs. obs 10.4 mg/L), <strong>Hoback RV Park</strong> (<code>NOV 6016-20</code>, 2020–2021 leachfield &amp; RO brine
-                  upgrade) &amp; <strong>Hoback Market</strong> (<code>SWF2016-0034</code>, 59.4 mg/L 2004 well peak; 31.6 &rarr; 13.7 mg/L
-                  post-NOV), <strong>Horse Creek / Hog Island</strong> (2.7–6.1 vs. TCD 2.3–6.9 mg/L), parcel-verified <code>uic_13-021</code>
-                  (9705 S Hwy 89, Sec 14, 6.28 mg/L; canyon-wall artifact eliminated at 0.16 mg/L), and <strong>2036 Scenario B</strong> HJWSD
-                  0.09 MGD package WWTP (<strong>&minus;90%</strong> drop to 2.13 mg/L).
+                  A-Wck-W1 (0.33 vs. 0.28), Wilson-NE (0.38 vs. 0.33), TetonPines-N (0.23 vs. 0.22), plus USGS load budget
+                  (44,671 kg/yr total; 10,623 kg/yr added; 2026 excess peak 4.63 mg/L).<br>
+                  <strong>South Park (50 m):</strong> Untreated raw groundwater at <strong>Pub Place</strong> (1995: 2.45 &rarr;
+                  Mar 2024: 14.8 mg/L vs. mod 13.54 cal / 14.50 in 2026; note Pub Place installed tap treatment reducing finished
+                  water to 3.3 mg/L by Aug 2025), <strong>O Bar B</strong> (6.1 vs. 5.52), <strong>Valley View</strong>
+                  (6.4 vs. 4.17 — underpredicted), <strong>Old West Cabins</strong> (4.24 vs. 3.65 cal / 4.01 2026),
+                  <strong>USGS-432730110474601</strong> (3.5 mg/L stormwater grab vs. 0.02 mod — uncaptured urban spike),
+                  and sewered <strong>Rafter J control</strong> (0.2 vs. 0.02 mg/L). 2026 peak 17.27 L1 / 14.65 well-screen mg/L.<br>
+                  <strong>Hoback Junction (25 m, fractured shale):</strong> 8–12 m gravel bench over Cretaceous Aspen &amp;
+                  Bear River Shales (K = 2.2–4.6 m/d, n<sub>e</sub> = 0.055–0.070, westward 263&deg; flow). Native 25 m excess
+                  peak <strong>${esc(hbNativeL1)} mg/L</strong> L1 (<strong>${esc(hbFusedL1)} mg/L</strong> on 100 m fused display;
+                  <strong>${esc(hbWs)} mg/L</strong> well-screen; verified-only ${esc(hbVerL1)} mg/L) vs. WDEQ CSM 10.1–19.6 mg/L;
+                  J-W Subdiv. 9.45 vs. 10.4 mg/L; Horse Creek / Hog Island 2.7–6.1 vs. 2.3–6.9 mg/L; 2036 sewer scenario drops
+                  core peak ~90% to ~2.1 mg/L.
                 </p>
               </div>
               <div class="hiw-cal-col">
                 <h5>Estimated / Unsampled Gaps</h5>
                 <p>
-                  Pre-1957 residential septic loading before Wyoming&rsquo;s Groundwater Act (reconstructed from Census population
-                  strictly on the <em>Estimated</em> track), the 136 unknown-status residential septics inside the Hoback CSM core
-                  (also on the <em>Estimated</em> track), discrete &lt;25 m fracture-network channeling in Hoback Cretaceous shales
-                  (represented via continuum equivalent K<sub>h</sub>/n<sub>e</sub> + weak IST &beta;=0.12), private household wells
-                  outside PWS/USGS monitoring networks, and parcel-level lawn/golf fertilizer leach fractions (modeled at <code>f_leach = 0.20</code>).
+                  Pre-1957 residential septic loading before Wyoming&rsquo;s Groundwater Act (Census proxy strictly on
+                  <em>Estimated</em> track), 136 unknown-status residential septics in Hoback (<em>Estimated</em> track),
+                  discrete &lt;25 m fracture channeling in Hoback shales (approximated as equivalent continuum K<sub>h</sub>/n<sub>e</sub>),
+                  private domestic wells outside public monitoring networks, and parcel-level fertilizer leaching rates
+                  (assumed 20% golf, 12% residential lawn, 4.5% livestock).
                 </p>
               </div>
             </div>
@@ -1482,29 +2129,27 @@ export function renderHowItWorksPage(
               <div class="hiw-cal-col">
                 <h5>Primary Data Sources</h5>
                 <p>
-                  <strong>Jackson Hole Airport Board (JAC)</strong> &amp; <strong>WYDEQ</strong> PFAS Site Investigation
+                  <strong>Jackson Hole Airport Board (JAC)</strong> &amp; <strong>WDEQ</strong> PFAS Site Investigation
                   monitoring reports (2019–2025); <strong>USGS SIR 2013-5184</strong> (airport aquifer gradient &amp; seepage
-                  velocity 32–40 ft/d); FAA Part 139 AFFF operational timeline (1979 start through Oct 2023 fluorine-free
-                  transition); WYDEQ UIC/septic records for secondary non-airport screening proxies.
+                  velocity 32–40 ft/d); FAA Part 139 firefighting foam (AFFF) operational timeline (1979 start through Oct 2023
+                  fluorine-free transition); WDEQ UIC/septic records for non-airport screening proxies.
                 </p>
               </div>
               <div class="hiw-cal-col">
-                <h5>Observed Data Used to Calibrate</h5>
+                <h5>Observed vs. Modeled Benchmarks</h5>
                 <p>
-                  <strong>11 JAC monitoring wells:</strong> upgradient non-detects (<strong>CT Control Tower</strong>,
-                  <strong>JH-1</strong>, <strong>JH-DI1</strong>) and downgradient detections (<strong>JH-3</strong> peak
-                  382 ppt PFOS Feb 2020; <strong>JH-1.5R</strong> 21–190 ppt; <strong>JH-1.5D</strong> ~43 ppt;
-                  <strong>JH-2</strong> 117 ppt PFOS / 11.5 ppt PFOA Feb 2020; plus <strong>JH-3DR</strong>,
-                  <strong>JH-2.5</strong>, <strong>JH-3.5</strong>, <strong>JH-4R</strong> &gt; 4 ppt EPA MCL).
-                  Modeled L2 seepage velocity matches USGS SIR 2013-5184 (37.9 ft/d, SSW azimuth 222.8&deg;).
+                  <strong>11 airport monitoring wells:</strong> upgradient non-detects (Control Tower, JH-1, JH-DI1) match
+                  modeled 0.0 ppt; downgradient detections (JH-3 peak 382 ppt PFOS Feb 2020; JH-1.5R 21–190 ppt; JH-1.5D ~43 ppt;
+                  JH-2 117 ppt PFOS / 11.5 ppt PFOA; plus JH-3DR, JH-2.5, JH-3.5, JH-4R &gt; 4 ppt EPA limit). 2026 L1 peak
+                  <strong>122.5 ppt</strong> (native 50 m footprint &gt;4 ppt = 9.48 km&sup2;; 100 m display = 11.20 km&sup2;).
                 </p>
               </div>
               <div class="hiw-cal-col">
                 <h5>Estimated / Unsampled Gaps</h5>
                 <p>
-                  Exact annual AFFF release volumes from 1979–2018 (inversely calibrated against 2020–2024 monitoring wells),
-                  private residential well tests south of the Gros Ventre River / Wenzel Lane corridor, and diffuse non-airport
-                  commercial/septic PFAS (quarantined to the <em>Estimated</em> track).
+                  Exact annual 1979–2018 foam release volumes (inversely estimated from 2020–2024 wells; implied cumulative
+                  ~10.5 kg PFOS), private domestic well sampling south of the Gros Ventre River / Wenzel Lane corridor,
+                  PFAS precursor transformations, and diffuse non-airport septic/commercial traces (<em>Estimated</em> track).
                 </p>
               </div>
             </div>
@@ -1518,7 +2163,7 @@ export function renderHowItWorksPage(
                 <h4 class="hiw-cal-title">Ammonia (NH<sub>3</sub>-N)</h4>
               </div>
               <div class="hiw-cal-head-right">
-                <span class="hiw-pill hiw-pill-pass">Well-Calibrated (6 Wells)</span>
+                <span class="hiw-pill hiw-pill-pass">Site-Calibrated (6 South Park Wells)</span>
                 <button type="button" class="btn-link" data-hiw-explore-pollutant="ammonia">Inspect Ammonia →</button>
               </div>
             </div>
@@ -1526,30 +2171,27 @@ export function renderHowItWorksPage(
               <div class="hiw-cal-col">
                 <h5>Primary Data Sources</h5>
                 <p>
-                  <strong>Town of Jackson Wastewater Treatment Plant (WWTP)</strong> &amp; <strong>WYDEQ</strong> groundwater
-                  compliance monitoring (1978 bentonite clay &amp; 1995 GCL aeration lagoons Cells 1–5 with unverified liner integrity, online 1978); <strong>Wyoming Game &amp; Fish
-                  Department (WGFD)</strong> downgradient South Park habitat wells; <strong>WYPDES</strong> discharge permits
-                  (6 valley facilities); historical Town of Jackson 1919–1978 Flat Creek outfall records.
+                  <strong>Town of Jackson Wastewater Treatment Plant (WWTP)</strong> &amp; <strong>WDEQ</strong> groundwater
+                  compliance monitoring (1978 bentonite clay &amp; 1995 geosynthetic clay liner aeration lagoons Cells 1–5 with
+                  unverified liner integrity); <strong>Wyoming Game &amp; Fish Department (WGFD)</strong> South Park habitat
+                  wells; <strong>WYPDES</strong> permits (6 facilities); historical 1919–1978 Flat Creek outfall records.
                 </p>
               </div>
               <div class="hiw-cal-col">
-                <h5>Observed Data Used to Calibrate</h5>
+                <h5>Observed vs. Modeled Benchmarks</h5>
                 <p>
-                  <strong>6 downgradient WWTP &amp; WGFD monitoring wells:</strong> <strong>WWTP Well #4</strong>
-                  (0.40–4.75 mg/L, mean 1.4), <strong>WWTP #5</strong> (1.80–7.50, mean 4.8), <strong>WWTP #7</strong>
-                  (0.55–7.75, mean 4.9), <strong>WWTP #8</strong> (0.80–3.50, mean 2.0), <strong>WGF #2</strong>
-                  (3.50–5.30, mean 4.4), and <strong>WGF #3</strong> (1.30–2.10, mean 1.7 mg/L)&mdash;all above Wyoming&rsquo;s
-                  0.50 mg/L Class I limit. WT-relative horizon binning preserves explicit <code>WS &ne; L1</code> screen separation
-                  (2026 peak <strong>4.85 mg/L L1 / 3.17 mg/L WS</strong>), while coupled Markov NH<sub>4</sub><sup>+</sup>&rarr;NO<sub>3</sub><sup>&minus;</sup>
-                  conversion plus SE WGFD wetland denitrification (18.2% N removed) preserves 0.0% N mass error.
+                  <strong>6 downgradient monitoring wells:</strong> WWTP #4 (0.40–4.75, mean 1.4 mg/L), WWTP #5 (1.80–7.50,
+                  mean 4.8), WWTP #7 (0.55–7.75, mean 4.9), WWTP #8 (0.80–3.50, mean 2.0), WGF #2 (3.50–5.30, mean 4.4),
+                  and WGF #3 (1.30–2.10, mean 1.7 mg/L)&mdash;all above Wyoming&rsquo;s 0.50 mg/L Class I standard.
+                  2026 modeled peak: <strong>4.85 mg/L</strong> shallow L1 / <strong>3.17 mg/L</strong> well-screen weighted.
                 </p>
               </div>
               <div class="hiw-cal-col">
                 <h5>Estimated / Unsampled Gaps</h5>
                 <p>
-                  Recent post-2015 WWTP lagoon liner seepage rates and seasonal dissolved-oxygen swings along the South Park
-                  wetland fringe (see <button type="button" class="btn-link" data-hiw-wiki="records">Public Records</button>
-                  for copy-ready WYDEQ WWTP monitoring requests); pre-1978 Flat Creek outfall loads are historical estimates.
+                  Valley-wide WQP correlation is not statistically significant (p = ${esc(wqpNh3P)}), so ammonia predictions
+                  outside the South Park WWTP corridor are screening-only. Recent post-2015 lagoon liner seepage rates and
+                  seasonal dissolved-oxygen swings need updated WDEQ records (<button type="button" class="btn-link" data-hiw-wiki="records">Public Records</button>).
                 </p>
               </div>
             </div>
@@ -1560,10 +2202,10 @@ export function renderHowItWorksPage(
             <div class="hiw-cal-head">
               <div class="hiw-cal-title-wrap">
                 <span class="hiw-swatch" style="background:#8c2d52;"></span>
-                <h4 class="hiw-cal-title">Benzene / Fuel (LUST)</h4>
+                <h4 class="hiw-cal-title">Benzene / Fuel Releases (LUST)</h4>
               </div>
               <div class="hiw-cal-head-right">
-                <span class="hiw-pill hiw-pill-pass">Site-Scale 5–10 m + 6 Open / 46 Resolved LUSTs</span>
+                <span class="hiw-pill hiw-pill-pass">Site-Scale 5–10 m (6 Open / 46 Resolved)</span>
                 <button type="button" class="btn-link" data-hiw-explore-pollutant="benzene">Inspect Benzene →</button>
               </div>
             </div>
@@ -1571,37 +2213,31 @@ export function renderHowItWorksPage(
               <div class="hiw-cal-col">
                 <h5>Primary Data Sources</h5>
                 <p>
-                  <strong>WYDEQ Solid &amp; Hazardous Waste Division (SHWD)</strong> LUST database (<strong>52 valley releases</strong>:
-                  <strong>6 Open</strong> + <strong>46 Resolved</strong> with NFA dates, incl. <strong>375 N. Cache St.</strong>
-                  <code>0-003436</code> Teton Texaco / Mogul Capital 1986+, <code>235 N. Cache</code> <code>0-004305</code> resolved 2010,
-                  <strong>Fireside Resort</strong> <code>0-004164</code> 2012+ <code>in_project</code>, Wilson Gas <code>0-001098</code>
-                  resolved Jul 23, 2024); <strong>WYDEQ VRP</strong> (<strong>4 Closed</strong> groundwater petroleum VRPs, 0 post-2014,
-                  0 open GW petroleum VRPs; Walton Ranch <code>58.156</code> is non-benzene); <strong>17 compliant Open USTs</strong>
-                  shown as point inventory pins only (0 modeled plume); and <strong>4 Early Fuel Era</strong> clusters (1919–1997,
-                  0 post-1998, <em>Estimated</em> track).
+                  <strong>WDEQ Solid &amp; Hazardous Waste Division</strong> leaking underground storage tank database
+                  (<strong>52 valley releases</strong>: <strong>6 Open</strong> + <strong>46 Resolved</strong> with No Further
+                  Action dates, incl. 375 N. Cache St. <code>0-003436</code> former Teton Texaco / Mogul site, Fireside Resort
+                  <code>0-004164</code> open, Wilson Gas <code>0-001098</code> resolved Jul 2024); 4 closed groundwater petroleum
+                  VRPs (Walton Ranch <code>58.156</code> is non-benzene); 17 compliant open USTs plotted as point inventory only
+                  (0 modeled plume).
                 </p>
               </div>
               <div class="hiw-cal-col">
-                <h5>Observed Data Used to Calibrate</h5>
+                <h5>Observed vs. Modeled Benchmarks</h5>
                 <p>
-                  <strong>Downtown Jackson (10 m GPU sub-model, 375 N. Cache St. <code>0-003436</code>):</strong> Calibrated to the
-                  <strong>360 ppb</strong> 2026 smear core (<strong>356.3 ppb</strong> S0 L1 peak; <strong>44.0 g/d</strong> &asymp; 16 kg/yr;
-                  b<sub>mix</sub> = 2.5 m; t<sub>1/2</sub> = 12 d oxic / 40 d O<sub>2</sub>-depleted core &gt; 250 ppb; historical 1989–1992
-                  peak 1,040 ppb prior to 1990 tank removals and 2003–2004 ORC). Ambient &gt;5 ppb reach extends <strong>229.6 m (753 ft)</strong>
-                  and stops at gaining Flat Creek (1.14 ha), leaving West Snow King Well (<code>P69746.0W</code>) <strong>ND (&lt;0.5 ppb)</strong>
-                  matching Town PWS <code>WY5600213</code>. Dewatering (150 / 400 GPM) produces <strong>46.1 / 18.4 ppb</strong> raw sump water
-                  (9.2&times; / 3.7&times; MCL, GAC required). Valley-wide dual-regime 5–10 m Domenico plumes across all 6 Open LUSTs span
-                  <strong>20.5–142.8 m (67–468 ft)</strong> (0.0108 km&sup2; = 2.68 acres &gt;5 ppb; 0 WSEO wells &gt;5 ppb).
+                  <strong>Downtown Jackson (10 m sub-model, 375 N. Cache):</strong> Calibrated to 360 ppb 2026 smear core
+                  (modeled <strong>356.3 ppb</strong> ambient peak; 44.0 g/d dissolution; 1989–1992 historical peak 1,040 ppb).
+                  Ambient &gt;5 ppb reach extends <strong>230 m (753 ft)</strong> and terminates at gaining Flat Creek, leaving
+                  West Snow King municipal well non-detect (&lt;0.5 ppb, matching Town compliance tests). Construction dewatering
+                  at 150 / 400 GPM pulls raw sump water to 46.1 / 18.4 ppb (requiring granular activated carbon treatment).
+                  All 6 open releases span 67–468 ft (2.68 acres valley-wide &gt;5 ppb).
                 </p>
               </div>
               <div class="hiw-cal-col">
                 <h5>Estimated / Unsampled Gaps</h5>
                 <p>
-                  <strong>Fireside Resort (<code>0-004164</code>)</strong> is listed by WDEQ as an open <code>in_project</code> LUST without
-                  digitized public concentration tables (<code>public_conc_confirmed: false</code>), so its extent is a modeled screening
-                  estimate pending public-records monitoring logs. The <strong>17 compliant Open USTs</strong> with no LUST release are shown
-                  as point inventory markers only (0 modeled plume); pre-1998 Early Fuel Era clusters appear only on the <em>Estimated</em>
-                  track (0 post-1998).
+                  <strong>Fireside Resort (<code>0-004164</code>)</strong> is an open WDEQ site without digitized public
+                  concentration tables, so its plume footprint is a screening estimate pending monitoring logs. Pre-1998
+                  Early Fuel Era clusters sit strictly on the <em>Estimated</em> track.
                 </p>
               </div>
             </div>
@@ -1615,7 +2251,7 @@ export function renderHowItWorksPage(
                 <h4 class="hiw-cal-title">Pesticides / Turf</h4>
               </div>
               <div class="hiw-cal-head-right">
-                <span class="hiw-pill hiw-pill-warn">Screening + 5 Golf / 1 VRP</span>
+                <span class="hiw-pill hiw-pill-warn">Screening Proxy + 5 Golf / 1 VRP</span>
                 <button type="button" class="btn-link" data-hiw-explore-pollutant="pesticides">Inspect Pesticides →</button>
               </div>
             </div>
@@ -1623,29 +2259,26 @@ export function renderHowItWorksPage(
               <div class="hiw-cal-col">
                 <h5>Primary Data Sources</h5>
                 <p>
-                  <strong>WYDEQ Voluntary Remediation Program (VRP)</strong> registry (<strong>Walton Ranch VRP 58.156</strong>,
-                  2007+, documented livestock-dipping-pit pesticide, arsenic, PCE, oil/grease &amp; dioxin site&mdash;non-gasoline / non-benzene); Teton County parcel &amp; opening records for all
-                  <strong>5 irrigated golf courses</strong> (JH Golf &amp; Tennis 1964, Teton Pines 1987, 3 Creek 2004,
-                  Snake River Sporting Club 2007, Shooting Star 2009&mdash;661 total irrigated acres); <strong>USGS NAWQA / WQP</strong>
-                  screening records; U.S. EPA 1972 federal DDT ban &amp; post-1946 2,4-D history.
+                  <strong>WDEQ Voluntary Remediation Program</strong> (<strong>Walton Ranch VRP 58.156</strong>, documented
+                  livestock-dipping-pit pesticide, arsenic, PCE &amp; dioxin site); Teton County opening dates for all
+                  <strong>5 irrigated golf courses</strong> (661 total acres, 1964–2009); USGS NAWQA/WQP screening records;
+                  1972 federal DDT ban timeline.
                 </p>
               </div>
               <div class="hiw-cal-col">
-                <h5>Observed Data Used to Calibrate</h5>
+                <h5>Observed vs. Modeled Benchmarks</h5>
                 <p>
-                  Public pesticide groundwater lab detections in Teton County are sparse compared with nitrate or PFAS.
-                  Verified sources anchor exact site footprints and opening/remediation dates (Walton Ranch VRP scaled to a
-                  localized 6.1 ppb screening plume; golf courses turn on strictly at their documented opening year;
-                  1915–1945 strictly 0.0 ppb).
+                  Public groundwater pesticide lab detections in Teton County are sparse. Verified records anchor exact site
+                  footprints and opening dates (Walton Ranch scaled to a localized 6.1 ppb screening plume; 1915–1945 strictly
+                  0.0 ppb).
                 </p>
               </div>
               <div class="hiw-cal-col">
                 <h5>Estimated / Unsampled Gaps</h5>
                 <p>
-                  <strong>Lowest public lab coverage among the 6 pollutants.</strong> Golf-turf leaching, residential lawn
-                  herbicide rates, and 1946–1984 agricultural 2,4-D/DDT applications are literature-based screening proxies
-                  (<em>Estimated</em> track, t<sub>1/2</sub> = 180 d). Targeted multi-residue pesticide well sampling would
-                  directly refine this layer.
+                  <strong>Lowest public lab coverage among the 6 pollutants.</strong> Golf-turf, residential herbicide, and
+                  1946–1984 agricultural 2,4-D/DDT applications are literature screening proxies (<em>Estimated</em> track).
+                  Multi-residue well sampling is needed to calibrate concentrations directly.
                 </p>
               </div>
             </div>
@@ -1659,7 +2292,7 @@ export function renderHowItWorksPage(
                 <h4 class="hiw-cal-title">E. coli Bacteria</h4>
               </div>
               <div class="hiw-cal-head-right">
-                <span class="hiw-pill hiw-pill-tech">Event-Anchored + 20 303(d) Streams</span>
+                <span class="hiw-pill hiw-pill-tech">Event-Anchored + 20 Impaired Streams</span>
                 <button type="button" class="btn-link" data-hiw-explore-pollutant="ecoli">Inspect E. coli →</button>
               </div>
             </div>
@@ -1667,29 +2300,26 @@ export function renderHowItWorksPage(
               <div class="hiw-cal-col">
                 <h5>Primary Data Sources</h5>
                 <p>
-                  <strong>Town of Jackson</strong> &amp; <strong>EPA Region 8</strong> Revised Total Coliform Rule (RTCR) &amp;
-                  Ground Water Rule (40 CFR 141.402–403) notices (<strong>PWSID WY5600213</strong>, Sep 2026 boil advisory);
-                  <strong>WYDEQ / EPA CWA &sect; 303(d)</strong> impaired-streams GIS layer (20 Teton County reaches, incl.
-                  Flat Creek &amp; Fish Creek); <strong>WQP</strong> &amp; <strong>Teton Conservation District (TCD)</strong>
-                  bacteria monitoring; <strong>USGS WRI 95-4204</strong> wellfield hydrogeology.
+                  <strong>Town of Jackson</strong> &amp; <strong>EPA Region 8</strong> Revised Total Coliform Rule &amp; Ground
+                  Water Rule notices (<code>WY5600213</code>, Sep 2026 boil-water advisory); <strong>WDEQ / EPA CWA &sect; 303(d)</strong>
+                  impaired-streams layer (20 reaches, incl. Flat Creek &amp; Fish Creek); WQP &amp; TCD bacteria sampling;
+                  USGS WRI 95-4204 wellfield study.
                 </p>
               </div>
               <div class="hiw-cal-col">
-                <h5>Observed Data Used to Calibrate</h5>
+                <h5>Observed vs. Modeled Benchmarks</h5>
                 <p>
-                  Anchored to the <strong>Sep 2026 Town of Jackson boil-water advisory</strong> (Elk Refuge wellfield GWR
-                  triggered source detection, modeled strictly in 2026 with 0.0 CFU/100 mL in 2025, paired with our Theis
-                  drawdown / GWUDI screening model), Wyoming&rsquo;s 126 CFU/100 mL recreation threshold on impaired streams,
-                  the 1978 Flat Creek sewer-to-WWTP switchover, and Wilson&rsquo;s 2010 municipal sewer cutoff.
+                  Anchored to the Sep 2026 Elk Refuge wellfield advisory (modeled strictly in 2026, paired with analytical
+                  Theis drawdown screening), Wyoming&rsquo;s 126 CFU/100 mL recreation threshold, the 1978 Flat Creek sewer
+                  switchover, and Wilson&rsquo;s 2010 municipal sewer connection.
                 </p>
               </div>
               <div class="hiw-cal-col">
                 <h5>Estimated / Unsampled Gaps</h5>
                 <p>
-                  Because <em>E. coli</em> decays quickly (t<sub>1/2</sub> &asymp; 14 d) and attenuates strongly through
-                  unsaturated soil (<code>exp(&minus;d<sub>vad</sub> / 4 ft)</code>), valley maps depict peak late-summer (Q3)
-                  vulnerability bursts rather than continuous plumes; historical livestock and grazing runoff sit on the
-                  <em>Estimated</em> track.
+                  Because bacteria die off within weeks and filter out quickly in unsaturated soil, valley maps represent peak
+                  late-summer vulnerability bursts rather than continuous plumes; valley-wide WQP correlation is not significant
+                  (p = ${esc(wqpEcP)}).
                 </p>
               </div>
             </div>
@@ -1697,60 +2327,173 @@ export function renderHowItWorksPage(
         </div>
       </section>
 
-      <section class="doc-section">
-        <h3 class="doc-section-title">10. Engineering Limitations, Uncertainty &amp; Guidance for Site-Scale Studies</h3>
+      <!-- SECTION 9: WHY EMPIRICAL FIELD DATA MAY DIFFER -->
+      <section id="hiw-empirical-gaps" class="doc-section">
+        <h3 class="doc-section-title">9. Why Your Empirical Field Data May Differ From This Model</h3>
+        <p class="doc-prose">
+          This atlas is a <strong>regional screening and transparency tool</strong>, not a site-specific Phase II remedial
+          model. Environmental consultants, drillers, and well owners comparing empirical monitoring-well measurements against
+          the map will encounter local discrepancies for seven concrete physical and data reasons:
+        </p>
+
         <div class="hiw-card">
           <ul>
             <li>
-              <strong>Spatial Resolution &amp; Nesting Guidance:</strong> The regional <code>100 m</code> cell size (and
-              <code>10–50 m</code> focus sub-models) resolves multi-kilometer alluvial plumes and capture zones but averages
-              sub-100 m heterogeneities (cobble channels, thin clay lenses, individual septic trenches). For Phase II remedial
-              design, dewatering permits, or site-specific setback variances, consultants should build a local <code>3–15 m</code>
-              MODFLOW 6 LGR/USG child grid and use our quarterly regional heads (<code>h_l1..h_l6</code>) as outer
-              <code>CHD</code>/<code>GHB</code> boundary conditions.
+              <strong>1. Sub-100 m Paleochannels, Clay Lenses &amp; Fractures:</strong> A 100 m (&sim;328 ft) regional grid cell
+              averages across buried cobble channels, thin silt/clay aquitards, and discrete bedrock fractures. Local site
+              flow directions can rotate 20&deg;–60&deg; and local velocities can vary 2&times;–5&times; relative to a 100 m block.
+              For remedial design or dewatering permits, build a local 3–15 m MODFLOW 6 child grid using regional heads only as
+              outer boundary conditions.
             </li>
             <li>
-              <strong>Quarterly Stress Periods vs. Peak Snowmelt Transients:</strong> 91.25-day stress periods capture seasonal
-              water-budget shifts and multi-decade advection accurately, but damp short-duration May–June stage spikes. At the
-              airport monitoring transect (JH-1–JH-4), modeled quarterly-mean annual head swing is <code>~1.2 ft</code> compared
-              with <code>~7.6–8.8 ft</code> observed instantaneous peak-to-trough swings (documented transparently in
-              <code>gpu_calibration.json</code>). Short-timescale pathogen/dewatering episodes are therefore handled by dedicated
-              <code>1–2 d</code> sub-models.
+              <strong>2. Quarterly Averaging vs. Spring Snowmelt Transients:</strong> 91.25-day stress periods reproduce
+              seasonal water budgets but damp May–June runoff spikes (~1.2 ft modeled swing vs. ~7.6–8.8 ft observed at JAC).
+              During peak runoff or irrigation ditch openings, local hydraulic gradients can steepen sharply or temporarily
+              reverse between losing and gaining conditions.
             </li>
             <li>
-              <strong>Lumped First-Order Kinetics vs. Full Reactive Geochemistry:</strong> Beyond the coupled Markov
-              NH<sub>4</sub><sup>+</sup>&rarr;NO<sub>3</sub><sup>&minus;</sup> nitrification and wetland denitrification in South
-              Park and oxygen-depleted core half-life switching in Downtown Jackson Benzene, the valley-wide engine does not solve
-              PHREEQC/PHT3D multi-component redox equilibrium (Fe/Mn/SO<sub>4</sub><sup>2&minus;</sup> terminal electron acceptors
-              or polyfluoroalkyl PFAS precursor transformation).
+              <strong>3. WSEO Static-Level Noise &amp; Foothill/Perched Errors:</strong> WSEO driller static water levels
+              (3,460 wells) span 70+ years of single-day measurements across different seasons and screen depths. That produces
+              large foothill/margin RMSE (65 ft WSEO / 33 ft USGS) even where valley-floor median error is 4–6 ft, and perched
+              lenses above the regional water table are not resolved separately.
             </li>
             <li>
-              <strong>Historical Data Gaps (Pre-1957 &amp; Pre-1954):</strong> Wyoming did not mandate domestic well permitting
-              until 1947/1957 (only 32 WSEO permits pre-1950 vs. 2,593 Census residents), and Alpine gauge 13022500 starts
-              continuously in 1954. Pre-1957 residential septic loading is strictly quarantined on the <em>Estimated</em> track so
-              the <em>Verified</em> track remains 100% regulatory-anchored.
+              <strong>4. Well Screen Elevation vs. Mapped Horizon:</strong> Concentration varies strongly with depth (e.g.,
+              high shallow nitrate above a clean deeper gravel zone, or a PFAS plume sinking 40–100 ft below a losing river).
+              Compare field samples against the closest depth horizon (<em>Water Table L1</em>, <em>Mid L2</em>, <em>Deep L3</em>,
+              or <em>Well Screen</em>), and check the actual screen interval rather than total borehole depth.
             </li>
             <li>
-              <strong>Two-Tier Static Browser Binaries vs. Full Scientific Arrays:</strong> To run smoothly on tablets without a backend
-              server, browser delivery uses a two-tier architecture: <strong>Tier 1 (<code>VPL1</code>, <code>${esc(tier1Kb)} KB</code> raw)</strong>
-              preserves the full-resolution <code>360&times;480</code>, 8-bit, 4-horizon 2026 Today snapshot (~3% relative log resolution),
-              while <strong>Tier 2 (<code>VPH2</code>, <code>${esc(totalVphMb)} MB</code> raw / <code>${esc(totalVphGzMb)} MB</code> gzip across all 6 species)</strong>
-              stores the 1915–2036 timeline on a <code>180&times;240</code> peak-preserving grid with anchored 4-bit nibble-packed RLE
-              (exact advisory &amp; MCL contour anchors, keeping all-species tablet JS RAM <code>&lt; 10 MB</code> and initial map load
-              <code>&lt; 1 MiB</code> gzip). All unquantized <code>float32</code> 3D concentration fields and <code>float64</code> flow
-              budgets are reproducibly generated by the open Python/PyTorch scripts.
+              <strong>5. Local Pumping, Dewatering &amp; Unmapped Irrigation Ditches:</strong> Only major municipal wells
+              (Town of Jackson / Elk Refuge / West Snow King) and large UIC discharges are explicitly pumped in the regional
+              flow solver. Local subdivision supply wells, construction dewatering, or unmapped leaky ditches can bend local
+              flow vectors substantially.
+            </li>
+            <li>
+              <strong>6. Non-Uniqueness &amp; Unmeasured Source Loading:</strong> In groundwater inverse modeling, different
+              combinations of hydraulic conductivity and recharge can match the same water levels; similarly, private septic
+              occupancy, turf fertilizer rates, and historical spill volumes carry wide uncertainty outside the five directly
+              monitored corridors (and full multi-component redox chemistry like PHREEQC/PHT3D is not simulated).
+            </li>
+            <li>
+              <strong>7. Visual Envelope Widening on the 100 m Display Grid:</strong> Peak-preserving pooling keeps maximum
+              local concentrations accurate when displaying 10–50 m sub-models on the 100 m valley map, which makes visual
+              plume edges appear slightly wider than native fine-grid contours.
             </li>
           </ul>
         </div>
 
+        <div class="hiw-discrepancy-box">
+          <h4>Spot an Empirical Discrepancy? Help Recalibrate the Model</h4>
+          <p>
+            Local piezometer networks, synoptic water-level rounds, slug/pumping tests, and private well lab results are the
+            single fastest way to catch regional errors and sharpen local gradients, K zones, and plume boundaries. If your
+            field data disagrees with the model&mdash;whether in flow direction, hydraulic gradient, water-table depth, or
+            concentration&mdash;send even anonymized summary points (approximate location, screen interval, measurement date,
+            and observed value) to
+            <a href="mailto:will@cornsnow.com?subject=Empirical%20Model%20Discrepancy%20%2F%20Field%20Data">will@cornsnow.com</a>
+            or open an issue on
+            <a href="https://github.com/wroscoe/teton_water_model" target="_blank" rel="noopener">GitHub</a>.
+            Owner names and exact street addresses are never published.
+          </p>
+          <div style="display:flex;flex-wrap:wrap;gap:10px;align-items:center;">
+            <a class="btn-action btn-action-sm" href="mailto:will@cornsnow.com?subject=Empirical%20Model%20Discrepancy%20%2F%20Field%20Data" style="text-decoration:none;">
+              Report Empirical Discrepancy →
+            </a>
+            <a class="btn-link" href="https://github.com/wroscoe/teton_water_model" target="_blank" rel="noopener">
+              Inspect Open Scripts &amp; Data on GitHub ↗
+            </a>
+          </div>
+        </div>
+      </section>
+
+      <!-- SECTION 10: GLOSSARY OF TERMS & ACRONYMS -->
+      <section id="hiw-glossary" class="doc-section">
+        <h3 class="doc-section-title">10. Glossary of Hydrogeologic, Regulatory &amp; Model Terms</h3>
+        <p class="doc-prose">
+          Plain-language definitions for the hydrogeology terminology and Wyoming/federal agency acronyms used across this
+          wiki and the Explorer.
+        </p>
+
+        <div class="hiw-glossary-controls">
+          <input
+            type="search"
+            class="hiw-glossary-input"
+            data-hiw-glossary-filter
+            placeholder="Filter terms (e.g. gradient, Darcy, IST, WSEO, UIC, LUST, RMSE)…"
+            aria-label="Filter glossary terms"
+          />
+          <span class="micro-note" data-hiw-glossary-count>Showing all terms</span>
+        </div>
+
+        <div data-hiw-glossary-list>
+          ${glossaryHtml}
+        </div>
+
+        <details class="hiw-details">
+          <summary>Software Implementation &amp; Static Browser Delivery Notes (For Developers &amp; Auditors)</summary>
+          <div class="hiw-details-body">
+            <ul style="margin:0;padding-left:18px;">
+              <li>
+                <strong>Numerical Verification:</strong> The PyTorch CUDA finite-volume flow solver runs in IEEE
+                <code>float64</code> (damped Newton-Raphson, dh<sub>tol</sub> = 10<sup>&minus;4</sup> m, preconditioned
+                BiCGSTAB rtol = 10<sup>&minus;8</sup>, peak transport VRAM <code>${esc(peakVram)} GiB</code> on an RTX PRO
+                5000 Blackwell). Adjoint gradients pass centered finite-difference verification (&epsilon; = 10<sup>&minus;4</sup>)
+                within <code>0.0001%</code> relative error; transient mass balance is <code>0.00000%</code> across all 488
+                quarterly stress periods.
+              </li>
+              <li>
+                <strong>Browser Packaging:</strong> To run client-side on phones and tablets with zero backend compute,
+                precomputed 2026 full-resolution 4-horizon concentration snapshots are packed into Tier 1 binary
+                <code>VPL1</code> (<code>${esc(tier1Kb)} KB</code> raw, 360&times;480 8-bit log-quantized), while the full
+                1915–2036 timeline uses Tier 2 <code>VPH2</code> run-length-encoded binaries (<code>${esc(totalVphMb)} MB</code>
+                raw / <code>${esc(totalVphGzMb)} MB</code> gzip across all 6 species, &lt;10 MB browser RAM). Full unquantized
+                <code>float32</code> concentration arrays and <code>float64</code> head/flux archives are generated reproducibly
+                by the Python scripts in <code>scripts/</code>.
+              </li>
+            </ul>
+          </div>
+        </details>
+
         <div style="display:flex;flex-wrap:wrap;gap:10px;margin-top:16px;">
           <button type="button" class="btn-action" data-hiw-explore="all">Explore the 112-Year Plume Map →</button>
-          <button type="button" class="hiw-jump-btn" data-hiw-wiki="methodology">View Detailed Calibration &amp; Source Tables</button>
+          <button type="button" class="hiw-jump-btn" data-hiw-wiki="methodology">View Data Harvest &amp; Parity Audit</button>
           <button type="button" class="hiw-jump-btn" data-hiw-wiki="records">Copy Public Records Requests</button>
         </div>
       </section>
     </div>
   `;
+
+  // Live glossary filter
+  const filterInput = container.querySelector("[data-hiw-glossary-filter]");
+  const countEl = container.querySelector("[data-hiw-glossary-count]");
+  if (filterInput) {
+    const items = Array.from(container.querySelectorAll("[data-glossary-item]"));
+    const groups = Array.from(container.querySelectorAll("[data-glossary-group]"));
+    const updateFilter = () => {
+      const q = filterInput.value.trim().toLowerCase();
+      let visible = 0;
+      items.forEach((el) => {
+        const hay = el.getAttribute("data-glossary-item") || "";
+        const match = !q || hay.includes(q);
+        el.style.display = match ? "" : "none";
+        if (match) visible += 1;
+      });
+      groups.forEach((grp) => {
+        const anyVisible = Array.from(grp.querySelectorAll("[data-glossary-item]")).some(
+          (el) => el.style.display !== "none"
+        );
+        grp.style.display = anyVisible ? "" : "none";
+      });
+      if (countEl) {
+        countEl.textContent = q
+          ? `Showing ${visible} of ${items.length} terms`
+          : `Showing all ${items.length} terms`;
+      }
+    };
+    filterInput.addEventListener("input", updateFilter);
+    updateFilter();
+  }
 
   container.addEventListener("click", (e) => {
     const scrollBtn = e.target.closest("[data-hiw-scroll]");

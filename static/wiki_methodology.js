@@ -165,52 +165,59 @@ function ensureMethodologyStyles() {
 const FALLBACK_CALIBRATION = [
   {
     study: "Valley 6-Layer 3D Flow Field",
-    metric: "USGS NWIS 20% spatial holdout CV MedAE & mass balance",
-    model: "4.84 ft MedAE · 0.0000% mass error",
-    observed: "Valley-wide USGS NWIS monitoring wells (down from 6.17 ft prior)",
+    metric: "USGS NWIS head residuals (n=163; 20% spatial holdout CV) & water budget",
+    model: "4.05 ft MedAE (4.73 ft holdout) · 7.87 ft MAE · 32.72 ft RMSE · 0.000% mass error",
+    observed: "163 USGS wells (WSEO n=3,460: 6.34 ft MedAE, 20.84 ft MAE, 65.27 ft RMSE)",
     status: "Verified",
   },
   {
-    study: "Airport PFAS (50 m RWPT+IST)",
-    metric: "2026 L1 peak (zero-dilution parity) & 11 USGS-geolocated JAC wells",
-    model: "122.5 ppt L1 peak · 11/11 PASS · 37.9 ft/d",
-    observed: "122.5 ppt native sub-model · USGS SIR 2013-5184 (25–68 ft/d)",
+    study: "Airport PFAS (50 m 3D RWPT)",
+    metric: "2026 shallow peak & 11 USGS-geolocated JAC monitoring wells",
+    model: "122.5 ppt L1 peak · 11/11 wells matched · 38.8 ft/d @ 224.6°",
+    observed: "122.5 ppt native sub-model · USGS SIR 2013-5184 (32–40 ft/d, SSW)",
     status: "Matches",
   },
   {
     study: "West Bank / Fish Creek N (50 m)",
-    metric: "2026 L1 excess peak & 2036B mitigation reduction",
-    model: "4.633 mg/L L1 excess peak · −40.9% Fish Creek N in 2036B",
-    observed: "4.633 mg/L native sub-model · TCD / USGS West Bank synoptic",
+    metric: "2026 shallow excess peak & 2036 Mitigated reduction",
+    model: "4.633 mg/L L1 excess peak · −40.9% Fish Creek added N in 2036 Mitigated",
+    observed: "4.633 mg/L native sub-model · TCD / USGS SIR 2013-5172 synoptic",
     status: "Matches",
   },
   {
     study: "South Park Nitrate & NH₃ (50 m)",
-    metric: "2026 WT-relative L1/WS NO₃-N & NH₃-N peak parity (Pub Place / WWTP lagoons)",
+    metric: "2026 shallow / well-screen NO₃-N & NH₃-N peaks (Pub Place / WWTP lagoons)",
     model: "17.27 / 14.65 mg/L NO₃-N (L1/WS) · 4.85 / 3.17 mg/L NH₃-N (L1/WS)",
-    observed: "Pub Place 14.8 mg/L (Mar 2024) · O Bar B 6.1 mg/L · WWTP #5/#7 4.8–4.9 mg/L",
-    status: "Zero-Dilution Parity",
+    observed: "Pub Place 14.8 mg/L raw (Mar 2024) · O Bar B 6.1 · WWTP #5/#7 4.8–4.9 mg/L",
+    status: "Peak Preserved",
   },
   {
     study: "Hoback Junction Nitrate (25 m)",
-    metric: "161-acre CSM core (L1/WS), J-W Subdiv., Market/RV NOV, Horse/Hog Is. & 2036B WWTP",
-    model: "22.84 mg/L L1 / 16.59 mg/L WS · J-W 9.43 · Market/RV 30.2→14.1 post-NOV · Horse/Hog Is. 3.3–5.5 · 2036B −90% (2.39 mg/L)",
-    observed: "WDEQ Dec 2024 CSM (10.1–19.6 mg/L) · J-W 10.4 mg/L · Hoback Market 59.4 (2004) · HJWSD 0.09 MGD WWTP",
-    status: "Zero-Dilution Parity",
+    metric: "161-acre CSM core (shallow / well-screen excess), J-W Subdiv., Market/RV & 2036 WWTP",
+    model: "21.23 mg/L native L1 (22.01 fused) / 15.42 WS · J-W 9.45 · 2036 sewer −90%",
+    observed: "WDEQ Dec 2024 CSM (10.1–19.6 mg/L) · J-W 10.4 mg/L · Hoback Market 59.4 (2004)",
+    status: "Peak Preserved",
   },
   {
     study: "Downtown Jackson Benzene (10 m)",
     metric: "375 N. Cache (0-003436) smear zone & dewatering capture (0 / 150 / 400 GPM)",
-    model: "356.3 ppb S0 smear peak (40.8 @ 150 GPM · 15.9 @ 400 GPM · WSK ND <0.5 ppb)",
-    observed: "360 ppb 2026 smear core (1,040 ppb 1989–92 hist.) · WSK ND · Wilson Gas Resolved 2024",
+    model: "356.3 ppb ambient (40.8 @ 150 GPM · 15.9 @ 400 GPM · WSK ND <0.5 ppb)",
+    observed: "360 ppb 2026 smear core (1,040 ppb 1989–92) · WSK ND · Wilson Gas Resolved 2024",
     status: "Matches",
   },
   {
     study: "WQP Field Validation (Nitrate-N)",
-    metric: "Active-grid valley WQP station rank correlation (n=42)",
-    model: "Spearman ρ = 0.343 (p = 0.0260) · 0.14–9.90 mg/L",
-    observed: "42 valley WQP stations · obs median 0.02–3.50 mg/L",
-    status: "Validated",
+    metric: "Valley-wide WQP active-grid rank correlation (n=43)",
+    model: "Spearman ρ = 0.305 (p = 0.0466) · 0.14–9.90 mg/L",
+    observed: "43 valley WQP stations · obs median 0.02–3.50 mg/L",
+    status: "Directional Match",
+  },
+  {
+    study: "WQP Field Validation (NH₃ & E. coli)",
+    metric: "Valley-wide WQP rank correlation (NH₃ n=22; E. coli n=15)",
+    model: "NH₃ ρ = 0.254 (p = 0.254) · E. coli ρ = 0.195 (p = 0.486)",
+    observed: "Not statistically significant valley-wide (local/event-driven)",
+    status: "Screening Only",
   },
 ];
 
@@ -296,9 +303,9 @@ function normalizeCalibrationRows(summaryData) {
     const rows = [
       {
         study: "Valley 6-Layer 3D Flow Field",
-        metric: "USGS NWIS 20% spatial holdout CV MedAE & mass balance",
-        model: "4.84 ft MedAE · 0.0000% mass error",
-        observed: "Valley-wide USGS NWIS monitoring wells (down from 6.17 ft prior)",
+        metric: "USGS NWIS head residuals (n=163; 20% spatial holdout CV) & water budget",
+        model: "4.05 ft MedAE (4.73 ft holdout) · 7.87 ft MAE · 32.72 ft RMSE · 0.000% mass error",
+        observed: "163 USGS wells (WSEO n=3,460: 6.34 ft MedAE, 20.84 ft MAE, 65.27 ft RMSE)",
         status: "Verified",
       },
     ];
@@ -306,11 +313,11 @@ function normalizeCalibrationRows(summaryData) {
     const pfas = cp.jac_airport_pfas;
     if (pfas) {
       rows.push({
-        study: "Airport PFAS (50 m RWPT+IST)",
-        metric: "2026 L1 peak & >4 ppt footprint (max-pool parity)",
-        model: `${fmtNum(pfas.valley_fused_2026_l1_peak_ppt, 1)} ppt L1 peak · ${fmtNum(pfas.valley_fused_2026_l1_area_gt4_km2, 2)} km² fused`,
+        study: "Airport PFAS (50 m 3D RWPT)",
+        metric: "2026 shallow peak & >4 ppt footprint (100 m display vs. native 50 m)",
+        model: `${fmtNum(pfas.valley_fused_2026_l1_peak_ppt, 1)} ppt L1 peak · ${fmtNum(pfas.valley_fused_2026_l1_area_gt4_km2, 2)} km² display`,
         observed: `${fmtNum(pfas.submodel_2026_l1_peak_ppt, 1)} ppt native · ${fmtNum(pfas.submodel_2026_area_gt4_km2, 2)} km² native · 11/11 JAC wells`,
-        status: pfas.zero_dilution_verified ? "Zero-Dilution Parity" : "Verified",
+        status: pfas.zero_dilution_verified ? "Peak Preserved" : "Verified",
       });
     }
 
@@ -318,10 +325,10 @@ function normalizeCalibrationRows(summaryData) {
     if (fc) {
       rows.push({
         study: "West Bank / Fish Creek N (50 m)",
-        metric: "2026 L1 excess peak & 2036B Fish Creek N reduction",
-        model: `${fmtNum(fc.valley_fused_2026_l1_excess_peak_mgL, 3)} mg/L L1 excess · −${fmtNum(fc.submodel_2036_ab_fc_added_reduction_pct, 1)}% in 2036B`,
+        metric: "2026 shallow excess peak & 2036 Mitigated Fish Creek reduction",
+        model: `${fmtNum(fc.valley_fused_2026_l1_excess_peak_mgL, 3)} mg/L L1 excess · −${fmtNum(fc.submodel_2036_ab_fc_added_reduction_pct, 1)}% in 2036 Mitigated`,
         observed: `${fmtNum(fc.submodel_2026_l1a_excess_peak_mgL, 3)} mg/L native sub-model · TCD / USGS synoptic`,
-        status: fc.zero_dilution_verified ? "Zero-Dilution Parity" : "Verified",
+        status: fc.zero_dilution_verified ? "Peak Preserved" : "Verified",
       });
     }
 
@@ -337,25 +344,26 @@ function normalizeCalibrationRows(summaryData) {
       const subNh3Ws = fmtNum(sp.submodel_2026_nh3_ws_peak_mgL, 2);
       rows.push({
         study: "South Park Nitrate & NH₃ (50 m)",
-        metric: "2026 WT-relative L1/WS NO₃-N & NH₃-N peak parity (Pub Place / WWTP lagoons)",
+        metric: "2026 shallow / well-screen NO₃-N & NH₃-N peaks (Pub Place / WWTP lagoons)",
         model: `${no3L1} / ${no3Ws} mg/L NO₃-N (L1/WS) · ${nh3L1} / ${nh3Ws} mg/L NH₃-N (L1/WS)`,
-        observed: `${subNo3L1}/${subNo3Ws} NO₃ · ${subNh3L1}/${subNh3Ws} NH₃ native · Pub Place 14.8 mg/L`,
-        status: sp.zero_dilution_verified ? "Zero-Dilution Parity" : "Verified",
+        observed: `${subNo3L1}/${subNo3Ws} NO₃ · ${subNh3L1}/${subNh3Ws} NH₃ native · Pub Place 14.8 mg/L raw`,
+        status: sp.zero_dilution_verified ? "Peak Preserved" : "Verified",
       });
     }
 
     const hb = cp.hoback_junction_nitrate;
     if (hb) {
       const dropPct = fmtNum(hb.submodel_2036_ab_csm_drop_pct ?? 90, 0);
-      const holL1 = fmtFixed(hb.csm_bench_2026_hol_l1_peak_mgL ?? 23.23, 2);
-      const holWs = fmtFixed(hb.csm_bench_2026_hol_ws_peak_mgL ?? 16.55, 2);
-      const verPeak = fmtFixed(hb.valley_fused_2026_ver_l1_excess_peak_mgL ?? hb.submodel_2026_ver_l1_excess_peak_mgL ?? 17.72, 2);
+      const nativeL1 = fmtFixed(hb.submodel_2026_hol_l1_excess_peak_mgL ?? 21.23, 2);
+      const fusedL1 = fmtFixed(hb.valley_fused_2026_hol_l1_excess_peak_mgL ?? hb.csm_bench_2026_hol_l1_peak_mgL ?? 22.01, 2);
+      const holWs = fmtFixed(hb.submodel_2026_hol_ws_excess_peak_mgL ?? hb.csm_bench_2026_hol_ws_peak_mgL ?? 15.42, 2);
+      const verPeak = fmtFixed(hb.valley_fused_2026_ver_l1_excess_peak_mgL ?? hb.submodel_2026_ver_l1_excess_peak_mgL ?? 16.42, 2);
       rows.push({
         study: `Hoback Junction Nitrate (${fmtNum(hb.dx_m ?? 25, 0)} m)`,
-        metric: "161-acre CSM core (L1/WS excess), J-W Subdiv., Market/RV NOV & 2036B HJWSD WWTP",
-        model: `${holL1} mg/L L1 / ${holWs} WS (ver ${verPeak} parity) · J-W 9.43 · 2036B −${dropPct}%`,
+        metric: "161-acre CSM core (shallow / well-screen excess), J-W Subdiv., Market/RV & 2036 WWTP",
+        model: `${nativeL1} mg/L native L1 (${fusedL1} fused) / ${holWs} WS (verified-only ${verPeak}) · 2036 sewer −${dropPct}%`,
         observed: "WDEQ Dec 2024 CSM (10.1–19.6 mg/L) · J-W 10.4 · Market 59.4 (2004)",
-        status: hb.zero_dilution_verified ? "Zero-Dilution Parity" : "Verified",
+        status: hb.zero_dilution_verified ? "Peak Preserved" : "Verified",
       });
     }
 
@@ -364,10 +372,10 @@ function normalizeCalibrationRows(summaryData) {
       const wskLabel = benz.wsk_municipal_compliance || "ND (<0.5 ppb)";
       rows.push({
         study: `Downtown Jackson Benzene (${fmtNum(benz.dx_m ?? 10, 0)} m)`,
-        metric: "375 N. Cache (0-003436) L1 peak & dewatering response (0 / 150 / 400 GPM)",
-        model: `${fmtFixed(benz.valley_fused_s0_l1_peak_ppb, 1)} ppb S0 (${fmtFixed(benz.valley_fused_s1_150gpm_peak_ppb, 1)} @ 150 · ${fmtFixed(benz.valley_fused_s2_400gpm_peak_ppb, 1)} @ 400 GPM · WSK ${wskLabel})`,
+        metric: "375 N. Cache (0-003436) shallow peak & dewatering response (0 / 150 / 400 GPM)",
+        model: `${fmtFixed(benz.valley_fused_s0_l1_peak_ppb, 1)} ppb ambient (${fmtFixed(benz.valley_fused_s1_150gpm_peak_ppb, 1)} @ 150 · ${fmtFixed(benz.valley_fused_s2_400gpm_peak_ppb, 1)} @ 400 GPM · WSK ${wskLabel})`,
         observed: `${fmtFixed(benz.submodel_s0_l1_peak_ppb, 1)} ppb native (${fmtNum(benz.submodel_s0_area_gt5_km2, 4)} km² > 5 ppb; ${fmtFixed(benz.submodel_s1_sump_raw_ppb, 1)}/${fmtFixed(benz.submodel_s2_sump_raw_ppb, 1)} ppb sump)`,
-        status: benz.zero_dilution_verified ? "Zero-Dilution Parity" : "Verified",
+        status: benz.zero_dilution_verified ? "Peak Preserved" : "Verified",
       });
     }
 
@@ -382,7 +390,22 @@ function normalizeCalibrationRows(summaryData) {
         metric: `Valley-wide WQP active-grid rank correlation (n=${wn.n_stations_active_grid})`,
         model: `Spearman ρ = ${fmtNum(wn.spearman_rho_holistic, 3)} (p = ${fmtNum(wn.p_value_holistic, 4)}) · ${fmtNum(modLo, 2)}–${fmtNum(modHi, 2)} mg/L`,
         observed: `${wn.n_stations_active_grid} WQP stations · median ${fmtNum(obsLo, 2)}–${fmtNum(obsHi, 2)} mg/L`,
-        status: Number(wn.p_value_holistic) < 0.05 ? "p < 0.05 Match" : "Screening",
+        status: Number(wn.p_value_holistic) < 0.05 ? "Directional Match" : "Screening Only",
+      });
+    }
+
+    if (wqp?.ammonia || wqp?.ecoli) {
+      const wa = wqp.ammonia;
+      const we = wqp.ecoli;
+      const parts = [];
+      if (wa) parts.push(`NH₃ (n=${wa.n_stations_active_grid}): ρ = ${fmtNum(wa.spearman_rho_holistic, 3)} (p = ${fmtNum(wa.p_value_holistic, 3)})`);
+      if (we) parts.push(`E. coli (n=${we.n_stations_active_grid}): ρ = ${fmtNum(we.spearman_rho_holistic, 3)} (p = ${fmtNum(we.p_value_holistic, 3)})`);
+      rows.push({
+        study: "WQP Field Validation (NH₃ & E. coli)",
+        metric: "Valley-wide WQP rank correlation (non-nitrate species)",
+        model: parts.join(" · "),
+        observed: "Not statistically significant valley-wide (local/event-driven)",
+        status: "Screening Only",
       });
     }
 
@@ -408,7 +431,7 @@ function normalizeCalibrationRows(summaryData) {
 export function renderWikiMethodologyPage(
   rootEl,
   summaryData = null,
-  { onOpenExplore = null, onOpenRecords = null } = {}
+  { onOpenExplore = null, onOpenRecords = null, onOpenHowItWorks = null } = {}
 ) {
   if (!rootEl) return;
   ensureMethodologyStyles();
@@ -425,7 +448,7 @@ export function renderWikiMethodologyPage(
           <td>${esc(r.metric)}</td>
           <td class="num">${esc(r.model)}</td>
           <td class="num">${esc(r.observed)}</td>
-          <td><span class="meth-tier-pill meth-tier-pass">${esc(r.status)}</span></td>
+          <td><span class="meth-tier-pill ${r.status === "Screening Only" ? "meth-tier-estimated" : "meth-tier-pass"}">${esc(r.status)}</span></td>
         </tr>`
     )
     .join("");
@@ -433,25 +456,28 @@ export function renderWikiMethodologyPage(
   rootEl.innerHTML = `
     <div class="meth-page">
       <header class="briefing-header">
-        <p class="briefing-kicker">112-Year Valley Groundwater Atlas · Methodology &amp; Data Provenance</p>
+        <p class="briefing-kicker">112-Year Valley Groundwater Atlas · Data Provenance &amp; Calibration Audit</p>
         <h1 class="briefing-h1">3D Model Methodology, Verified Sources &amp; Calibration</h1>
         <p class="briefing-lead">
           How the Teton County Water Explorer combines audited WDEQ, EPA, USGS, and WSEO regulatory datasets
-          with real 1903–2025 USGS Snake River hydrology, a calibrated 6-layer 3D GPU groundwater flow model,
-          peak-preserving sub-model fusion, and explicit separation between verified records and screening-level estimates.
+          with 1903–2025 USGS Snake River hydrology, a 6-layer 3D groundwater flow and transport model,
+          and explicit separation between verified records and screening-level estimates.
         </p>
         <div class="briefing-meta-row num">
           <span>Timeline: 1915–2026 (112 annual steps + 2036 scenarios)</span>
-          <span>Flow grid: 6-layer × 100 m calibrated Spatial-K</span>
-          <span>Static tiles: EPSG:3857 uint8 log10</span>
+          <span>Flow grid: 6-layer × 100 m (768,882 active 3D cells)</span>
+          <span>5 nested 10–50 m local studies</span>
           ${generatedStr ? `<span>Summary compiled ${esc(generatedStr)}</span>` : ""}
         </div>
         <div class="meth-actions-row">
           <button type="button" class="btn-action btn-action-sm" data-meth-action="explore">
             Open 1915–2026 Explorer →
           </button>
+          <button type="button" class="btn-link" data-meth-action="how-it-works">
+            Flow Vectors, Transport Physics &amp; Glossary →
+          </button>
           <button type="button" class="btn-link" data-meth-action="records">
-            Open Public Records &amp; WDEQ Data Requests →
+            Public Records &amp; WDEQ Data Requests →
           </button>
         </div>
       </header>
@@ -513,8 +539,12 @@ export function renderWikiMethodologyPage(
                 </td>
                 <td>
                   <span class="meth-tier-pill meth-tier-estimated">Estimated</span>
-                  Unsewered residential septic buildout reconstructed from ${esc(fmtNum(stats.datedWells, 0))} dated WSEO well
-                  <code>priority_date</code> records (1915–2026) and pre-1960 Census settlement proxies, plus 5 valley golf courses, residential turf, South Park Elk Feedground, and South Park ag/ranching &amp; agricultural loading.
+                  Unsewered residential septic systems placed at the 1,988 mapped septic systems and the 238 unknown-type parcels
+                  outside sewer districts in the <strong>2018 Teton County wastewater inventory</strong> (Nelson Engineering &amp; Alder
+                  Environmental; West Bank surveyed 2015), with install years from ${esc(fmtNum(stats.datedWells, 0))} dated WSEO well
+                  <code>priority_date</code> records (1915–2026) and domestic wells drilled after the inventory for newer systems.
+                  Outside the inventory's coverage, 482 unsewered domestic wells still stand in for septic systems. Also estimated:
+                  pre-1960 Census settlement proxies, 5 valley golf courses, residential turf, South Park Elk Feedground, and South Park ag/ranching &amp; agricultural loading.
                 </td>
               </tr>
               <tr>
@@ -604,8 +634,8 @@ export function renderWikiMethodologyPage(
               </tr>
               <tr>
                 <td class="num"><strong>1996–2026</strong></td>
-                <td>Calibrated 6-layer 3D Spatial-K flow field (4.84 ft NWIS holdout CV MedAE) + live USGS gauges</td>
-                <td>Full WDEQ LUST/VRP/UIC/WYPDES registries, 42 valley WQP validation stations, 11/11 JAC PFAS wells, 5 high-res (10–50 m) fused GPU sub-models (incl. 25 m Hoback Junction NO₃-N), and 5–10 m site-scale benzene Domenico plumes</td>
+                <td>Calibrated 6-layer 3D flow field (4.05 ft USGS MedAE / 4.73 ft holdout; 32.7 ft RMSE) + live USGS gauges</td>
+                <td>Full WDEQ LUST/VRP/UIC/WYPDES registries, 43 valley WQP nitrate stations, 11/11 JAC PFAS wells, 5 high-res (10–50 m) nested sub-models (incl. 25 m Hoback Junction NO₃-N), and 5–10 m site-scale benzene Domenico plumes</td>
                 <td><span class="meth-tier-pill meth-tier-pass">High / Calibrated</span></td>
               </tr>
             </tbody>
@@ -703,31 +733,28 @@ export function renderWikiMethodologyPage(
             <div class="meth-step-num">Step 1 · 3D Flow Field</div>
             <h3 class="meth-step-title">6-Layer 100 m Calibrated Flow</h3>
             <p class="meth-step-text">
-              A valley-wide 6-layer (490 × 355 × 100 m) 3D finite-volume Darcy solver with inverted Spatial-K
-              reproduces river-aquifer exchange along the Snake River, Fish Creek, and Flat Creek, achieving a
-              4.84 ft USGS 20% spatial holdout CV MedAE and 0.0000% mass-balance error.
+              A valley-wide 6-layer (490 × 355 × 100 m; 768,882 active 3D cells) unconfined Darcy flow solver reproduces
+              river-aquifer exchange along the Snake River, Fish Creek, and Flat Creek, achieving 4.05 ft USGS MedAE
+              (4.73 ft 20% holdout; 32.7 ft RMSE across valley margins) and 0.000% water-budget error.
             </p>
           </article>
 
           <article class="meth-step-card">
-            <div class="meth-step-num">Step 2 · Peak-Preserving Fusion</div>
+            <div class="meth-step-num">Step 2 · Fine-Grid Nesting</div>
             <h3 class="meth-step-title">5 Audited High-Res Sub-Models</h3>
             <p class="meth-step-text">
-              Five high-resolution (10–50 m) GPU Lagrangian transport runs (50 m JAC PFAS, 50 m Fish Creek N, 50 m South Park
-              N &amp; NH₃, 25 m Hoback Junction NO₃-N, and 10 m Downtown Jackson Benzene) plus valley-wide 5–10 m site-scale dual-regime Domenico
-              benzene plumes (b<sub>mix</sub> = 2.5 m, t½ = 7–12 d oxic / 32–40 d core) are paired with the 100 m
-              valley display grid via <strong>peak-preserving max-pooling</strong> (and native site-scale rendering for
-              biodegradable LUST plumes) so local hot-spots are neither diluted nor smeared across 100 m cells.
+              Five high-resolution (10–50 m) 3D particle-tracking studies (50 m Airport PFAS, 50 m Fish Creek Nitrate, 50 m South Park
+              Nitrate &amp; Ammonia, 25 m Hoback Junction Nitrate, and 10 m Downtown Jackson Benzene) plus 5–10 m analytical Domenico
+              fuel plumes are nested onto the 100 m valley map using peak-preserving pooling so local hot-spots are not diluted.
             </p>
           </article>
 
           <article class="meth-step-card">
-            <div class="meth-step-num">Step 3 · Static Delivery</div>
-            <h3 class="meth-step-title">EPSG:3857 uint8 Log10 Tiles</h3>
+            <div class="meth-step-num">Step 3 · Interactive Delivery</div>
+            <h3 class="meth-step-title">Client-Side Web Atlas</h3>
             <p class="meth-step-text">
-              Annual 1915–2026 (plus 2036 scenario) concentration fields across all 6 contaminant layers are log10-quantized into
-              compact <code>uint8</code> raster tiles in Web Mercator (<code>EPSG:3857</code>), allowing instant
-              year scrubbing and zero-backend static hosting on any CDN.
+              Annual 1915–2026 (plus 2036 baseline/mitigated) concentration layers and 3-depth velocity slices are precomputed
+              into compact browser binaries so the full 112-year explorer runs locally or on static hosting without a backend server.
             </p>
           </article>
         </div>
@@ -788,6 +815,8 @@ export function renderWikiMethodologyPage(
     const action = btn.getAttribute("data-meth-action");
     if (action === "explore" && typeof onOpenExplore === "function") {
       onOpenExplore({});
+    } else if (action === "how-it-works" && typeof onOpenHowItWorks === "function") {
+      onOpenHowItWorks();
     } else if (action === "records" && typeof onOpenRecords === "function") {
       onOpenRecords();
     }

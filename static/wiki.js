@@ -180,7 +180,7 @@ const WIKI_SECTIONS = [
     id: "how-it-works",
     title: "How the Model Works",
     shortTitle: "How It Works",
-    subtitle: "Plain-English guide & technical spec",
+    subtitle: "Flow vectors, transport, calibration & glossary",
   },
   {
     id: "briefing",
@@ -210,7 +210,7 @@ const WIKI_SECTIONS = [
     id: "methodology",
     title: "3D Model Methodology & Sources",
     shortTitle: "3D Methodology",
-    subtitle: "Verified vs. estimated & calibration",
+    subtitle: "Data audit, verified vs. estimated & parity",
   },
   {
     id: "deploy",
@@ -273,7 +273,7 @@ function normalizeSectionId(rawId) {
   if (s === "data-requests" || s === "prr" || s === "public-records") return "records";
   if (s === "sources" || s === "model" || s === "methods" || s === "calibration") return "methodology";
   if (s === "deployment" || s === "hosting") return "deploy";
-  return "briefing";
+  return "how-it-works";
 }
 
 function mapTargetToExploreOpts(target) {
@@ -316,7 +316,7 @@ export function createWikiView(
   const state = {
     initialized: false,
     isActive: false,
-    activeSection: "briefing",
+    activeSection: "how-it-works",
     loadedSections: new Set(),
     loadingSections: new Set(),
   };
@@ -427,6 +427,7 @@ export function createWikiView(
         renderWikiMethodologyPage(panel, summaryData, {
           onOpenExplore: handleExplore,
           onOpenRecords: () => selectSection("records", { notifyParent: true }),
+          onOpenHowItWorks: () => selectSection("how-it-works", { notifyParent: true }),
         });
       } else if (sectionId === "deploy") {
         const manifest =
@@ -543,7 +544,7 @@ export function createWikiView(
             <div class="wiki-crumb-trail">
               <span>Wiki</span>
               <span aria-hidden="true">/</span>
-              <span id="wiki-crumb-current" class="wiki-crumb-current">Watershed Briefing</span>
+              <span id="wiki-crumb-current" class="wiki-crumb-current">How the Model Works</span>
             </div>
             <button type="button" class="btn-link" data-wiki-open-explore="1">Open 112-Year Explorer →</button>
           </div>
