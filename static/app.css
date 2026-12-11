@@ -9159,3 +9159,8 @@ body.is-focus-view #focus-area-select {
     max-width: calc(100% - 20px);
   }
 }
+
+.septic-tip-src {
+  color: #6b6a64;
+  font-size: 0.85em;
+}

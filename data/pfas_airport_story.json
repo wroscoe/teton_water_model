@@ -6,7 +6,7 @@
     "engine": "GPU 3D Spatial-K + 2M RWPT+IST",
     "runtime_note": "37.5s on Blackwell",
     "gpu_device": "NVIDIA RTX PRO 5000 Blackwell",
-    "wells_verified": "11/11 JAC wells verified",
+    "wells_verified": "11/11 JAC wells matched",
     "usgs_cv_medae_ft": 4.84,
     "conc_grid_m": 50.0,
     "conc_grid_layers": "well-screen-level",
@@ -72,7 +72,7 @@
     }
   },
   "social_captions": {
-    "short": "Watch 58 years of the Jackson Hole Airport (JAC) PFAS plume (1979\u21922036) in calibrated well-screen-level ppt (GPU 3D Spatial-K + 2M particles at 50 m; 11/11 JAC wells verified): growing from AFFF testing, stopping Oct 2023 (F3 foam), and deflecting west of West Gros Ventre Butte into South Park \u2014 clear of Jackson. Free filters keep taps ND.",
+    "short": "Watch 58 years of the Jackson Hole Airport (JAC) PFAS plume (1979\u21922036) in calibrated well-screen-level ppt (GPU 3D Spatial-K + 2M particles at 50 m; 11/11 JAC wells matched): growing from AFFF testing, stopping Oct 2023 (F3 foam), and deflecting west of West Gros Ventre Butte into South Park \u2014 clear of Jackson. Free filters keep taps ND.",
     "full": "How did the Jackson Hole Airport (JAC) PFAS plume grow from the 1970s, when did new releases stop, where are concentrations TODAY (2026), and where does it move by 2036 relative to South Park and the Town of Jackson?\n\n\u2022 Physics & Calibration: Built with a 6-layer 3D spatially-inverted hydraulic conductivity field (4.84 ft USGS 20% spatial holdout CV MedAE, 0.0000% mass balance, 0.00676 JAC gradient, 37.9 ft/d pore velocity) coupled to 2,000,000 Lagrangian particles with exact continuous-time mobile/immobile matrix exchange (IST) at 50 m calibrated well-screen-level ppt resolution (37.5 s on RTX PRO 5000 Blackwell). Matches all 11/11 USGS-geolocated airport wells (3/3 ND controls <0.5 ppt, 8/8 west-fence hits >4 ppt including JH-3 356.1 ppt, JH-2 137.2 ppt, and JH-4R 45.7 ppt).\n\u2022 Started (1970s \u00b7 FAA Part 139): Under FAA Part 139 rules, commercial airports used fluorinated AFFF firefighting foam for ARFF proportioning/calibration testing and emergency response. Releases across the 650 m JAC apron drive a 4\u201340+ ppt PFOS plume WSW\u2192SSW past Trap Club Rd and JH Golf & Tennis.\n\u2022 Stopped (2022\u2013Oct 2023): JAC adopted closed-loop proportioning testing in 2022, then purged all legacy AFFF in Oct 2023 and transitioned fleetwide to fluorine-free foam (F3).\n\u2022 Today (Dec 2026, 3 yr post-shutoff): Legacy PFOS persists in residential terrace wells (Sep 2025 Trihydro monitoring: 10/15 homes >4 ppt PFOS, 4\u201343 ppt max; GPU 3D model: 11.0 ppt median / 54.6 ppt max; airport-funded POET GAC/RO filters achieve non-detect ND).\n\u2022 10-Year Outlook (2026\u21922036): Zooming out across South Valley to Wilson, WY-22, South Park, and Jackson, the bulk >4 ppt plume detaches from JAC and deflects west around West Gros Ventre Butte past Wilson Bridge into South Park while the Snake River captures 82.8% of cumulative mass \u2014 leaving the Town of Jackson completely clear of the airport plume.\n\nWatershed education & screening model (not a regulatory exposure map). Explore live at."
   },
   "model_summary": {

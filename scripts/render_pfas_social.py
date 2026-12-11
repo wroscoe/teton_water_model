@@ -2161,7 +2161,7 @@ def build_story_json(
             "engine": "GPU 3D Spatial-K + 2M RWPT+IST",
             "runtime_note": f"{mi['transport_2m_s']:.1f}s on Blackwell",
             "gpu_device": gmeta["gpu_device"],
-            "wells_verified": "11/11 JAC wells verified",
+            "wells_verified": "11/11 JAC wells matched",
             "usgs_cv_medae_ft": cv_ba["usgs_val_medae_ft"][1],
             "conc_grid_m": mi["conc_grid_m"],
             "conc_grid_layers": layers_lbl,
@@ -2240,7 +2240,7 @@ def build_story_json(
         "social_captions": {
             "short": (
                 f"Watch 58 years of the Jackson Hole Airport (JAC) PFAS plume (1979→2036) in calibrated {layers_lbl} ppt "
-                "(GPU 3D Spatial-K + 2M particles at 50 m; 11/11 JAC wells verified): growing from AFFF testing, "
+                "(GPU 3D Spatial-K + 2M particles at 50 m; 11/11 JAC wells matched): growing from AFFF testing, "
                 "stopping Oct 2023 (F3 foam), and deflecting west of West Gros Ventre Butte into South Park — "
                 "clear of Jackson. Free filters keep taps ND."
             ),

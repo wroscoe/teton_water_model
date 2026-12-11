@@ -52,6 +52,8 @@ EXPECTED_DATA_FILES = (
     "wells.geojson",
     "wells_summary.json",
     "springs.geojson",
+    "septic_systems.geojson",
+    "septic_summary.json",
     "gw_levels.json",
     "geology_detailed.geojson",
     "geology_bedrock.geojson",

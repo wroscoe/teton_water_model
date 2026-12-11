@@ -100,7 +100,7 @@
         "Teton Village Water & Sewer District (7020 Rachel Way)"
       ],
       "what_to_ask": "Monthly/weekly injectate flow volumes, Total Nitrogen (NO₃-N, NH₃-N, TKN), chloride, and TDS lab results, plus semi-annual/quarterly downgradient compliance monitoring well results (2015–present) and the #2024-0001 renewal Statement of Basis.",
-      "model_impact": "In our Fish Creek 3D GPU model, TVWSD UIC accounts for 27.9% (~8,360 lb N/yr) of added West Bank groundwater nitrogen. Actual time-series flow and effluent TN concentrations replace steady permit-average assumptions and let us validate seasonal ski-season vs. summer injection spikes.",
+      "model_impact": "In our Fish Creek 3D GPU model, TVWSD UIC accounts for 24.5% (~8,440 lb N/yr) of added West Bank groundwater nitrogen. Actual time-series flow and effluent TN concentrations replace steady permit-average assumptions and let us validate seasonal ski-season vs. summer injection spikes.",
       "current_gap": "WDEQ does not publish routine Class V UIC self-monitoring lab sheets online; our model relies on permit fact-sheet averages and USGS SIR 2016-5160 / 2013-5117 synoptic snapshots.",
       "draft_request": "Pursuant to the Wyoming Public Records Act (W.S. § 16-4-201 et seq.), I request electronic copies (Excel/CSV or PDF) of the current Class V UIC Permit #2024-0001 (and Statement of Basis), all injectate flow and water-quality self-monitoring reports (including NO3-N, NH3-N, TKN, Total Nitrogen, Chloride, TDS), and all downgradient groundwater monitoring well analytical reports from 2015 to present for Teton Village Water & Sewer District (WDEQ Facility ID WYS-039-042)."
     },
@@ -118,27 +118,28 @@
         "Wilson Homestead: Permit #2024-0114"
       ],
       "what_to_ask": "Permits, injection well locations/depths, monthly flow logs, and injectate + downgradient monitoring well nitrogen/coliform lab reports (2018–present) for all three smaller West Bank Class V UIC systems.",
-      "model_impact": "Verifies APWSD's small modeled share (1.1% of Fish Creek added N) and lets us add Evans MHP and Wilson Homestead as explicit point sources rather than lumping them into the distributed Wilson septic cluster.",
+      "model_impact": "Verifies APWSD's small modeled share (2.3% of Fish Creek added N) and lets us add Evans MHP and Wilson Homestead as explicit point sources rather than lumping them into the distributed Wilson septic cluster.",
       "current_gap": "Only draft permit public notices are posted on deq.wyoming.gov during 30-day comment windows; ongoing monitoring tables require a PRR.",
       "draft_request": "Pursuant to the Wyoming Public Records Act (W.S. § 16-4-201 et seq.), I request electronic copies of active permits, Statements of Basis, and 2018–present injectate and downgradient groundwater monitoring reports (flow, Nitrate, Ammonia, TKN, Total Nitrogen, and E. coli/coliform) for three Teton County Class V UIC facilities: Aspens Pines Water & Sewer District (Permit #15-370), Evans Mobile Home Court (Facility WYS-039-072 / Permit #2024-0166), and Wilson Homestead (Permit #2024-0114)."
     },
     {
       "id": "westbank_septic_golf_tcd",
-      "title": "Teton County Septic Permit Inventory (West Bank & Wilson) & Fish Creek Recent Synoptic Sampling",
+      "title": "Teton County Septic (SWF) Permits Since the 2018 Inventory, System Sizes & Fish Creek Recent Sampling",
       "project": "fish_creek",
       "priority": "medium",
-      "agency": "Teton County Engineering / Teton Conservation District",
-      "portal_url": "https://www.tetoncountywy.gov/",
-      "portal_label": "Teton County Engineering / TCD",
+      "agency": "Teton County Public Works (Small Wastewater) / Teton Conservation District",
+      "portal_url": "https://co-teton-wy.smartgovcommunity.com/Public/ReportsView",
+      "portal_label": "Teton County SmartGov public reports",
       "identifiers": [
-        "Small Wastewater Facility (SWF) Permit GIS Layer",
-        "Wilson Sewer Project Phase I–IV Hookup Parcels",
+        "Small Wastewater Facility (SWF) permits: SmartGov (to May 2025) and SepOS (since May 2025)",
+        "2018 Sewer Lines & Wastewater Treatment inventory parcels (Nelson Engineering & Alder Environmental)",
+        "Trihydro (2022) TCD septic effluent study GIS layers",
         "TCD Fish Creek Surface & Groundwater Monitoring (2018–2026)"
       ],
-      "what_to_ask": "GIS export of active vs. decommissioned Small Wastewater Facility (septic) permits along WY-390, Fish Creek Rd, and Wilson (showing system type: conventional vs. enhanced nutrient-removal), plus post-2016 TCD/USGS Fish Creek nitrate & nitrogen-isotope data.",
-      "model_impact": "In our Fish Creek model, unsewered septic systems are the #1 nitrogen source (31.6%) and Wilson Phase IV sewer hookup drives the modeled -74% drop in impacted wells by 2036. Real parcel-level SWF locations replace our WSEO-well proxy for unsewered septic density.",
-      "current_gap": "Our model currently seeds unsewered septic loading using 900 unsewered domestic WSEO wells outside TVWSD/APWSD sewer boundaries rather than exact county septic permit polygons.",
-      "draft_request": "Pursuant to the Wyoming Public Records Act (W.S. § 16-4-201 et seq.), I request a GIS/CSV export of Teton County Small Wastewater Facility (septic) permits in the West Bank / Wilson / Fish Creek watershed (T41N–T42N, R116W–R117W), including permit year, system classification (conventional vs. advanced treatment/Class V), active vs. abandoned/sewer-connected status, and parcel coordinates (personal owner names may be omitted)."
+      "what_to_ask": "A countywide CSV/GIS export of SWF permits issued 2016–present (permit number, issue and final-inspection dates, parcel PIDN, system type, design flow in gallons per day, bedrooms, absorption-field area, and whether the permit replaced, repaired or abandoned a system), plus the parcel table behind the 2018 wastewater map and post-2016 TCD/USGS Fish Creek nitrate and nitrogen-isotope data.",
+      "model_impact": "The valley 1915–2026 model and the Fish Creek, South Park and Hoback Junction studies now place septic loading at the 1,988 septic systems and 238 unknown-type parcels outside sewer districts mapped in the 2018 inventory (West Bank surveyed 2015). A permit export would add the roughly 590 residential SWF permits issued 2019–2025 (SmartGov counts) at their real parcels, and design flows would replace the per-system loads the models now assume.",
+      "current_gap": "Locations and types come from the 2018 map, read off the county MapServer renders. System sizes are not public, and permits issued after the inventory are represented by only 51 domestic wells drilled since then. The SmartGov public report gives counts per year but no locations; SepOS (used since May 2025) has no public view.",
+      "draft_request": "Pursuant to the Wyoming Public Records Act (W.S. § 16-4-201 et seq.), I request an electronic (CSV or GIS) export of all Teton County Small Wastewater Facility permits issued from January 1, 2016 to the present, from SmartGov and SepOS, with permit number, application, issue and final-inspection dates, parcel PIDN, system type (conventional, raised/mound, advanced treatment), design flow in gallons per day, number of bedrooms, absorption-system area, and repair/replacement/abandonment status. I also request the attribute table (parcel PIDN and treatment type) of the 2018 Sewer Lines & Wastewater Treatment map prepared by Nelson Engineering and Alder Environmental. Owner names and mailing addresses may be omitted."
     },
     {
       "id": "wwtp_gw_compliance_post2008",

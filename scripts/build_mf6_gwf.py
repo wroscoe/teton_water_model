@@ -25,6 +25,7 @@ import argparse
 import concurrent.futures
 import datetime as dt
 import gzip
+import hashlib
 import json
 import math
 import os
@@ -121,11 +122,11 @@ PARAM_SPEC: list[tuple[str, float, float, bool]] = [
     ("k7_l1_mult", 0.05, 0.30, True),      # L1 shallow bench attenuation in Zone 7
     ("k7_deep_mult", 0.01, 0.06, True),    # L3 pre-Pinedale till floor under JAC (L4 = 0.5 * L3)
     ("c_snake_upper", 0.12, 1.40, True),   # RIV C_mult: snake_upper (Moose -> Wilson Bridge)
-    ("c_snake_lower", 1.2, 4.0, True),     # RIV C_mult: snake_lower (Wilson Bridge -> Hoback)
-    ("c_fish_creek", 1.0, 3.5, True),      # RIV C_mult: fish_creek
-    ("c_flat_creek", 1.2, 4.0, True),      # RIV C_mult: flat_creek_lower (upper = 0.20x)
-    ("c_gros_ventre", 0.15, 2.2, True),    # RIV C_mult: gros_ventre upper Kelly-JAC fan (ch<=0.66)
-    ("c_hoback", 0.8, 3.0, True),          # RIV C_mult: hoback
+    ("c_snake_lower", 0.25, 3.00, True),   # RIV C_mult: snake_lower (Wilson Bridge -> Hoback)
+    ("c_fish_creek", 0.08, 2.50, True),    # RIV C_mult: fish_creek (bounded to empirical winter baseflow)
+    ("c_flat_creek", 0.08, 2.50, True),    # RIV C_mult: flat_creek_lower (upper = 0.20x)
+    ("c_gros_ventre", 0.15, 2.20, True),   # RIV C_mult: gros_ventre upper Kelly-JAC fan (ch<=0.66)
+    ("c_hoback", 0.40, 2.50, True),        # RIV C_mult: hoback
     ("rch_base", 0.00018, 0.00070, True),  # Valley floor base recharge (m/d)
     ("orog_boost", 0.0, 1.0, False),       # Orographic mountain-front recharge factor
     ("irrig_rate", 0.0012, 0.0045, True),  # Peak irrigation seepage rate on irrig_mask (m/d)
@@ -154,6 +155,23 @@ JAC_SWING_SITES = {
 
 # Shared read-only worker cache (populated once per process in ProcessPoolExecutor)
 _WORKER_CTX: dict[str, Any] = {}
+
+
+def macro_block_role(r: int, c: int, block_cells: int = 40) -> str:
+    """Canonical 4 km x 4 km (40x40 cell) nested spatial CV split.
+
+    Deterministic across Stage 1 (build_mf6_gwf.py) and Stage 2 (build_gpu_flow_3d.py):
+      - 60% inner_train (gradient/parameter fitting)
+      - 15% inner_val   (checkpoint / early-stopping selection)
+      - 25% outer_test  (strictly sealed from Stage 1, Stage 2 & checkpointing)
+    """
+    br, bc = int(r) // block_cells, int(c) // block_cells
+    h = int.from_bytes(hashlib.md5(f"jh_macro4km_{br}_{bc}".encode("utf-8")).digest()[:4], "little") % 20
+    if h < 5:
+        return "outer_test"
+    if h < 8:
+        return "inner_val"
+    return "inner_train"
 
 
 def utc_now_iso() -> str:
@@ -189,9 +207,8 @@ def load_static_context() -> dict[str, Any]:
     nlay, nrow, ncol = botm.shape
     act2d = idomain[0] == 1
 
-    # Continuous starting head from wt_prior_m (filled with top - vadose_prior where NaN)
-    wt_init = np.where(np.isfinite(wt_prior), wt_prior, top - vad_prior)
-    wt_init = np.clip(wt_init, botm[0] + 1.0, top)
+    # Continuous Newton initial guess purely from topography (decoupled from well heads)
+    wt_init = np.clip(top - 8.0, botm[0] + 1.0, top)
 
     # Precompute active river cell set and reach index
     riv_valid = []
@@ -205,16 +222,28 @@ def load_static_context() -> dict[str, Any]:
             riv_grp_map[(r, c)] = gid
     riv_valid_arr = np.asarray(riv_valid, dtype=np.float64)
 
-    # Precompute GHB north & south cell lists (excluding L1 RIV overlap)
+    # Precompute leak-free GHB north & south heads anchored strictly to Snake River
+    # thalweg elevations + gentle topographic terrace rise (zero wt_prior_m leakage)
+    sn_up = riv_valid_arr[riv_valid_arr[:, 2] == 1]
+    sn_dn = riv_valid_arr[riv_valid_arr[:, 2] == 2]
+    snake_n_stage = float(sn_up[:, 3].max()) if len(sn_up) else 1977.8
+    snake_s_stage = float(sn_dn[:, 3].min()) if len(sn_dn) else 1767.5
+
     ghb_n_cells: list[tuple[int, int, float]] = []
     for r, c in zip(*np.where(ghb_north)):
         ri, ci = int(r), int(c)
-        ghb_n_cells.append((ri, ci, float(wt_init[ri, ci])))
+        t_el = float(top[ri, ci])
+        h_n = min(t_el - 5.0, snake_n_stage + 0.12 * max(0.0, t_el - snake_n_stage))
+        h_n = max(h_n, float(botm[5, ri, ci]) + 2.0)
+        ghb_n_cells.append((ri, ci, float(h_n)))
 
     ghb_s_cells: list[tuple[int, int, float]] = []
     for r, c in zip(*np.where(ghb_south)):
         ri, ci = int(r), int(c)
-        ghb_s_cells.append((ri, ci, float(wt_init[ri, ci])))
+        t_el = float(top[ri, ci])
+        h_s = min(t_el - 4.0, snake_s_stage + 0.12 * max(0.0, t_el - snake_s_stage))
+        h_s = max(h_s, float(botm[5, ri, ci]) + 2.0)
+        ghb_s_cells.append((ri, ci, float(h_s)))
 
     # Precompute layer thicknesses
     thick = np.empty_like(botm)
@@ -735,23 +764,25 @@ def evaluate_steady_state_metrics(
             q_by_grp_m3d[g] += float(rec["q"])
     q_by_stream_cfs = {RIV_GROUP_NAMES[g]: round(q_by_grp_m3d[g] * M3D_TO_CFS, 2) for g in range(1, 8)}
 
-    # Head residuals (USGS & WSEO)
-    usgs_err = []
-    wseo_err = []
-    usgs_signed = []
-    wseo_signed = []
+    # Head residuals (strictly Dev 75% 4 km blocks for calibration loss; outer 25% reported only)
+    usgs_err, usgs_signed, usgs_dev_err = [], [], []
+    wseo_err, wseo_signed, wseo_dev_err = [], [], []
     for k, r, c, obs_ft, _, _, _ in ctx["usgs_obs"]:
         h_m = float(hds[k, r, c])
         if abs(h_m) < 1e15:
             diff = h_m * M_TO_FT - obs_ft
             usgs_signed.append(diff)
             usgs_err.append(abs(diff))
+            if macro_block_role(r, c) != "outer_test":
+                usgs_dev_err.append(abs(diff))
     for k, r, c, obs_ft, _, _, _ in ctx["wseo_obs"]:
         h_m = float(hds[k, r, c])
         if abs(h_m) < 1e15:
             diff = h_m * M_TO_FT - obs_ft
             wseo_signed.append(diff)
             wseo_err.append(abs(diff))
+            if macro_block_role(r, c) != "outer_test":
+                wseo_dev_err.append(abs(diff))
 
     usgs_mae = float(np.mean(usgs_err)) if usgs_err else 999.0
     usgs_medae = float(np.median(usgs_err)) if usgs_err else 999.0
@@ -759,6 +790,11 @@ def evaluate_steady_state_metrics(
     wseo_mae = float(np.mean(wseo_err)) if wseo_err else 999.0
     wseo_medae = float(np.median(wseo_err)) if wseo_err else 999.0
     wseo_rmse = float(np.sqrt(np.mean(np.square(wseo_err)))) if wseo_err else 999.0
+
+    usgs_dev_medae = float(np.median(usgs_dev_err)) if usgs_dev_err else usgs_medae
+    usgs_dev_mae = float(np.mean(usgs_dev_err)) if usgs_dev_err else usgs_mae
+    wseo_dev_medae = float(np.median(wseo_dev_err)) if wseo_dev_err else wseo_medae
+    wseo_dev_mae = float(np.mean(wseo_dev_err)) if wseo_dev_err else wseo_mae
 
     # JAC Wright (2013) gradient (JH-1 -> JH-3 in Layer 2) & pore velocity
     r1, c1 = ctx["jac_rc"]["JH-1"]
@@ -778,17 +814,20 @@ def evaluate_steady_state_metrics(
     # 25-year RK2 streamline from JAC in Layer 2 (R = 1.4)
     streamline_25yr = trace_jac_streamline_l2(ctx, qx_3d, qy_3d, years=25, retardation=1.4, dt_days=2.0)
 
-    # Composite calibration loss
+    # Composite calibration loss (Dev-only heads + two-sided empirical USGS river baseflow bounds)
     q_su = q_by_stream_cfs["snake_upper"]
     q_sl = q_by_stream_cfs["snake_lower"]
+    q_gv = q_by_stream_cfs["gros_ventre"]
     q_fc = q_by_stream_cfs["fish_creek"]
+    q_fu = q_by_stream_cfs["flat_creek_upper"]
     q_fl = q_by_stream_cfs["flat_creek_lower"]
+    q_flat_tot = q_fu + q_fl
 
     loss = (
-        3.5 * usgs_medae
-        + 1.5 * usgs_mae
-        + 2.5 * wseo_medae
-        + 0.35 * wseo_mae
+        3.5 * usgs_dev_medae
+        + 1.5 * usgs_dev_mae
+        + 2.5 * wseo_dev_medae
+        + 0.35 * wseo_dev_mae
         + 22.0 * abs(jac_grad - 0.0068) / 0.0010
         + 12.0 * max(0.0, abs(jac_grad - 0.0068) - 0.0005) / 0.0010
         + 8.0 * abs(jac_vel_ft_d - 38.0) / 10.0
@@ -798,6 +837,11 @@ def evaluate_steady_state_metrics(
         + (50.0 + 0.4 * (q_sl + 30.0) if q_sl > -30.0 else 0.0)
         + (50.0 + 0.5 * (q_fc + 15.0) if q_fc > -15.0 else 0.0)
         + (55.0 + 0.8 * (q_fl + 5.0) if q_fl > -5.0 else 0.0)
+        # Empirical USGS winter/baseflow upper bounds (prevent 3-5x creek over-drainage)
+        + (1.2 * max(0.0, -q_fc - 75.0))
+        + (1.2 * max(0.0, -q_flat_tot - 60.0))
+        + (0.5 * max(0.0, -q_sl - 260.0))
+        + (0.4 * max(0.0, 70.0 - q_gv) + 0.4 * max(0.0, q_gv - 160.0))
         + 35.0 * max(0.0, -110.794 - streamline_25yr["yr5"]["lon"]) * 100.0
         + 18.0 * max(0.0, 2.7 - streamline_25yr["yr5"]["dist_mi"])
         + 18.0 * max(0.0, streamline_25yr["yr5"]["dist_mi"] - 4.4)

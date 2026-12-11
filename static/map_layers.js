@@ -112,6 +112,7 @@ export const STANDARD_PANES = [
   ["faultPane", 360],
   ["streamsPane", 380],
   ["flowPane", 395],
+  ["septicPane", 405],
   ["wellsPane", 410],
   ["springsPane", 420],
   ["gwPane", 430],

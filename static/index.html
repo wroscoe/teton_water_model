@@ -231,12 +231,12 @@
           </div>
 
           <div id="plume-confidence-block" class="plume-control-block">
-            <span class="subcontrol-label">Confidence Mode</span>
-            <div class="segmented plume-seg-full" role="group" aria-label="Confidence mode">
-              <button type="button" id="btn-conf-holistic" class="segmented-btn is-active" data-conf="holistic" aria-pressed="true">Verified + Estimated</button>
-              <button type="button" id="btn-conf-verified" class="segmented-btn" data-conf="verified" aria-pressed="false">Verified Only</button>
+            <span class="subcontrol-label">Plume Sources</span>
+            <div class="segmented plume-seg-full" role="group" aria-label="Plume sources">
+              <button type="button" id="btn-conf-holistic" class="segmented-btn is-active" data-conf="holistic" aria-pressed="true">All Sources</button>
+              <button type="button" id="btn-conf-verified" class="segmented-btn" data-conf="verified" aria-pressed="false">Documented Only</button>
             </div>
-            <p class="micro-note">Solid fill = verified records; stipple = screening proxy.</p>
+            <p class="micro-note">All plumes are model estimates. Solid fill = modeled from documented public-record sources; stipple = from inferred sources.</p>
           </div>
 
           <div class="plume-control-block">
@@ -413,6 +413,13 @@
                 <span class="swatch swatch-ring swatch-moss" aria-hidden="true"></span>
                 <span class="layer-label">Springs</span>
                 <span class="layer-count num" id="count-springs">—</span>
+              </label>
+
+              <label class="layer-row" title="2018 parcel-level wastewater inventory (2015 west of the Snake River): buried, raised, advanced and unknown septic systems">
+                <input type="checkbox" id="toggle-septic">
+                <span class="swatch swatch-dot swatch-terracotta" aria-hidden="true"></span>
+                <span class="layer-label">Septic Systems (2018)</span>
+                <span class="layer-count num" id="count-septic">—</span>
               </label>
 
               <details class="rail-details" id="wells-summary-details">

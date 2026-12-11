@@ -941,7 +941,7 @@ export function renderHomePage(
           <div>
             <h3 class="home-data-col-title">Regulatory Sites &amp; Geology</h3>
             <ul class="home-data-bullets">
-              <li><strong>128 verified regulatory sites</strong> (${esc(metrics.sitesText)}; ${esc(metrics.sitesSub)}, plus JAC AFFF PFAS).</li>
+              <li><strong>128 public-record regulatory sites</strong> (${esc(metrics.sitesText)}; ${esc(metrics.sitesSub)}, plus JAC AFFF PFAS).</li>
               <li><strong>6-layer 3D geology &amp; flow model</strong> built from WSGS surficial/bedrock maps, 881 faults, 34 aquifer units, and 1,725 landslides.</li>
               <li><strong>${esc(metrics.layersText)}</strong> (${esc(metrics.yearsText)}): PFAS, Nitrate, Ammonia, Benzene, Pesticides/Turf, and E. coli.</li>
             </ul>

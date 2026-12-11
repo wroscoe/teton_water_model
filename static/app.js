@@ -460,6 +460,7 @@ function init() {
   const loadUnitCatalog = createMemoLoader("data/geology_unit_catalog.json");
   const loadGwLevels = createMemoLoader("data/gw_levels.json");
   const loadSprings = createMemoLoader("data/springs.geojson");
+  const loadSeptic = createMemoLoader("data/septic_systems.geojson");
   const loadFaults = createMemoLoader("data/faults.geojson");
   const loadDetailedGeol = createMemoLoader("data/geology_detailed.geojson");
   const loadBedrockGeol = createMemoLoader("data/geology_bedrock.geojson");
@@ -623,6 +624,7 @@ function init() {
     wells: $("count-wells"),
     gwLevels: $("count-gw-levels"),
     springs: $("count-springs"),
+    septic: $("count-septic"),
     unifiedGeol: $("count-geol-unified"),
     detailed: $("count-geol-detailed"),
     bedrock: $("count-geol-bedrock"),
@@ -1195,6 +1197,7 @@ function init() {
           usgs: Boolean($("toggle-usgs-live")?.checked ?? true),
           gw: Boolean($("toggle-gw-levels")?.checked ?? true),
           spr: Boolean($("toggle-springs")?.checked ?? false),
+          sep: Boolean($("toggle-septic")?.checked ?? false),
           labPlume: {
             enabled: Boolean(st.plumeEnabled),
             scenarioId: st.scenarioId,
@@ -1463,8 +1466,8 @@ function init() {
           year: 2026,
           scenario: "historical",
           badge: "2026 Today",
-          title: "Pub Place Exceeds MCL; Wetlands Remove ~18% WWTP N",
-          body: "Pub Place raw groundwater reaches 14.8 mg/L observed (14.5 mg/L modeled) with the plume extending SSE toward Game Creek and Old West Cabins (5755 S Hwy 89). Downstream WGFD wetlands denitrify ~18% of lagoon nitrogen.",
+          title: "Pub Place Exceeds MCL; Wetlands Remove ~19% WWTP N",
+          body: "Pub Place raw groundwater reaches 14.8 mg/L observed (16.0 mg/L modeled) with the plume extending SSE toward Game Creek and Old West Cabins (5755 S Hwy 89). Downstream WGFD wetlands denitrify ~19% of lagoon nitrogen.",
           nextLabel: "Next: 2036 Status Quo →",
         },
         {
@@ -1472,7 +1475,7 @@ function init() {
           scenario: "baseline_2036",
           badge: "2036 Status Quo",
           title: "Plumes Persist Without Sewer & Liner Upgrades",
-          body: "Without municipal sewer connections along S. Hwy 89 or WWTP upgrades, Pub Place nitrate remains above the 10 mg/L drinking-water limit (~14.3 mg/L) and shallow lagoon ammonia stays near 5 mg/L.",
+          body: "Without municipal sewer connections along S. Hwy 89 or WWTP upgrades, Pub Place nitrate remains above the 10 mg/L drinking-water limit (~15.8 mg/L) and shallow lagoon ammonia stays near 5 mg/L.",
           nextLabel: "Next: Compare 2036 Mitigated →",
         },
         {
@@ -1480,7 +1483,7 @@ function init() {
           scenario: "mitigated_2036",
           badge: "2036 Mitigated",
           title: "Recovery Across a ~3.8-Year Vadose Lag",
-          body: "Staggered 2027–2031 S. Hwy 89 sewer hookups (−85%) and WWTP mechanical BNR/liner upgrades (−90%) drop Pub Place below 10 mg/L around 2031 and down to ~2.0 mg/L by 2036, while WWTP ammonia falls below 0.50 mg/L.",
+          body: "Staggered 2027–2031 S. Hwy 89 sewer hookups (−85%) and WWTP mechanical BNR/liner upgrades (−90%) drop Pub Place below 10 mg/L around 2031 and down to ~2.3 mg/L by 2036, while WWTP-area ammonia falls to about 0.5 mg/L by late 2036.",
           nextLabel: "Replay from 1990 ↺",
         },
       ],
@@ -1529,7 +1532,7 @@ function init() {
           scenario: "historical",
           badge: "2026 Today",
           title: "Widespread Terrace Nitrate Exceedances",
-          body: "Modeled shallow nitrate reaches 15–21 mg/L across the central Hoback service bench, aligning with community well exceedances that prompted safe-drinking-water advisories and point-of-use reverse osmosis.",
+          body: "Modeled shallow nitrate reaches 15–20 mg/L across the central Hoback service bench, aligning with community well exceedances that prompted safe-drinking-water advisories and point-of-use reverse osmosis.",
           nextLabel: "Next: 2036 Status Quo →",
         },
         {
@@ -1545,7 +1548,7 @@ function init() {
           scenario: "mitigated_2036",
           badge: "2036 Mitigated",
           title: "Hoback Sewer District Cuts Bench Peak ~90%",
-          body: "Connecting the service bench to the proposed Hoback Junction Water & Sewer District (0.09 MGD WWTP, −90% septic load) drops modeled bench peaks from ~20 mg/L down to ~2.1 mg/L by 2036.",
+          body: "Connecting the service bench to the proposed Hoback Junction Water & Sewer District (0.09 MGD WWTP, −90% septic load) drops modeled bench peaks from ~20 mg/L down to ~2.2 mg/L by 2036.",
           nextLabel: "Replay from 1975 ↺",
         },
       ],
@@ -2623,6 +2626,7 @@ function init() {
       waterMap.setLayerVisible("usgsLive", false);
       waterMap.setLayerVisible("gwLevels", false);
       waterMap.setLayerVisible("springs", false);
+      waterMap.setLayerVisible("septic", false);
       if (focusedView === "flow3d" || focusedView === "lab" || focusedView === "capture") {
         waterMap.setLayerVisible("wells", false);
       } else if (isTimelineStory(focusedView)) {
@@ -2635,6 +2639,7 @@ function init() {
       waterMap.setLayerVisible("usgsLive", Boolean($("toggle-usgs-live")?.checked));
       waterMap.setLayerVisible("gwLevels", Boolean($("toggle-gw-levels")?.checked));
       waterMap.setLayerVisible("springs", Boolean($("toggle-springs")?.checked));
+      waterMap.setLayerVisible("septic", Boolean($("toggle-septic")?.checked));
       waterMap.setLayerVisible("wells", Boolean($("toggle-wells")?.checked));
     }
   }
@@ -3484,7 +3489,7 @@ function init() {
           <div class="elg-bar"><div class="elg-bar-fill" style="width:12%"></div></div>
           <ul class="elg-steps">
             <li class="elg-step is-wait" data-elg-step="plumes"><span class="elg-badge">…</span><span>3D Contaminant Plumes (1915–2026)</span></li>
-            <li class="elg-step is-wait" data-elg-step="sources"><span class="elg-badge">…</span><span>Verified Source Sites (WDEQ / EPA)</span></li>
+            <li class="elg-step is-wait" data-elg-step="sources"><span class="elg-badge">…</span><span>Public-Record Source Sites (WDEQ / EPA)</span></li>
             <li class="elg-step is-wait" data-elg-step="wells"><span class="elg-badge">…</span><span>WSEO Wells &amp; Water Quality Stations</span></li>
           </ul>
         </div>
@@ -4017,6 +4022,7 @@ function init() {
     const LAZY_LAYERS = {
       gwLevels: [loadGwLevels, "setGwLevelsData", null],
       springs: [loadSprings, "setSpringsData", "springs"],
+      septic: [loadSeptic, "setSepticData", "septic systems"],
       detailed: [loadDetailedGeol, "setDetailedData", "detailed geology"],
       bedrock: [loadBedrockGeol, "setBedrockData", "bedrock geology"],
       surficial: [loadSurficialGeol, "setSurficialData", "surficial geology"],
@@ -4111,6 +4117,7 @@ function init() {
       ["toggle-wells", "wells"],
       ["toggle-gw-levels", "gwLevels"],
       ["toggle-springs", "springs"],
+      ["toggle-septic", "septic"],
       ...GEOL_LAYER_BINDINGS,
     ]) {
       const cb = $(elId);
@@ -4873,6 +4880,7 @@ function init() {
           if (typeof p.usgs === "boolean") explorerHydrator.setLayerToggle("toggle-usgs-live", "usgsLive", p.usgs);
           if (typeof p.gw === "boolean") explorerHydrator.setLayerToggle("toggle-gw-levels", "gwLevels", p.gw);
           if (typeof p.spr === "boolean") explorerHydrator.setLayerToggle("toggle-springs", "springs", p.spr);
+          if (typeof p.sep === "boolean") explorerHydrator.setLayerToggle("toggle-septic", "septic", p.sep);
         }
 
         // 4. Explorer Lab plume drop state

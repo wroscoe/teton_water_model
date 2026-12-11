@@ -1,6 +1,6 @@
 # Teton County Water Explorer (`explore_teton_water`)
 
-An open hydrogeologic web atlas for **Jackson Hole and Teton County, Wyoming**, combining **112 years (1915–2026) + 10-year outlook (2027–2036 A/B)** of verified public agency records (WDEQ, EPA, USGS, WSEO) with historical USGS Snake River hydrology and a calibrated 6-layer 3D GPU groundwater flow and contaminant transport model.
+An open hydrogeologic web atlas for **Jackson Hole and Teton County, Wyoming**, combining **112 years (1915–2026) + 10-year outlook (2027–2036 A/B)** of public agency records (WDEQ, EPA, USGS, WSEO, Teton County) with historical USGS Snake River hydrology and a calibrated 6-layer 3D GPU groundwater flow and contaminant transport model. The records are public data; every plume, concentration and scenario is a model estimate.
 
 Built with zero frontend build steps (plain HTML, CSS, native ES modules, Leaflet) and a Python 3.12 stdlib-only local server, exportable to a 100% static CDN / S3 / DigitalOcean Spaces bundle (`0.80 MiB` gzip initial load, `< 35 MB` tablet JS RAM).
 
@@ -9,12 +9,12 @@ Built with zero frontend build steps (plain HTML, CSS, native ES modules, Leafle
 - **Home (`#home`):** Valley-wide KPIs, Tools and Stories card shelves, and direct entry points into the Explorer, its standalone story pages, and the Model Guide.
 - **112-Year Explorer (`#explore`):**
   - Interactive 6-contaminant plume overlay (**Nitrate**, **PFAS**, **Ammonia**, **Benzene / LUST**, **Pesticides / Turf**, ***E. coli***) across **1915–2026** + **2027–2036 Baseline (A) vs. Mitigated (B)** and Downtown Jackson dewatering scenarios (`150 / 400 GPM`).
-  - **Verified Only** vs. **Verified + Estimated** toggle (solid fill for agency-confirmed records; hatched stipple for screening proxies), 4 depth horizons (`Well Screen`, `Water Table`, `Mid L2`, `Deep L3`), Light basemap default with 1-click `Geology: Off / On`, and permanent town labels (`Teton Village`, `Wilson`, `Jackson`, `Hoback`).
+  - **Documented Only** vs. **All Sources** toggle (solid fill = plumes modeled from public-record sources; hatched stipple = plumes from inferred screening sources; all plumes are model estimates), 4 depth horizons (`Well Screen`, `Water Table`, `Mid L2`, `Deep L3`), Light basemap default with 1-click `Geology: Off / On`, and permanent town labels (`Teton Village`, `Wilson`, `Jackson`, `Hoback`).
   - **Interactive Subsurface Transect Modal:** Draw any `A → B` line across the valley (desktop & tablet; hidden on phones `< 760px`) to slice 3DEP elevation, surficial/bedrock geology, faults, WSEO well depths/screens, water table, and L1/L2/L3 contaminant plumes.
-  - **Agency Overlays:** `128` source pins (`111` verified WYDEQ LUSTs/UICs/VRPs/WYPDES & Hoback SWF/NOV commercial septics + `17` inventory-only USTs), `5,847` WSEO permitted wells (zero owner PII), `645` WQP stations with sparklines, `20` EPA § 303(d) impaired streams, live/cached USGS gauges, and vector-tiled geology.
+  - **Agency Overlays:** `128` source pins (`111` documented WYDEQ LUSTs/UICs/VRPs/WYPDES & Hoback SWF/NOV commercial septics + `17` inventory-only USTs), `5,847` WSEO permitted wells (zero owner PII), `2,271` septic systems from the 2018 Teton County wastewater inventory (no owner fields), `645` WQP stations with sparklines, `20` EPA § 303(d) impaired streams, live/cached USGS gauges, and vector-tiled geology.
 - **Research Wiki (`#wiki`):**
   - **How the Model Works (`#wiki/how-it-works`):** Plain-English guide with inline SVG diagrams (Part I), technical specification with MODFLOW 6 / PEST++ / RWPT parity benchmarks (Part II), and pollutant-by-pollutant calibration data & primary sources.
-  - **Watershed Briefing, POWJH Actions, Documented Risks (68), Public Records (`W.S. § 16-4-201` copy-ready drafts), 3D Methodology, and Static Deployment Playbook.**
+  - **Watershed Briefing, POWJH Actions, Documented Risks (68), Public Records (`W.S. § 16-4-201` copy-ready drafts), Our Data (`#wiki/our-data`: public records vs. model estimates, septic inventory), 3D Methodology, and Static Deployment Playbook.**
 
 ## Quick Start
 

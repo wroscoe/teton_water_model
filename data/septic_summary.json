@@ -1,0 +1,407 @@
+{
+ "generated_at": "2026-12-11T01:58:50Z",
+ "title": "Teton County septic (small wastewater facility) inventory",
+ "inventory": {
+  "source": "Sewer Lines & Wastewater Treatment map (2018-08-20), Nelson Engineering and Alder Environmental for Teton County, Teton Conservation District and Friends of Fish Creek",
+  "service": "https://maps.terragis.net/cgi-bin/mapserv76.fcgi?MAP=MAP22 layer wastewaterpoly (WFS geometry; TYPE recovered from WMS SLD renders)",
+  "pdf": "https://www.tetonconservation.org/septic-sewer-map",
+  "unique_features": 12334,
+  "wfs_features": 37239,
+  "class_counts": {
+   "Septic_Buried": 1446,
+   "Septic_Raised": 520,
+   "Multiple_Types": 15,
+   "Advanced_Treatment": 7,
+   "Unknown": 283,
+   "Public": 8604,
+   "VacantLot_Undeveloped": 1459,
+   "Unclassified": 0
+  },
+  "class_counts_by_area": {
+   "valley_2018": {
+    "Septic_Buried": 987,
+    "Septic_Raised": 188,
+    "Multiple_Types": 15,
+    "Advanced_Treatment": 7,
+    "Unknown": 184,
+    "Public": 6236,
+    "VacantLot_Undeveloped": 1009,
+    "Unclassified": 0
+   },
+   "west_bank_2015": {
+    "Septic_Buried": 459,
+    "Septic_Raised": 332,
+    "Multiple_Types": 0,
+    "Advanced_Treatment": 0,
+    "Unknown": 99,
+    "Public": 2368,
+    "VacantLot_Undeveloped": 450,
+    "Unclassified": 0
+   }
+  },
+  "west_bank_2015_min_lat": 43.38,
+  "class_counts_by_kind": {
+   "parcel": {
+    "Septic_Buried": 1445,
+    "Public": 5859,
+    "VacantLot_Undeveloped": 1176,
+    "Multiple_Types": 15,
+    "Septic_Raised": 519,
+    "Unknown": 269,
+    "Advanced_Treatment": 7
+   },
+   "sub-parcel": {
+    "Public": 650,
+    "VacantLot_Undeveloped": 283,
+    "Unknown": 12,
+    "Septic_Buried": 1,
+    "Septic_Raised": 1
+   },
+   "point": {
+    "Unknown": 2,
+    "Public": 2095
+   }
+  },
+  "septic_systems": 1988,
+  "septic_or_unknown_points": 2271,
+  "legend_2018_east": {
+   "Septic_Buried": 989,
+   "Septic_Raised": 185,
+   "Multiple_Types": 15,
+   "Advanced_Treatment": 7,
+   "Unknown": 183,
+   "Public": 1404,
+   "VacantLot_Undeveloped": 772
+  },
+  "legend_2015_west": {
+   "Septic_Buried": 456,
+   "Septic_Raised": 316,
+   "Raised_and_Buried": 19,
+   "Unknown": 99,
+   "VacantLot_Undeveloped": 446,
+   "Teton_Village_Sewer": 1030,
+   "Aspens_Sewer": 987
+  },
+  "qa": {
+   "low_confidence_features": 412,
+   "inherited_from_covering_parcel": 412,
+   "fill_vs_outline_agreement": 1.0,
+   "fill_vs_outline_checked": 290,
+   "method": "unique-colour SLD renders; fill colour at an uncovered interior point, or outline colour for fully covered features"
+  }
+ },
+ "wqmp_2024": {
+  "source": "Trihydro (2024) Teton County Water Quality Management Plan, Vol. II App. C-2 and Vol. III Table C-3B",
+  "url": "https://www.tetoncountywy.gov/DocumentCenter/View/29618/2024-Water-Quality-Plan-Final",
+  "swf_mapped_2022_07_11": 2885,
+  "per_system_assumptions": {
+   "people": 3,
+   "gpd_per_person": 82,
+   "effluent_total_n_mg_l": 42,
+   "flow_gpd": 246,
+   "n_lb_per_yr": 31.4
+  },
+  "huc12": [
+   {
+    "name": "Spring Creek-Snake River",
+    "huc12": "170401030101",
+    "systems": 1022,
+    "flow_gpd": 251412,
+    "n_lb_yr": 32100
+   },
+   {
+    "name": "Stewart Draw-Snake River",
+    "huc12": "170401010510",
+    "systems": 460,
+    "flow_gpd": 113160,
+    "n_lb_yr": 14450
+   },
+   {
+    "name": "Porcupine Creek-Snake River",
+    "huc12": "170401030105",
+    "systems": 349,
+    "flow_gpd": 85854,
+    "n_lb_yr": 10960
+   },
+   {
+    "name": "Lower Flat Creek",
+    "huc12": "170401030205",
+    "systems": 303,
+    "flow_gpd": 74538,
+    "n_lb_yr": 9520
+   },
+   {
+    "name": "Woods Creek-Teton River",
+    "huc12": "170402040204",
+    "systems": 143,
+    "flow_gpd": 35178,
+    "n_lb_yr": 4500
+   },
+   {
+    "name": "Fish Creek",
+    "huc12": "170401030103",
+    "systems": 132,
+    "flow_gpd": 32472,
+    "n_lb_yr": 4150
+   },
+   {
+    "name": "Bierer Creek-Gros Ventre River",
+    "huc12": "170401020305",
+    "systems": 116,
+    "flow_gpd": 28536,
+    "n_lb_yr": 3650
+   },
+   {
+    "name": "Hill Creek-Spring Creek",
+    "huc12": "170402040201",
+    "systems": 48,
+    "flow_gpd": 11808,
+    "n_lb_yr": 1510
+   },
+   {
+    "name": "Teton Creek",
+    "huc12": "170402040203",
+    "systems": 47,
+    "flow_gpd": 11562,
+    "n_lb_yr": 1480
+   },
+   {
+    "name": "Spring Creek-Teton Creek",
+    "huc12": "170402040202",
+    "systems": 42,
+    "flow_gpd": 10332,
+    "n_lb_yr": 1320
+   },
+   {
+    "name": "Lake Creek",
+    "huc12": "170401030102",
+    "systems": 41,
+    "flow_gpd": 10086,
+    "n_lb_yr": 1290
+   },
+   {
+    "name": "Nowlin Creek",
+    "huc12": "170401030201",
+    "systems": 36,
+    "flow_gpd": 8856,
+    "n_lb_yr": 1140
+   },
+   {
+    "name": "Poison Creek-Hoback River",
+    "huc12": "170401030401",
+    "systems": 35,
+    "flow_gpd": 8610,
+    "n_lb_yr": 1100
+   },
+   {
+    "name": "Horse Creek",
+    "huc12": "170401030106",
+    "systems": 31,
+    "flow_gpd": 7626,
+    "n_lb_yr": 980
+   },
+   {
+    "name": "Middle Flat Creek",
+    "huc12": "170401030104",
+    "systems": 29,
+    "flow_gpd": 7134,
+    "n_lb_yr": 920
+   },
+   {
+    "name": "Mosquito Creek",
+    "huc12": "170402040303",
+    "systems": 29,
+    "flow_gpd": 7134,
+    "n_lb_yr": 920
+   },
+   {
+    "name": "South Leigh Creek",
+    "huc12": "170401030203",
+    "systems": 17,
+    "flow_gpd": 4182,
+    "n_lb_yr": 540
+   },
+   {
+    "name": "Fall Creek",
+    "huc12": "170401030107",
+    "systems": 5,
+    "flow_gpd": 1230,
+    "n_lb_yr": 160
+   }
+  ],
+  "tcd_inspections_2017_2019": {
+   "systems": 264,
+   "malfunctioning": 11,
+   "malfunction_pct": 4.2,
+   "tank_fill": {
+    "100%": 1,
+    "75-100%": 29,
+    "50-75%": 21,
+    "25-50%": 80,
+    "0-25%": 133
+   }
+  }
+ },
+ "permits_per_year": {
+  "source": "Teton County SmartGov public report 'Permit Statistics By Application Type' (no login)",
+  "url": "https://co-teton-wy.smartgovcommunity.com/Public/ReportsView",
+  "note": "SmartGov holds few SWF permits before 2016; SWF intake moved to SepOS (SOS Systems) in May 2025.",
+  "rows": [
+   {
+    "year": 2008,
+    "residential": 2,
+    "commercial": null,
+    "repair": null,
+    "note": "SmartGov backfill only; pre-2016 permits are mostly not in SmartGov"
+   },
+   {
+    "year": 2009,
+    "residential": 1,
+    "commercial": null,
+    "repair": null,
+    "note": null
+   },
+   {
+    "year": 2010,
+    "residential": 2,
+    "commercial": null,
+    "repair": null,
+    "note": null
+   },
+   {
+    "year": 2011,
+    "residential": 2,
+    "commercial": null,
+    "repair": null,
+    "note": null
+   },
+   {
+    "year": 2012,
+    "residential": 3,
+    "commercial": null,
+    "repair": null,
+    "note": null
+   },
+   {
+    "year": 2013,
+    "residential": 4,
+    "commercial": null,
+    "repair": null,
+    "note": null
+   },
+   {
+    "year": 2014,
+    "residential": 4,
+    "commercial": null,
+    "repair": null,
+    "note": null
+   },
+   {
+    "year": 2015,
+    "residential": 5,
+    "commercial": null,
+    "repair": null,
+    "note": null
+   },
+   {
+    "year": 2016,
+    "residential": 24,
+    "commercial": null,
+    "repair": null,
+    "note": "partial SmartGov adoption"
+   },
+   {
+    "year": 2017,
+    "residential": 45,
+    "commercial": null,
+    "repair": null,
+    "note": null
+   },
+   {
+    "year": 2018,
+    "residential": 65,
+    "commercial": null,
+    "repair": null,
+    "note": null
+   },
+   {
+    "year": 2019,
+    "residential": 86,
+    "commercial": null,
+    "repair": null,
+    "note": null
+   },
+   {
+    "year": 2020,
+    "residential": 66,
+    "commercial": null,
+    "repair": null,
+    "note": null
+   },
+   {
+    "year": 2021,
+    "residential": 78,
+    "commercial": 1,
+    "repair": null,
+    "note": null
+   },
+   {
+    "year": 2022,
+    "residential": 94,
+    "commercial": 0,
+    "repair": 0,
+    "note": null
+   },
+   {
+    "year": 2023,
+    "residential": 85,
+    "commercial": 0,
+    "repair": 6,
+    "note": null
+   },
+   {
+    "year": 2024,
+    "residential": 87,
+    "commercial": 2,
+    "repair": 5,
+    "note": null
+   },
+   {
+    "year": 2025,
+    "residential": 91,
+    "commercial": 2,
+    "repair": 1,
+    "note": "SWF intake moved to SepOS (SOS Systems) in May 2025; later 2025 permits may be undercounted here"
+   }
+  ]
+ },
+ "title9_sizing": {
+  "source": "Teton County Title 9 Small Wastewater Facility Regulations (adopted 2021-12-21)",
+  "url": "https://www.tetoncountywy.gov/1843/Title-9---Small-Wastewater",
+  "design_flow_gpd_by_bedrooms": {
+   "1": 150,
+   "2": 280,
+   "3": 390,
+   "4": 470,
+   "5": 550,
+   "6": 630,
+   "each_additional": 80
+  },
+  "min_tank_gal": "1,000 up to 4 bedrooms, +250 per additional bedroom",
+  "absorption_area": "design flow / loading rate, 0.30-0.80 gpd/ft2 by percolation rate (Table 5)",
+  "groundwater_separation_ft": 4,
+  "state_threshold_gpd": 2000
+ },
+ "tcd_effluent_study_2022": {
+  "source": "Nelson Engineering & Alder Environmental (2022) Teton County Septic System Effluent Monitoring Study",
+  "url": "https://www.tetonconservation.org/septic-monitoring-study",
+  "n_increase_mg_l_10ft": [
+   0.14,
+   1.44
+  ],
+  "n_increase_mg_l_50ft": [
+   0.07,
+   0.27
+  ]
+ }
+}

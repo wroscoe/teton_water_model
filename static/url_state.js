@@ -107,6 +107,7 @@ const WIKI_SECTIONS = new Set([
   "actions",
   "risks",
   "records",
+  "our-data",
   "methodology",
   "deploy",
 ]);
@@ -328,10 +329,13 @@ export function parseUrlHash(rawHash = "") {
     lower === "actions" ||
     lower === "risks" ||
     lower === "records" ||
+    lower === "our-data" ||
     lower === "methodology" ||
     lower === "deploy"
   ) {
     base = { view: "wiki", focusView: null, wikiSection: lower };
+  } else if (lower === "data-sources" || lower === "septic") {
+    base = { view: "wiki", focusView: null, wikiSection: "our-data" };
   } else if (lower === "data-requests" || lower === "prr") {
     base = { view: "wiki", focusView: null, wikiSection: "records" };
   } else if (lower === "how-it-works" || lower === "explainer" || lower === "how" || lower === "model-guide") {
@@ -467,6 +471,7 @@ export function parseUrlHash(rawHash = "") {
         ["usgs", "usgs"],
         ["gw", "gw"],
         ["spr", "spr"],
+        ["sep", "sep"],
         ["plume", "plume"],
       ]) {
         const bv = parseBoolFlag(sp.get(qKey));
@@ -714,6 +719,7 @@ export function serializeUrlState(state = {}) {
     if (ex.usgs === false) sp.set("usgs", "0");
     if (ex.gw === false) sp.set("gw", "0");
     if (ex.spr === true) sp.set("spr", "1");
+    if (ex.sep === true) sp.set("sep", "1");
 
     // Explorer Lab plume state
     const ep = ex.labPlume;

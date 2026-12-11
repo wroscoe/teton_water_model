@@ -1393,7 +1393,7 @@ export function createTransectModal({
             ? "Mitigated B"
             : "Baseline A"
           : "Historical";
-    const confLabel = ps.confidence === "holistic" ? "Holistic" : "Verified";
+    const confLabel = ps.confidence === "holistic" ? "All sources" : "Documented sources";
 
     const isHazardStyle = ps.renderStyle === "hazard";
     const swatches = isHazardStyle

@@ -1054,7 +1054,7 @@ export function createInspector({
       trackRaw === "estimated_screening" ||
       trackRaw === "proxy" ||
       p.verified === false;
-    const confidenceLabel = isEstimated ? "Estimated Screening" : "Verified Regulatory";
+    const confidenceLabel = isEstimated ? "Inventory Only (Screening)" : "Documented Site";
     const confidenceCls = isEstimated ? "vsrc-badge-estimated" : "vsrc-badge-verified";
 
     const rawStatus = String(p.status || p.site_status || p.closure_status || "").trim();

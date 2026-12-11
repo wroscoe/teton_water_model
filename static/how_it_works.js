@@ -986,7 +986,7 @@ function svgArchitectureEquivalenceDiagram() {
       <text x="594" y="67" font-size="9.8" fill="#3a4248">112-yr plumes (4 horizons)</text>
       <text x="594" y="81" font-size="9.8" fill="#3a4248">3-depth flow streamlines</text>
       <text x="594" y="95" font-size="9.8" fill="#3a4248">1/5/15-yr capture zones</text>
-      <text x="594" y="111" font-size="9.5" font-weight="600" fill="#2f5238">Verified vs. Est. toggle</text>
+      <text x="594" y="111" font-size="9.5" font-weight="600" fill="#2f5238">Documented vs. inferred toggle</text>
       <text x="594" y="126" font-size="9.2" fill="#636b73">Open code &amp; data (MIT)</text>
 
       <!-- Industry Software Equivalents Row -->
@@ -1163,6 +1163,9 @@ export function renderHowItWorksPage(
   const wqpNo3N = wqp.nitrate_n?.n_stations_active_grid ?? 43;
   const wqpNo3Rho = fmtNum(wqp.nitrate_n?.spearman_rho_holistic ?? 0.305, 3);
   const wqpNo3P = fmtNum(wqp.nitrate_n?.p_value_holistic ?? 0.0466, 4);
+  const wqpNo3ModRange = wqp.nitrate_n?.mod_holistic_range
+    ? `${fmtNum(wqp.nitrate_n.mod_holistic_range[0], 2)}–${fmtNum(wqp.nitrate_n.mod_holistic_range[1], 2)}`
+    : "0.14–9.90";
   const wqpNh3N = wqp.ammonia?.n_stations_active_grid ?? 22;
   const wqpNh3Rho = fmtNum(wqp.ammonia?.spearman_rho_holistic ?? 0.254, 3);
   const wqpNh3P = fmtNum(wqp.ammonia?.p_value_holistic ?? 0.2544, 3);
@@ -1401,12 +1404,12 @@ export function renderHowItWorksPage(
         </div>
 
         <div class="hiw-note-box">
-          <strong>Reading Solid vs. Stippled Shading on the Map:</strong>
-          <span style="margin-left:6px;"><span class="hiw-swatch-demo hiw-swatch-solid"></span><strong>Solid fill (Verified)</strong></span>
-          means the plume comes from a documented agency record (WYDEQ, EPA, USGS, WSEO) or calibrated monitoring study.
-          <span style="margin-left:8px;"><span class="hiw-swatch-demo hiw-swatch-stipple"></span><strong>Hatched stipple (Estimated Proxy)</strong></span>
-          means a screening estimate built from Census population, septic density, or land use where no agency has tested yet.
-          Use the <strong>Verified Only</strong> toggle in the Explorer anytime to hide all screening proxies.
+          <strong>Reading Solid vs. Stippled Shading on the Map:</strong> every plume is a model estimate, not a measurement.
+          <span style="margin-left:6px;"><span class="hiw-swatch-demo hiw-swatch-solid"></span><strong>Solid fill (documented sources)</strong></span>
+          means the modeled plume starts at a source taken from a public record (WYDEQ, EPA, USGS, WSEO, Teton County).
+          <span style="margin-left:8px;"><span class="hiw-swatch-demo hiw-swatch-stipple"></span><strong>Hatched stipple (inferred sources)</strong></span>
+          means the source itself is inferred from Census population, septic density, or land use where no public record exists.
+          Use the <strong>Documented Only</strong> toggle in the Explorer anytime to hide plumes from inferred sources.
         </div>
       </section>
 
@@ -1454,7 +1457,7 @@ export function renderHowItWorksPage(
         <p class="hiw-part-sub">
           Written in standard hydrogeology terms for practitioners familiar with <strong>MODFLOW 6</strong>,
           <strong>MT3D-USGS / MODPATH</strong>, <strong>PEST++</strong>, and <strong>GMS / FEFLOW</strong>.
-          Every parameter, residual, and caveat below comes directly from the open Python modeling scripts and verification
+          Every parameter, residual, and caveat below comes directly from the open Python modeling scripts and calibration
           files in this repository&mdash;including tail errors, non-significant correlations, and places where site-scale
           empirical data should override this regional model.
         </p>
@@ -1467,17 +1470,17 @@ export function renderHowItWorksPage(
           <div class="hiw-kpi">
             <div class="hiw-kpi-val">1.8 ft/d</div>
             <div class="hiw-kpi-lbl">Median Pore Velocity</div>
-            <div class="hiw-kpi-sub">p25 1.2 · p75 5.8 · p95 22.5 ft/d</div>
+            <div class="hiw-kpi-sub">p25 1.2 · p75 4.1 · p95 19.6 ft/d</div>
           </div>
           <div class="hiw-kpi">
             <div class="hiw-kpi-val">0.0069</div>
             <div class="hiw-kpi-lbl">JAC Airport Gradient</div>
-            <div class="hiw-kpi-sub">~36.5 ft/mi · 38.8 ft/d @ 224.6&deg;</div>
+            <div class="hiw-kpi-sub">~36.6 ft/mi · 39.3 ft/d @ 221.5&deg;</div>
           </div>
           <div class="hiw-kpi">
-            <div class="hiw-kpi-val">4.05 ft</div>
-            <div class="hiw-kpi-lbl">USGS Head MedAE (n=163)</div>
-            <div class="hiw-kpi-sub">MAE 7.9 · RMSE 32.7 · Bias &minus;3.1 ft</div>
+            <div class="hiw-kpi-val">2.42 ft</div>
+            <div class="hiw-kpi-lbl">Sealed 4 km USGS MedAE</div>
+            <div class="hiw-kpi-sub">All 163: 5.00 MedAE · 10.1 MAE · 34.9 RMSE</div>
           </div>
           <div class="hiw-kpi">
             <div class="hiw-kpi-val">0.000%</div>
@@ -1554,7 +1557,7 @@ export function renderHowItWorksPage(
         <h4 style="margin:16px 0 8px 0;font-size:13.5px;color:var(--ink);">Stream-Aquifer Exchange Budget &amp; Backward Capture-Zone Tracking</h4>
         <div class="hiw-two-col">
           <div class="hiw-card">
-            <p class="hiw-card-kicker">Modeled Steady-State River Exchange (Total Budget 2.75M m&sup3;/d)</p>
+            <p class="hiw-card-kicker">Modeled Steady-State River Exchange (M4 USGS-Bounded Budget: 2.48M m&sup3;/d)</p>
             <h4>Losing (+) vs. Gaining (&minus;) Reaches</h4>
             <div class="hiw-table-wrap" style="margin:6px 0 4px 0;">
               <table class="data-table num" style="font-size:11.8px;">
@@ -1562,13 +1565,13 @@ export function renderHowItWorksPage(
                   <tr><th>River / Creek Reach</th><th>Net Flux (cfs)</th><th>Dominant Regime</th></tr>
                 </thead>
                 <tbody>
-                  <tr><td>Gros Ventre River</td><td>+103.0 cfs</td><td>Losing (recharges fan)</td></tr>
-                  <tr><td>Upper Snake (Moose–Wilson)</td><td>+39.6 cfs</td><td>Losing (river &rarr; gravel)</td></tr>
-                  <tr><td>Lower Snake (Wilson–Hoback)</td><td>&minus;395.4 cfs</td><td>Strongly gaining</td></tr>
-                  <tr><td>Fish Creek (West Bank)</td><td>&minus;195.0 cfs</td><td>Strongly gaining</td></tr>
-                  <tr><td>Upper Flat Creek</td><td>&minus;89.3 cfs</td><td>Net gaining (mixed cells)</td></tr>
-                  <tr><td>Hoback River</td><td>&minus;26.8 cfs</td><td>Gaining</td></tr>
-                  <tr><td>Lower Flat Creek (Jackson–SP)</td><td>&minus;11.9 cfs</td><td>Gaining</td></tr>
+                  <tr><td>Gros Ventre River</td><td>+97.6 cfs</td><td>Losing (recharges fan)</td></tr>
+                  <tr><td>Upper Snake (Moose–Wilson)</td><td>+8.9 cfs</td><td>Losing (river &rarr; gravel)</td></tr>
+                  <tr><td>Lower Snake (Wilson–Hoback)</td><td>&minus;289.7 cfs</td><td>Strongly gaining</td></tr>
+                  <tr><td>Fish Creek (West Bank)</td><td>&minus;82.7 cfs</td><td>Gaining (USGS-bounded)</td></tr>
+                  <tr><td>Upper Flat Creek</td><td>&minus;60.1 cfs</td><td>Net gaining (mixed cells)</td></tr>
+                  <tr><td>Hoback River</td><td>&minus;6.7 cfs</td><td>Gaining</td></tr>
+                  <tr><td>Lower Flat Creek (Jackson–SP)</td><td>&minus;6.5 cfs</td><td>Gaining</td></tr>
                 </tbody>
               </table>
             </div>
@@ -1849,7 +1852,7 @@ export function renderHowItWorksPage(
                 <td>1.4</td>
                 <td>Non-degrading (k = 0); surface release strictly 0 before 1979 &amp; halted Oct 2023</td>
                 <td>Dual-domain gravel/silt tailing (k<sub>im</sub>=0.00137 d<sup>&minus;1</sup>, ~2 yr exchange) + air-water interface vadose retention (12%, 3 yr t<sub>1/2</sub>)</td>
-                <td>50 m Jackson Hole Airport 3D plume (verified against 11 JAC monitoring wells)</td>
+                <td>50 m Jackson Hole Airport 3D plume (compared with 11 JAC monitoring wells)</td>
               </tr>
               <tr>
                 <td><strong>Ammonia (NH<sub>3</sub>-N)</strong></td>
@@ -1949,35 +1952,35 @@ export function renderHowItWorksPage(
             <tbody>
               <tr>
                 <td><strong>USGS NWIS Wells — All (n = 163)</strong></td>
-                <td>6.83 ft</td>
-                <td><strong>4.05 ft</strong></td>
-                <td>7.87 ft</td>
-                <td>32.72 ft</td>
-                <td>&minus;3.11 ft</td>
+                <td>6.70 ft</td>
+                <td><strong>5.00 ft</strong></td>
+                <td>10.05 ft</td>
+                <td>34.86 ft</td>
+                <td>&minus;6.35 ft</td>
               </tr>
               <tr>
-                <td><strong>USGS NWIS Wells — 20% Holdout Validation (n = 35)</strong></td>
-                <td>5.12 ft</td>
-                <td><strong>4.73 ft</strong></td>
-                <td>8.10 ft</td>
-                <td>12.08 ft</td>
-                <td>&minus;1.52 ft</td>
+                <td><strong>USGS NWIS Wells — Sealed 4 km Outer Holdout (n = 23)</strong></td>
+                <td>4.37 ft</td>
+                <td><strong>2.42 ft</strong></td>
+                <td>7.04 ft</td>
+                <td>12.88 ft</td>
+                <td>&minus;2.97 ft</td>
               </tr>
               <tr>
                 <td><strong>WSEO Permitted Wells — All (n = 3,460)</strong></td>
-                <td>8.02 ft</td>
-                <td><strong>6.34 ft</strong></td>
-                <td>20.84 ft</td>
-                <td>65.27 ft</td>
-                <td>&minus;10.54 ft</td>
+                <td>8.04 ft</td>
+                <td><strong>7.31 ft</strong></td>
+                <td>22.89 ft</td>
+                <td>70.10 ft</td>
+                <td>&minus;13.34 ft</td>
               </tr>
               <tr>
-                <td><strong>WSEO Permitted Wells — 20% Holdout Validation (n = 745)</strong></td>
-                <td>8.23 ft</td>
-                <td><strong>7.47 ft</strong></td>
-                <td>18.53 ft</td>
-                <td>55.86 ft</td>
-                <td>&minus;7.39 ft</td>
+                <td><strong>WSEO Permitted Wells — Sealed 4 km Outer Holdout (n = 644)</strong></td>
+                <td>6.41 ft</td>
+                <td><strong>6.41 ft</strong></td>
+                <td>31.91 ft</td>
+                <td>99.97 ft</td>
+                <td>&minus;22.26 ft</td>
               </tr>
             </tbody>
           </table>
@@ -2004,7 +2007,7 @@ export function renderHowItWorksPage(
               <tr>
                 <td><strong>JAC Airport Gradient &amp; Velocity (JH-1 &rarr; JH-3)</strong></td>
                 <td>USGS SIR 2013-5184 (32–40 ft/d, SSW)</td>
-                <td>Grad <strong>0.00691</strong> · L2 vel <strong>38.8 ft/d</strong> · Azimuth <strong>224.6&deg;</strong></td>
+                <td>Grad <strong>0.00694</strong> · L2 vel <strong>39.3 ft/d</strong> · Azimuth <strong>221.5&deg;</strong></td>
                 <td><span class="hiw-pill hiw-pill-pass">Calibrated</span></td>
               </tr>
               <tr>
@@ -2016,8 +2019,8 @@ export function renderHowItWorksPage(
               <tr>
                 <td><strong>WQP Valley-Wide Nitrate-N (n = ${esc(wqpNo3N)} stations)</strong></td>
                 <td>Obs median 0.02–3.50 mg/L</td>
-                <td>Spearman &rho; = <strong>${esc(wqpNo3Rho)}</strong> (p = ${esc(wqpNo3P)}); mod 0.14–9.90 mg/L</td>
-                <td><span class="hiw-pill hiw-pill-tech">Directional Rank Match</span></td>
+                <td>Spearman &rho; = <strong>${esc(wqpNo3Rho)}</strong> (p = ${esc(wqpNo3P)}); mod ${esc(wqpNo3ModRange)} mg/L</td>
+                <td><span class="hiw-pill hiw-pill-tech">${Number(wqp.nitrate_n?.p_value_holistic ?? 1) < 0.05 ? "Directional Rank Match" : "Not Significant (Screening)"}</span></td>
               </tr>
               <tr>
                 <td><strong>WQP Valley-Wide Ammonia (n = ${esc(wqpNh3N)} stations)</strong></td>
@@ -2046,7 +2049,7 @@ export function renderHowItWorksPage(
           Public lab coverage varies dramatically across Teton County. Five corridors have direct monitoring-well time
           series (<strong>Fish Creek</strong>, <strong>South Park</strong>, and <strong>Hoback Junction</strong> for
           Nitrate/Ammonia; <strong>Jackson Hole Airport</strong> for PFAS; and <strong>Downtown Jackson</strong> for
-          Benzene), backed by <strong>128 mapped source pins</strong> (111 verified regulatory/monitoring pins plus 17
+          Benzene), backed by <strong>128 mapped source pins</strong> (111 public-record regulatory/monitoring pins plus 17
           inventory-only compliant underground tank facilities). Valley-wide <strong>Pesticides</strong> and pre-1957
           septic loading rely primarily on registries and screening proxies.
         </p>
@@ -2075,29 +2078,29 @@ export function renderHowItWorksPage(
                   (645 stations); <strong>WDEQ Class V UIC</strong> inventory (36 non-geothermal facilities, incl. Teton Village 1969+,
                   Aspens 1972+, and relocated <code>uic_13-021</code> at 9705 S Hwy 89) + <strong>2 Hoback commercial septic pins</strong>
                   (Hoback RV Park Notice of Violation <code>6016-20</code> &amp; Hoback Market <code>SWF2016-0034</code>);
-                  <strong>WSEO</strong> well permits (5,847 total; 2,668 unsewered domestic). The valley 1915–2026 model (not these
-                  sub-model calibrations) places septic systems from the <strong>Teton County 2018 wastewater inventory</strong>
-                  (1,988 mapped septic systems + 283 unknown-type parcels, Nelson Engineering &amp; Alder Environmental).
+                  <strong>WSEO</strong> well permits (5,847 total; 2,668 unsewered domestic); <strong>Teton County 2018 wastewater
+                  inventory</strong> (1,988 mapped septic systems + 283 unknown-type parcels, Nelson Engineering &amp; Alder Environmental),
+                  used for septic locations in the valley model and all three nitrogen studies.
                 </p>
               </div>
               <div class="hiw-cal-col">
                 <h5>Observed vs. Modeled Benchmarks</h5>
                 <p>
-                  <strong>Fish Creek (50 m, 7 USGS wells):</strong> A-R1D-W1 (obs med 0.32 / max 4.3 mg/L vs. mod 0.20),
-                  A-Wck-W1 (0.33 vs. 0.28), Wilson-NE (0.38 vs. 0.33), TetonPines-N (0.23 vs. 0.22), plus USGS load budget
-                  (44,671 kg/yr total; 10,623 kg/yr added; 2026 excess peak 4.63 mg/L).<br>
+                  <strong>Fish Creek (50 m, 7 USGS wells):</strong> A-R1D-W1 (obs med 0.32 / max 4.3 mg/L vs. mod 0.28),
+                  A-Wck-W1 (0.33 vs. 0.47), Wilson-NE (0.38 vs. 0.55), TetonPines-N (0.23 vs. 0.31), plus USGS-bounded M4 load budget
+                  (28,225 kg/yr total; 11,669 kg/yr added; 73.1 cfs Wilson&rarr;Crescent H gain vs. ~70 cfs USGS SIR 2005-5133; 2026 excess peak 8.42 mg/L).<br>
                   <strong>South Park (50 m):</strong> Untreated raw groundwater at <strong>Pub Place</strong> (1995: 2.45 &rarr;
-                  Mar 2024: 14.8 mg/L vs. mod 13.54 cal / 14.50 in 2026; note Pub Place installed tap treatment reducing finished
-                  water to 3.3 mg/L by Aug 2025), <strong>O Bar B</strong> (6.1 vs. 5.52), <strong>Valley View</strong>
-                  (6.4 vs. 4.17 — underpredicted), <strong>Old West Cabins</strong> (4.24 vs. 3.65 cal / 4.01 2026),
-                  <strong>USGS-432730110474601</strong> (3.5 mg/L stormwater grab vs. 0.02 mod — uncaptured urban spike),
-                  and sewered <strong>Rafter J control</strong> (0.2 vs. 0.02 mg/L). 2026 peak 17.27 L1 / 14.65 well-screen mg/L.<br>
+                  Mar 2024: 14.8 mg/L vs. mod 14.25 cal / 15.46 in 2026; note Pub Place installed tap treatment reducing finished
+                  water to 3.3 mg/L by Aug 2025), <strong>O Bar B</strong> (6.1 vs. 6.00 cal / 6.29 in 2026), <strong>Valley View</strong>
+                  (6.4 vs. 5.98 in 2026), <strong>Old West Cabins</strong> (4.24 vs. 1.80 — sub-grid dilution over the regional R=55 m &times; 12 m sampling cylinder at the 1.25 kg N/d parcel ceiling),
+                  <strong>USGS-432730110474601</strong> (3.5 mg/L stormwater grab vs. 0.03 mod — uncaptured urban spike),
+                  and sewered <strong>Rafter J control</strong> (0.2 vs. 0.03 mg/L). 2026 peak 22.64 L1 / 14.96 well-screen mg/L.<br>
                   <strong>Hoback Junction (25 m, fractured shale):</strong> 8–12 m gravel bench over Cretaceous Aspen &amp;
                   Bear River Shales (K = 2.2–4.6 m/d, n<sub>e</sub> = 0.055–0.070, westward 263&deg; flow). Native 25 m excess
-                  peak <strong>${esc(hbNativeL1)} mg/L</strong> L1 (<strong>${esc(hbFusedL1)} mg/L</strong> on 100 m fused display;
-                  <strong>${esc(hbWs)} mg/L</strong> well-screen; verified-only ${esc(hbVerL1)} mg/L) vs. WDEQ CSM 10.1–19.6 mg/L;
-                  J-W Subdiv. 9.45 vs. 10.4 mg/L; Horse Creek / Hog Island 2.7–6.1 vs. 2.3–6.9 mg/L; 2036 sewer scenario drops
-                  core peak ~90% to ~2.1 mg/L.
+                  peak <strong>${esc(hbNativeL1)} mg/L</strong> L1 (<strong>${esc(hbFusedL1)} mg/L</strong> on the 100 m valley display;
+                  <strong>${esc(hbWs)} mg/L</strong> well-screen; documented sources only ${esc(hbVerL1)} mg/L) vs. WDEQ CSM 10.1–19.6 mg/L;
+                  J-W Subdiv. 9.38 vs. 10.4 mg/L; Horse Creek / Hog Island 2.3–6.4 vs. 2.3–6.9 mg/L; 2036 sewer scenario drops
+                  core peak ~90% to ~2.2 mg/L.
                 </p>
               </div>
               <div class="hiw-cal-col">
@@ -2268,7 +2271,7 @@ export function renderHowItWorksPage(
               <div class="hiw-cal-col">
                 <h5>Observed vs. Modeled Benchmarks</h5>
                 <p>
-                  Public groundwater pesticide lab detections in Teton County are sparse. Verified records anchor exact site
+                  Public groundwater pesticide lab detections in Teton County are sparse. Public records anchor exact site
                   footprints and opening dates (Walton Ranch scaled to a localized 6.1 ppb screening plume; 1915–1945 strictly
                   0.0 ppb).
                 </p>

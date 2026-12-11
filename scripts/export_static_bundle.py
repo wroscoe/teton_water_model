@@ -56,6 +56,7 @@ INITIAL_MAP_DATA_FILES: set[str] = {
 
 ON_DEMAND_LAYER_FILES: set[str] = {
     "springs.geojson",
+    "septic_systems.geojson",
     "aquifers.geojson",
     "landslides.geojson",
     *LEGACY_GEOLOGY_FILES,
@@ -84,6 +85,7 @@ ON_DEMAND_TAB_DATA_FILES: set[str] = {
     "gpu_hoback_nitrate.json",
     "benzene_plumes_site.json",
     "public_records_guide.json",
+    "septic_summary.json",
 }
 
 ON_DEMAND_VENDOR_FILES: set[str] = {

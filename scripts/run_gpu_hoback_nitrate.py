@@ -75,6 +75,16 @@ FLOW_COMPACT_NPZ = Path("/hd2/cache/powjh-water-map/mf6/gpu/gpu_flow_233sp_compa
 FORCING_JSON = Path("/hd2/cache/powjh-water-map/mf6/forcing/forcing_quarterly.json")
 GEOLOGY_GEOJSON = ROOT_DIR / "data" / "geology_analog_vectorized.geojson"
 WELLS_GEOJSON = ROOT_DIR / "data" / "wells.geojson"
+# Valley source catalog (build_valley1915_sources.py): unsewered_dom_wells = mapped 2018 septic inventory
+# plus post-inventory WSEO DOM wells. Tag 4c (Horse Creek / Hog Island) seeds at these records by default;
+# POWJH_HB_NORTH_SEPTIC_SOURCE=wseo restores the legacy WSEO-well footprint.
+CATALOG_JSON = Path("/hd2/cache/powjh-water-map/valley1915/sources_catalog_1915.json")
+NORTH_SEPTIC_SOURCE = os.environ.get("POWJH_HB_NORTH_SEPTIC_SOURCE", "inventory")
+# Tag 5 sampling weight for the lower Horse Creek mouth (43.3405-43.3448 N), tuned to the TCD Horse Creek
+# private wells (2.7-3.3 mg/L). Raised 4.2 -> 8.4 on 2026-12-10 after the Dec 9 flow recalibration and the switch
+# of Tag 4c to the 2018 septic inventory (Lower Horse Creek 1.56 -> 2.33 mg/L); higher values push the 9705 S Hwy 89
+# receptor past its 7.0 mg/L limit. POWJH_HB_HC_MOUTH_WEIGHT overrides it for trial runs.
+HC_MOUTH_WEIGHT = float(os.environ.get("POWJH_HB_HC_MOUTH_WEIGHT", "8.4"))
 
 OUT_NPZ = Path("/hd2/cache/powjh-water-map/mf6/gpu/gpu_hoback_nitrate.npz")
 OUT_PNG = Path("/hd2/cache/powjh-water-map/mf6/gpu/qa_hoback_nitrate.png")
@@ -114,15 +124,15 @@ DAYS_PER_YEAR = 365.25
 SEED = 20261209
 
 # 6 Source Tags (1,200,000 total particles)
-# Verified (ver): Tags 0, 2, 3, 4 | Estimated (est): Tags 1, 5
+# Documented sources (ver track): Tags 0, 2, 3, 4 | Inferred sources (est track): Tags 1, 5
 N_SOURCES = 6
 SOURCE_NAMES = [
-    "CSM Permitted Septics + WSEO/J-W (VER)",
-    "CSM Unpermitted/Unknown Septics (EST)",
-    "Hoback RV Park 10755 S Hwy 89 (VER)",
-    "Hoback Market 10880 S Hwy 89 (VER)",
-    "North Verified: 9705 RV/SRMHP/WSEO (VER)",
-    "North Rural Septic Proxy (EST)",
+    "CSM Permitted Septics + WSEO/J-W (documented)",
+    "CSM Unpermitted/Unknown Septics (inferred)",
+    "Hoback RV Park 10755 S Hwy 89 (documented)",
+    "Hoback Market 10880 S Hwy 89 (documented)",
+    "North: 9705 RV / SRMHP / 2018 septic inventory (documented)",
+    "North Rural Septic Proxy (inferred)",
 ]
 SOURCE_KEYS = [
     "csm_ver_septic",
@@ -1186,8 +1196,24 @@ def build_source_births(
     nb_xy = np.column_stack([xc[nb_rc[:, 1]], yc[nb_rc[:, 0]]])
     nb_tree = cKDTree(nb_xy)
 
+    if NORTH_SEPTIC_SOURCE == "inventory":
+        north_src = []
+        for rec in json.loads(CATALOG_JSON.read_text(encoding="utf-8"))["unsewered_dom_wells"]:
+            ux_c, uy_c = tr_wgs_utm.transform(float(rec["lon"]), float(rec["lat"]))
+            if not (X_MIN <= ux_c < X_MAX and Y_MIN <= uy_c < Y_MAX):
+                continue
+            if rec["sewer_cutoff_year"] is not None and rec["sewer_cutoff_year"] <= START_YEAR:
+                continue
+            north_src.append({"lat": float(rec["lat"]), "ux": float(ux_c), "uy": float(uy_c),
+                              "r": int((Y_MAX - uy_c) / DY), "c": int((ux_c - X_MIN) / DX),
+                              "uses": "DOM", "priority_year": int(rec["year"])})
+    elif NORTH_SEPTIC_SOURCE == "wseo":
+        north_src = grid_ctx["wseo_in_domain"]
+    else:
+        raise SystemExit(f"POWJH_HB_NORTH_SEPTIC_SOURCE must be 'inventory' or 'wseo', not {NORTH_SEPTIC_SOURCE!r}")
+
     north_wseo = []
-    for w in grid_ctx["wseo_in_domain"]:
+    for w in north_src:
         if w["lat"] >= 43.3385 and idom_2d[w["r"], w["c"]] and not riv_mask[w["r"], w["c"]]:
             if any(k in w["uses"] for k in ("DOM", "PUB", "MUN", "COM", "MIS")):
                 sy = float(w["priority_year"]) if w["priority_year"] is not None else 1990.0
@@ -1219,12 +1245,12 @@ def build_source_births(
     np_lo = LON[north_proxy_rc[:, 0], north_proxy_rc[:, 1]]
     in_hc_mouth = (np_la >= 43.3405) & (np_la <= 43.3448) & (np_lo >= -110.7225) & (np_lo <= -110.7155)
     in_hog = (np_la > 43.3448) & (np_la <= 43.3500)
-    np_w = np.where(in_hc_mouth, 4.2, np.where(in_hog, 1.6, 0.85))
+    np_w = np.where(in_hc_mouth, HC_MOUTH_WEIGHT, np.where(in_hog, 1.6, 0.85))
     north_proxy_p = np_w / np_w.sum()
 
     print(
         f"  Source footprints: Tag0={len(tag0_arr)} VER CSM/J-W lots, Tag1=136 EST CSM lots, "
-        f"Tag4_WSEO={len(north_wseo_arr)} north wells + 9705 RV + SRMHP, Tag5={len(north_proxy_rc)} north proxy cells"
+        f"Tag4c({NORTH_SEPTIC_SOURCE})={len(north_wseo_arr)} north systems + 9705 RV + SRMHP, Tag5={len(north_proxy_rc)} north proxy cells"
     )
 
     # Pre-allocate ordered birth arrays
@@ -2379,7 +2405,7 @@ def main() -> None:
         "caveats": [
             "Local 4-layer fractured Aspen Shale / Bear River Fm hydrostratigraphy replaces the coarse 100 m Zone-3 gravel fan; discrete fracture-network channeling at <25 m scale is represented via continuum equivalent Kh/ne and weak IST (beta=0.12).",
             "Tag 4 relocates uic_13-021 (Snake River RV Park) to its verified physical address at 9705 S Hwy 89, Sec 14 (43.340851, -110.723462), eliminating the legacy canyon-wall coordinate artifact at (43.3361, -110.7277).",
-            "Verified (ver = Tags 0+2+3+4) and Estimated (est = Tags 1+5) excess tracks are strictly additive; holistic concentrations add 0.14 mg/L natural background.",
+            "Documented-source (ver = Tags 0+2+3+4) and inferred-source (est = Tags 1+5) excess tracks are strictly additive; holistic concentrations add 0.14 mg/L natural background.",
         ],
     }
 

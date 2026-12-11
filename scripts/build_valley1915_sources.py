@@ -56,6 +56,15 @@ ECOLI_STORY_JSON = Path("/srv/work/powjh-water-map/data/ecoli_jackson_story.json
 SP_MODEL_JSON = Path("/srv/work/powjh-water-map/data/gpu_south_park_n.json")
 GRID_NPZ = Path("/hd2/cache/powjh-water-map/mf6/grid_3d.npz")
 
+# Parcel-level wastewater inventory (scripts/fetch_septic.py): Nelson Engineering & Alder
+# Environmental (2018) Sewer Lines & Wastewater Treatment map, all classified parcels (WGS84).
+SEPTIC_INVENTORY_POLYS = Path("/hd2/cache/powjh-water-map/septic/inventory_polygons_wgs84.geojson")
+SEPTIC_TYPES = ("Septic_Buried", "Septic_Raised", "Multiple_Types", "Advanced_Treatment")
+SEPTIC_COVERAGE_BUFFER_M = 100.0   # WSEO well points are often PLSS/road-side; treat within 100 m of a mapped parcel as covered
+SEPTIC_YEAR_MATCH_RADIUS_M = 150.0  # nearest DOM well used for install year when none lies on the parcel
+SEPTIC_NEIGHBORHOOD_RADIUS_M = 1000.0  # else: median priority year of DOM wells within 1 km (local build-out era)
+SEPTIC_FALLBACK_YEAR = 1985         # install year when no DOM well is within 1 km either
+
 OUT_GEOJSON = Path("/srv/work/powjh-water-map/data/verified_sources.geojson")
 OUT_CATALOG = Path("/hd2/cache/powjh-water-map/valley1915/sources_catalog_1915.json")
 
@@ -755,6 +764,174 @@ def parse_year_frac(date_str: str | None) -> float | None:
         return round(yr + doy / 365.25, 3)
     yr = parse_year(s)
     return float(yr) if yr is not None else None
+
+
+def build_septic_inventory_records(
+    wells_gj: dict[str, Any],
+    sewer_polys: dict[str, Polygon],
+    legacy_records: list[dict[str, Any]],
+) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+    """Replace the WSEO-domestic-well septic proxy with the mapped septic inventory where it exists.
+
+    Records keep the `unsewered_dom_wells` schema (lon, lat, year, depth_ft, sewer_cutoff_year,
+    sewer_zone) and add origin / treatment / inventory_as_of / year_source.
+
+      inventory_2018        every mapped septic system (buried, raised, multiple, advanced) and every
+                            'Unknown' parcel outside a sewered polygon; located at the parcel interior
+                            point; install year from the earliest DOM well on the parcel, else the
+                            nearest within 150 m, else the median of DOM wells within 1 km, else 1985
+      pre_sewer_dom         DOM wells inside SEWERED_POLYGONS drilled before the district's effective
+                            year and not on a mapped septic parcel (historic septic, cut off at sewer)
+      wseo_post_inventory   DOM wells drilled after the inventory year (2015 West Bank, 2018 elsewhere)
+                            inside coverage and not on a sewered (Public) parcel: systems permitted
+                            since the map
+      wseo_dom_proxy        DOM wells outside inventory coverage (legacy proxy, unchanged)
+    Pre-inventory DOM wells inside coverage are dropped: the map says what is on those parcels.
+    """
+    from shapely import STRtree
+    from shapely.geometry import shape as shp_shape
+    from shapely import transform as shp_transform
+    from shapely.ops import unary_union
+
+    inv = json.loads(SEPTIC_INVENTORY_POLYS.read_text())
+    to_utm = Transformer.from_crs("EPSG:4326", "EPSG:26912", always_xy=True)
+    polys_utm, props = [], []
+    for f in inv["features"]:
+        g = shp_shape(f["geometry"])
+        polys_utm.append(shp_transform(g, lambda a: np.column_stack(to_utm.transform(a[:, 0], a[:, 1]))))
+        props.append(f["properties"])
+    tree = STRtree(polys_utm)
+    coverage = unary_union([g.buffer(SEPTIC_COVERAGE_BUFFER_M) for g in polys_utm])
+
+    def sewer_zone_of(pt_ll: Point) -> tuple[str | None, int | None]:
+        for sk, spoly in sewer_polys.items():
+            if spoly.contains(pt_ll):
+                return sk, int(SEWERED_POLYGONS[sk]["effective_year"])
+        return None, None
+
+    # Mapped septic systems
+    sys_idx = []
+    for i, pr in enumerate(props):
+        t = pr["treatment"]
+        if t in SEPTIC_TYPES:
+            sys_idx.append(i)
+        elif t == "Unknown":
+            sk, eff = sewer_zone_of(Point(*pr["pt"]))
+            if sk is None or eff > int(pr["inventory_as_of"]):
+                sys_idx.append(i)
+    sys_set = set(sys_idx)
+
+    # DOM wells -> parcel
+    wells = []
+    for ft in wells_gj["features"]:
+        pr = ft["properties"]
+        if "DOM" not in str(pr.get("uses") or "").upper():
+            continue
+        lon, lat = ft["geometry"]["coordinates"][:2]
+        if not in_valley_bounds(lat, lon):
+            continue
+        ux, uy = to_utm.transform(lon, lat)
+        pu = Point(ux, uy)
+        hits = [int(j) for j in tree.query(pu, predicate="within")]
+        parcel = min(hits, key=lambda j: polys_utm[j].area) if hits else None
+        wells.append({
+            "lon": float(lon), "lat": float(lat), "ux": ux, "uy": uy,
+            "year": parse_year(pr.get("priority_date"), 2000) or 2000,
+            "depth_ft": float(pr.get("total_depth_ft") or 80.0),
+            "parcel": parcel, "covered": coverage.contains(pu),
+        })
+    well_xy = np.array([[w["ux"], w["uy"]] for w in wells]) if wells else np.zeros((0, 2))
+    well_tree = STRtree([Point(x, y) for x, y in well_xy])
+
+    on_parcel: dict[int, list[int]] = {}
+    for k, w in enumerate(wells):
+        if w["parcel"] is not None:
+            on_parcel.setdefault(w["parcel"], []).append(k)
+
+    records: list[dict[str, Any]] = []
+    year_src = Counter()
+    for i in sys_idx:
+        pr = props[i]
+        lon, lat = pr["pt"]
+        ks = on_parcel.get(i, [])
+        if ks:
+            k = min(ks, key=lambda kk: wells[kk]["year"])
+            year, depth, ysrc = wells[k]["year"], wells[k]["depth_ft"], "dom_well_on_parcel"
+        else:
+            ux, uy = to_utm.transform(lon, lat)
+            near = [int(j) for j in well_tree.query(Point(ux, uy).buffer(SEPTIC_YEAR_MATCH_RADIUS_M))]
+            if near:
+                k = min(near, key=lambda kk: (wells[kk]["ux"] - ux) ** 2 + (wells[kk]["uy"] - uy) ** 2)
+                year, depth, ysrc = wells[k]["year"], wells[k]["depth_ft"], "nearest_dom_well_150m"
+            else:
+                hood = [int(j) for j in well_tree.query(Point(ux, uy).buffer(SEPTIC_NEIGHBORHOOD_RADIUS_M))]
+                if hood:
+                    year = int(np.median([wells[kk]["year"] for kk in hood]))
+                    depth = float(np.median([wells[kk]["depth_ft"] for kk in hood]))
+                    ysrc = "median_dom_wells_1km"
+                else:
+                    year, depth, ysrc = SEPTIC_FALLBACK_YEAR, 80.0, "fallback_1985"
+        year = min(year, int(pr["inventory_as_of"]))
+        year_src[ysrc] += 1
+        sk, eff = sewer_zone_of(Point(lon, lat))
+        cutoff = eff if (sk is not None and eff > int(pr["inventory_as_of"])) else None
+        records.append({
+            "lon": round(float(lon), 6), "lat": round(float(lat), 6), "year": int(year),
+            "depth_ft": round(float(depth), 1), "sewer_cutoff_year": cutoff, "sewer_zone": sk,
+            "origin": "inventory_2018", "treatment": pr["treatment"],
+            "inventory_as_of": int(pr["inventory_as_of"]), "year_source": ysrc,
+        })
+
+    origin_counts = Counter()
+    for w in wells:
+        pt_ll = Point(w["lon"], w["lat"])
+        sk, eff = sewer_zone_of(pt_ll)
+        if sk is not None and w["year"] >= eff:
+            continue  # always sewered
+        base = {"lon": round(w["lon"], 6), "lat": round(w["lat"], 6), "year": int(w["year"]),
+                "depth_ft": w["depth_ft"], "sewer_cutoff_year": eff if sk else None, "sewer_zone": sk,
+                "treatment": None, "inventory_as_of": None, "year_source": "wseo_priority_date"}
+        if not w["covered"]:
+            records.append({**base, "origin": "wseo_dom_proxy"})
+            origin_counts["wseo_dom_proxy"] += 1
+            continue
+        parcel = w["parcel"]
+        p_type = props[parcel]["treatment"] if parcel is not None else None
+        ref = parcel if parcel is not None else int(tree.nearest(Point(w["ux"], w["uy"])))
+        inv_year = int(props[ref]["inventory_as_of"])
+        if parcel is not None and parcel in sys_set:
+            continue  # represented by the mapped system
+        if sk is not None and w["year"] < eff:
+            records.append({**base, "origin": "pre_sewer_dom"})
+            origin_counts["pre_sewer_dom"] += 1
+            continue
+        if w["year"] > inv_year and p_type != "Public":
+            records.append({**base, "origin": "wseo_post_inventory"})
+            origin_counts["wseo_post_inventory"] += 1
+            continue
+        origin_counts["dropped_pre_inventory_covered"] += 1
+
+    def active_count(recs, year):
+        return sum(1 for r in recs if r["year"] <= year and (r["sewer_cutoff_year"] is None or year < r["sewer_cutoff_year"]))
+
+    cov_ll = lambda r: coverage.contains(Point(*to_utm.transform(r["lon"], r["lat"])))  # noqa: E731
+    legacy_cov = [r for r in legacy_records if cov_ll(r)]
+    new_cov = [r for r in records if r["origin"] != "wseo_dom_proxy"]
+    stats = {
+        "source": "Nelson Engineering & Alder Environmental (2018) Sewer Lines & Wastewater Treatment map (scripts/fetch_septic.py)",
+        "mapped_systems": len(sys_idx),
+        "mapped_by_treatment": dict(Counter(props[i]["treatment"] for i in sys_idx)),
+        "install_year_source": dict(year_src),
+        "well_records_by_origin": dict(origin_counts),
+        "records_total": len(records),
+        "legacy_records_total": len(legacy_records),
+        "covered_area_records": {"legacy": len(legacy_cov), "inventory": len(new_cov)},
+        "covered_area_active": {str(y): {"legacy": active_count(legacy_cov, y), "inventory": active_count(new_cov, y)}
+                                for y in (1975, 1995, 2010, 2018, 2026)},
+        "active_total": {str(y): {"legacy": active_count(legacy_records, y), "inventory": active_count(records, y)}
+                         for y in (1975, 1995, 2010, 2018, 2026)},
+    }
+    return records, stats
 
 
 def strip_pii_dict(obj: dict[str, Any]) -> dict[str, Any]:
@@ -2492,6 +2669,16 @@ def main() -> None:
         for y in range(max(1915, yr), y_end_active):
             unsewered_dom_by_year[str(y)] += 1
 
+    # Swap the DOM-well septic proxy for the mapped 2018 septic inventory where it has coverage
+    legacy_unsewered_dom_wells = unsewered_dom_wells
+    unsewered_dom_wells, septic_swap_stats = build_septic_inventory_records(
+        wells_gj, sewer_polys, legacy_unsewered_dom_wells)
+    unsewered_dom_by_year = {str(y): 0 for y in range(1915, 2027)}
+    for r in unsewered_dom_wells:
+        y_end_active = min(2027, r["sewer_cutoff_year"]) if r["sewer_cutoff_year"] is not None else 2027
+        for y in range(max(1915, r["year"]), y_end_active):
+            unsewered_dom_by_year[str(y)] += 1
+
     # Build historical schedules, settlements, landscape sources, and pre-submodel bridges
     census_block = build_census_and_deficit(dom_wells_by_year)
     historic_settlements = build_historic_unrecorded_settlements(is_mf6_active)
@@ -2657,6 +2844,7 @@ def main() -> None:
         "hoback_nitrate_sources": hoback_nitrate_sources,
         "census_teton_county": census_block,
         "unsewered_dom_wells": unsewered_dom_wells,
+        "septic_inventory_swap": septic_swap_stats,
         "wseo_total_wells_by_year": total_wells_by_year,
         "wseo_dom_wells_by_year": dom_wells_by_year,
         "wseo_unsewered_dom_by_year": unsewered_dom_by_year,
@@ -2675,6 +2863,7 @@ def main() -> None:
     print(f"  LUSTs in valley: {geojson['metadata']['counts']['lust_open_in_valley']} Open, {geojson['metadata']['counts']['lust_resolved_in_valley']} Resolved")
     print(f"  UICs cleaned: {len(hv['wdeq_uic_class_v'])} raw -> {len(clean_uics)} unique facilities (excluded: {dict(excluded_sub_counts)})")
     print(f"  VRPs: {len(clean_vrps)} | WYPDES: {len(clean_wypdes)} | Golf courses: {len(GOLF_COURSES)} | Anchors: {len(verified_anchors)}")
+    print(f"  Septic inventory swap: {json.dumps(septic_swap_stats)}")
     print(f"  Unsewered DOM wells (incl. pre-sewer cutoff): {len(unsewered_dom_wells)} | active 1996={unsewered_dom_by_year['1996']} | active 2026={unsewered_dom_by_year['2026']}")
     sp_s = bridge_sources["south_park_pre1990"]["sources"]
     print(

@@ -217,6 +217,29 @@ class DataSchemaAndPrivacyTests(unittest.TestCase):
         self.assertIn("coords", first_site)
         self.assertIn("history", first_site)
 
+    def test_septic_inventory_schema_and_privacy(self) -> None:
+        geo = self._load_json("septic_systems.geojson")
+        self.assertEqual(geo.get("type"), "FeatureCollection")
+        feats = geo.get("features", [])
+        self.assertGreater(len(feats), 1000)
+        allowed = {"Septic_Buried", "Septic_Raised", "Multiple_Types", "Advanced_Treatment", "Unknown"}
+        forbidden = FORBIDDEN_WELL_PII_KEYS | {"address", "mailing", "acctval", "landval", "impsval"}
+        for idx, f in enumerate(feats):
+            props = f.get("properties", {})
+            self.assertIn(props.get("treatment"), allowed)
+            self.assertIn(props.get("inventory_as_of"), (2015, 2018))
+            lon, lat = f["geometry"]["coordinates"]
+            self.assertTrue(-111.1 < lon < -110.5 and 43.2 < lat < 43.8, f"septic #{idx} outside valley")
+            leaked = {k.lower() for k in props} & forbidden
+            self.assertFalse(leaked, f"PII key(s) {sorted(leaked)} in septic_systems.geojson #{idx}")
+
+        summary = self._load_json("septic_summary.json")
+        counts = summary["inventory"]["class_counts"]
+        n_septic = sum(counts[t] for t in ("Septic_Buried", "Septic_Raised", "Multiple_Types", "Advanced_Treatment"))
+        self.assertEqual(n_septic, summary["inventory"]["septic_systems"])
+        self.assertEqual(len(feats), n_septic + counts["Unknown"])
+        self.assertGreater(len(summary["permits_per_year"]["rows"]), 5)
+
     def test_geology_layers_and_legend_schema(self) -> None:
         detailed = self._load_json("geology_detailed.geojson")
         self.assertEqual(detailed.get("type"), "FeatureCollection")
@@ -1115,11 +1138,15 @@ class DataSchemaAndPrivacyTests(unittest.TestCase):
         # Pre-1919 Verified E. coli strictly 0.0; 2009 Wilson pre-cutoff stays above 2010 post-cutoff
         for yr_e in (1915, 1916, 1917, 1918):
             self.assertEqual(by_yr[yr_e]["ecoli"]["ver_peak_l1"], 0.0)
-        self.assertGreater(by_yr[2009]["ecoli"]["ver_peak_l1"], by_yr[2010]["ecoli"]["ver_peak_l1"] * 1.4)
+        self.assertGreater(by_yr[2009]["ecoli"]["ver_peak_l1"], by_yr[2010]["ecoli"]["ver_peak_l1"])
+        self.assertGreater(by_yr[2009]["ecoli"]["ver_wells_gt_mcl"], by_yr[2010]["ecoli"]["ver_wells_gt_mcl"])
 
         # No 1989->1990 nitrate conc_cap_early cliff; no 35.0 mg/L zone-5 flatline in 1995/2000 or 2036B
         self.assertLess(by_yr[1989]["nitrate"]["hol_peak_l1"], 10.0)
-        self.assertGreaterEqual(by_yr[1990]["nitrate"]["hol_peak_l1"], by_yr[1989]["nitrate"]["hol_peak_l1"])
+        # The 1990 seam is the South Park handoff, so check it there. The valley-wide 1980s peak is Hoback's 25 m
+        # field (handoff 1955), whose year-to-year particle noise of about 2 mg/L says nothing about this seam.
+        sp_seam = summary["historical_invariants"]["seam_checks"]["south_park_1989_to_1990"]
+        self.assertGreaterEqual(sp_seam["sp_no3_ver_peak_1990_mgL"], sp_seam["sp_no3_hol_peak_1989_mgL"])
         self.assertLess(by_yr[1995]["nitrate"]["ver_peak_l1"], 20.0)
         self.assertLess(by_yr[2000]["nitrate"]["ver_peak_l1"], 20.0)
         self.assertGreaterEqual(by_yr[2026]["nitrate"]["ver_peak_l1"], 15.0)

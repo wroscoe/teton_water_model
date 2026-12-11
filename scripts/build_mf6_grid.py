@@ -430,12 +430,12 @@ def build_active_domain(
     dist_to_core_m = distance_transform_edt(~valley_core) * DELR
 
     # Include valley fill, alluvial fans, terraces, foothills, and mountain flanks
+    # strictly from DEM elevation + WSGS mapped geology (zero well-head / TPS leakage)
     # up to 2,750 m (9,022 ft) within 2.2-2.6 km of the valley floor so edge neighborhoods
     # (Teton Village, Wilson/Teton Pass, Spring Gulch, east Rafter J, Snow King, Hoback)
     # resolve full upgradient mountain-front recharge while high alpine peaks stay masked.
     cand = (
         ((base_zone <= 4) & (top_m <= 2650.0))
-        | (has_wt & (top_m <= 2900.0))
         | ((base_zone == 5) & (dist_to_core_m <= 2600.0) & (top_m <= 2750.0))
         | ((base_zone == 6) & (dist_to_core_m <= 2200.0) & (top_m <= 2750.0))
     )
@@ -974,15 +974,24 @@ def build_riv_cells(
 
 def build_layer_bottoms(
     top_m: np.ndarray,
-    vadose_prior_m: np.ndarray,
+    base_zone: np.ndarray,
     b_alluv_m: np.ndarray,
     riv_cells: np.ndarray,
 ) -> np.ndarray:
-    """Build strictly monotonic 6-layer stratigraphy botm_m (6x490x355, Float32)."""
+    """Build strictly monotonic 6-layer stratigraphy botm_m (6x490x355, Float32).
+
+    Decoupled from measured well water tables (vadose_prior_m / hydro_grid.bin) so
+    layer bottoms and cell transmissivities cannot leak held-out well heads.
+    """
     botm = np.empty((NLAY, NROW, NCOL), dtype=np.float64)
 
-    # Layer 1 bottom: top_m - clip(vadose_prior_m + 8.0, 18.0, 28.0)
-    l1_thick = np.clip(vadose_prior_m.astype(np.float64) + 8.0, 18.0, 28.0)
+    # Layer 1 thickness strictly from mapped WSGS hydrogeologic unit:
+    #   22 m on alluvial valley floor / floodplain (zones 1-2)
+    #   26 m on alluvial fans & outwash terraces (zone 3)
+    #   28 m on glacial drift, colluvium & bedrock margins (zones 4-6)
+    l1_thick = np.full((NROW, NCOL), 28.0, dtype=np.float64)
+    l1_thick[np.isin(base_zone, [1, 2])] = 22.0
+    l1_thick[base_zone == 3] = 26.0
     botm[0] = top_m.astype(np.float64) - l1_thick
 
     # Guarantee every RIV cell satisfies rbot_m > botm[0] + 1.0 (lower botm[0] locally if ever needed)
@@ -1298,7 +1307,7 @@ def main() -> int:
     riv_cells, river_meta = build_riv_cells(
         rivers_utm, active, top_m, dem_arr, dem_inv, x_2d, y_2d, lon_2d, lat_2d, to_utm, from_utm
     )
-    botm_m = build_layer_bottoms(top_m, vadose_prior_m, b_alluv_m, riv_cells)
+    botm_m = build_layer_bottoms(top_m, base_zone, b_alluv_m, riv_cells)
     zone_id = build_zones_3d(
         base_zone, geol_idx, palette, active, butte_mask, x_2d, lon_2d, lat_2d, snake_x_row, b_alluv_m, top_m, botm_m
     )

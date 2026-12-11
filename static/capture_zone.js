@@ -661,7 +661,7 @@ export function evaluateUpgradientSources(analysis, sourcesGeojson) {
     const contams = Array.isArray(p.contaminants) ? p.contaminants.map((c) => String(c).toLowerCase()) : [];
     const entry = {
       id: p.id || p.permit_id || p.name || `${sLon},${sLat}`,
-      name: p.name || "Verified Regulatory Site",
+      name: p.name || "Public-Record Regulatory Site",
       category: p.category || p.source_type || "site",
       agency: p.source_agency || "",
       status: p.status || (isResolved ? "Resolved" : "Active"),

@@ -39,6 +39,7 @@ Strict owned outputs:
 from __future__ import annotations
 
 import json
+import os
 import math
 import time
 from datetime import datetime, timezone
@@ -62,6 +63,11 @@ CAL_JSON = Path("/hd2/cache/powjh-water-map/mf6/gpu/gpu_calibration.json")
 GRID_NPZ = Path("/hd2/cache/powjh-water-map/mf6/grid_3d.npz")
 FORCING_JSON = Path("/hd2/cache/powjh-water-map/mf6/forcing/forcing_quarterly.json")
 WELLS_GEOJSON = Path("/srv/work/powjh-water-map/data/wells.geojson")
+# Valley source catalog (build_valley1915_sources.py): its unsewered_dom_wells records are the mapped
+# 2018 septic inventory (West Bank surveyed 2015) plus post-inventory and pre-sewer WSEO DOM wells.
+CATALOG_JSON = Path("/hd2/cache/powjh-water-map/valley1915/sources_catalog_1915.json")
+# "inventory" (default) seeds Tag 2 at mapped septic systems; "wseo" keeps the legacy DOM-well proxy.
+SEPTIC_SOURCE = os.environ.get("POWJH_FC_SEPTIC_SOURCE", "inventory")
 WQ_STATIONS_GEOJSON = Path("/srv/work/powjh-water-map/data/wq_stations.geojson")
 
 OUT_NPZ = Path("/hd2/cache/powjh-water-map/mf6/gpu/gpu_fish_creek_n.npz")
@@ -413,11 +419,33 @@ def build_source_births(
     # Tag 1: APWSD UIC (-110.83946, 43.52522) rc=(178,84) — 75 m injection wellfield spread
     ap_x, ap_y = tr_wgs_utm.transform(-110.83946, 43.52522)
 
-    # Tag 2: Real unsewered WSEO DOM wells on West Bank (alluvial + foothill fan toe within 600 m)
+    # Tag 2: Unsewered West Bank septic systems (alluvial + foothill fan toe within 600 m).
     # Exclude dense sewered cores: Teton Village (r<=116, c=80..98) and Aspens/Teton Pines core (r=171..185, c=78..92)
+    # dom_alluv_rc_mask (Tag 4 lawns / Tag 5 livestock footprint) stays on WSEO DOM wells either way.
     unsew_xy = []
     dom_alluv_rc_mask = np.zeros((nrow, ncol), dtype=bool)
     n_snapped_z4 = 0
+
+    def place_septic(ux: float, uy: float) -> tuple[float, float, int, int, bool] | None:
+        """Grid-filter one system; returns (x, y, r, c, snapped) or None if outside / sewered / off-alluvium."""
+        if not (X_MIN_50 <= ux < X_MAX_50 and Y_MIN_50 <= uy < Y_MAX_50):
+            return None
+        c = int(np.clip(round((ux - x0_g) / dx_g), 0, ncol - 1))
+        r = int(np.clip(round((y0_g - uy) / dy_g), 0, nrow - 1))
+        if c >= snake_c[r] or idomain[0, r, c] <= 0 or butte[r, c]:
+            return None
+        if ((95 <= r <= 116) and (80 <= c <= 98)) or ((171 <= r <= 185) and (78 <= c <= 92)):
+            return None
+        if wb_alluv[r, c]:
+            return ux, uy, r, c, False
+        if int(zone_id[0, r, c]) == 4:
+            # Foothill/fan edge (Phillips Canyon / Fall Creek Rd): route downslope to valley-floor alluvial toe
+            d_near, idx_near = alluv_tree.query([ux, uy])
+            if d_near <= 600.0:
+                ax, ay = alluv_xy[idx_near]
+                return float(ax), float(ay), int(alluv_rc[idx_near, 0]), int(alluv_rc[idx_near, 1]), True
+        return None
+
     for feat in wseo_geo["features"]:
         lo, la = feat["geometry"]["coordinates"][:2]
         u = str((feat.get("properties") or {}).get("uses") or "").upper()
@@ -430,23 +458,36 @@ def build_source_births(
         r = int(np.clip(round((y0_g - uy) / dy_g), 0, nrow - 1))
         if c >= snake_c[r] or idomain[0, r, c] <= 0 or butte[r, c]:
             continue
-        in_tv_sewer = (95 <= r <= 116) and (80 <= c <= 98)
-        in_asp_sewer = (171 <= r <= 185) and (78 <= c <= 92)
         if wb_alluv[r, c]:
             dom_alluv_rc_mask[r, c] = True
-            if not (in_tv_sewer or in_asp_sewer):
-                unsew_xy.append((ux, uy))
-        elif int(zone_id[0, r, c]) == 4:
-            # Foothill/fan edge (Phillips Canyon / Fall Creek Rd): route downslope to valley-floor alluvial toe
-            d_near, idx_near = alluv_tree.query([ux, uy])
-            if d_near <= 600.0 and not (in_tv_sewer or in_asp_sewer):
-                ax, ay = alluv_xy[idx_near]
-                unsew_xy.append((float(ax), float(ay)))
-                dom_alluv_rc_mask[alluv_rc[idx_near, 0], alluv_rc[idx_near, 1]] = True
-                n_snapped_z4 += 1
+        placed = place_septic(ux, uy)
+        if placed is not None and placed[4]:
+            dom_alluv_rc_mask[placed[2], placed[3]] = True
+        if SEPTIC_SOURCE == "wseo" and placed is not None:
+            unsew_xy.append((placed[0], placed[1]))
+            n_snapped_z4 += int(placed[4])
+
+    septic_origins: dict[str, int] = {}
+    if SEPTIC_SOURCE == "inventory":
+        catalog = json.loads(CATALOG_JSON.read_text(encoding="utf-8"))
+        for rec in catalog["unsewered_dom_wells"]:
+            # active at some point in the 1995-2036 run
+            if rec["year"] > 2026 or (rec["sewer_cutoff_year"] is not None and rec["sewer_cutoff_year"] <= 1995):
+                continue
+            ux, uy = tr_wgs_utm.transform(float(rec["lon"]), float(rec["lat"]))
+            placed = place_septic(ux, uy)
+            if placed is None:
+                continue
+            unsew_xy.append((placed[0], placed[1]))
+            n_snapped_z4 += int(placed[4])
+            o = str(rec.get("origin") or "wseo_dom_proxy")
+            septic_origins[o] = septic_origins.get(o, 0) + 1
+    elif SEPTIC_SOURCE != "wseo":
+        raise SystemExit(f"POWJH_FC_SEPTIC_SOURCE must be 'inventory' or 'wseo', not {SEPTIC_SOURCE!r}")
 
     unsew_xy = np.array(unsew_xy, dtype=np.float64)
-    print(f"Seeding Tag 2 (Septic): {len(unsew_xy)} real unsewered WSEO DOM wells ({n_snapped_z4} foothill fan-toe routed)")
+    print(f"Seeding Tag 2 (Septic, source={SEPTIC_SOURCE}): {len(unsew_xy)} unsewered systems "
+          f"({n_snapped_z4} foothill fan-toe routed) {septic_origins}")
 
     # Tag 3: Golf Courses — Tighter realistic fairways matching ~221 ac irrigated turf
     ss_mask = wb_alluv & irrig & (RR >= 117) & (RR <= 128) & (CC >= 91) & (CC <= 101)
@@ -538,7 +579,7 @@ def build_source_births(
                 birth_st[sl] = 3
 
             elif sid == 2:
-                # Septic: real unsewered WSEO DOM wells + small parcel scatter, 4 ft bgs
+                # Septic: mapped unsewered systems (or legacy WSEO DOM wells) + small parcel scatter, 4 ft bgs
                 widx = rng.integers(0, len(unsew_xy), size=n)
                 xs = unsew_xy[widx, 0] + rng.normal(0.0, 35.0, size=n)
                 ys = unsew_xy[widx, 1] + rng.normal(0.0, 35.0, size=n)
@@ -596,6 +637,7 @@ def build_source_births(
         birth_ma,
         birth_mb,
         {"unsew_wells": int(len(unsew_xy)), "snapped_foothill_wells": int(n_snapped_z4),
+         "septic_source": SEPTIC_SOURCE, "septic_origins": septic_origins,
          "ss_cells": int(len(ss_rc)), "tp_cells": int(len(tp_rc)),
          "lawn_cells": int(len(lawn_rc)), "srr_cells": int(len(srr_rc))},
     )

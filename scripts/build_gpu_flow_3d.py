@@ -1058,18 +1058,22 @@ class GPUFlowModel3D:
 # =============================================================================
 
 def build_spatial_cv_split(ctx: dict[str, Any], device: torch.device) -> dict[str, Any]:
-    """Deterministic 80/20 spatial 1 km x 1 km (10x10 cell) block holdout for USGS & WSEO."""
+    """Canonical 4 km x 4 km (40x40 cell) nested spatial CV split for USGS & WSEO.
 
-    def is_val_tile(r: int, c: int) -> bool:
-        tr, tc = r // 10, c // 10
-        digest = hashlib.md5(f"jh_tile_{tr}_{tc}".encode("utf-8")).digest()
-        return (int.from_bytes(digest[:4], "little") % 5) == 0
+    - 60% train (inner_train): used for IFT adjoint gradients
+    - 15% val   (inner_val)  : used for checkpoint / early-stopping selection
+    - 25% outer (outer_test) : strictly sealed from Stage 1, Stage 2 & checkpointing
+    """
 
     def split_list(obs_list: list[tuple[int, int, int, float, str, float, float]]) -> dict[str, Any]:
         tr_k, tr_r, tr_c, tr_obs = [], [], [], []
         va_k, va_r, va_c, va_obs = [], [], [], []
+        ou_k, ou_r, ou_c, ou_obs = [], [], [], []
         for k, r, c, wt_ft, _, _, _ in obs_list:
-            if is_val_tile(r, c):
+            role = gwf_mod.macro_block_role(r, c, 40)
+            if role == "outer_test":
+                ou_k.append(k); ou_r.append(r); ou_c.append(c); ou_obs.append(wt_ft)
+            elif role == "inner_val":
                 va_k.append(k); va_r.append(r); va_c.append(c); va_obs.append(wt_ft)
             else:
                 tr_k.append(k); tr_r.append(r); tr_c.append(c); tr_obs.append(wt_ft)
@@ -1082,6 +1086,10 @@ def build_spatial_cv_split(ctx: dict[str, Any], device: torch.device) -> dict[st
             "val_r": torch.tensor(va_r, dtype=torch.long, device=device),
             "val_c": torch.tensor(va_c, dtype=torch.long, device=device),
             "val_obs_ft": torch.tensor(va_obs, dtype=torch.float64, device=device),
+            "outer_k": torch.tensor(ou_k, dtype=torch.long, device=device),
+            "outer_r": torch.tensor(ou_r, dtype=torch.long, device=device),
+            "outer_c": torch.tensor(ou_c, dtype=torch.long, device=device),
+            "outer_obs_ft": torch.tensor(ou_obs, dtype=torch.float64, device=device),
         }
 
     return {
@@ -1172,18 +1180,31 @@ def compute_inversion_loss(
         + 15.0 * (F.relu(jac_vel_ft - 62.0) / 5.0) ** 2
     )
 
-    # 3. River reach flux signs (+ losing, - gaining)
+    # 3. Two-sided empirical USGS river baseflow & reach flux bounds (+ losing, - gaining)
+    # Prevents Spatial-K from turning Fish Creek / Flat Creek / Lower Snake into giant sinks
+    # (empirical winter baseflow: Fish Ck 39-42 cfs, Flat Ck 45-55 cfs, GV fan 117-168 cfs loss,
+    # Snake valley net +130..+260 cfs).
     q_riv = aux["q_riv_in"] * M3D_TO_CFS
     q_su = q_riv[model.riv_gid == 1].sum()
     q_sl = q_riv[model.riv_gid == 2].sum()
+    q_gv = q_riv[model.riv_gid == 3].sum()
     q_fc = q_riv[model.riv_gid == 4].sum()
+    q_fu = q_riv[model.riv_gid == 5].sum()
     q_fl = q_riv[model.riv_gid == 6].sum()
+    q_flat_tot = q_fu + q_fl
 
     loss_riv = (
-        2.0 * (F.relu(15.0 - q_su) / 10.0) ** 2
+        2.0 * (F.relu(10.0 - q_su) / 10.0) ** 2
         + 2.0 * (F.relu(q_sl + 30.0) / 10.0) ** 2
         + 2.0 * (F.relu(q_fc + 15.0) / 10.0) ** 2
-        + 2.0 * (F.relu(q_fl + 5.0) / 5.0) ** 2
+        + 2.0 * (F.relu(q_fl + 3.0) / 5.0) ** 2
+        + 2.0 * (F.relu(q_flat_tot + 20.0) / 10.0) ** 2
+        # Upper physical bounds from USGS paired-gauge & winter baseflow benchmarks (M4)
+        + 6.0 * (F.relu(-q_fc - 75.0) / 25.0) ** 2
+        + 6.0 * (F.relu(-q_flat_tot - 60.0) / 20.0) ** 2
+        + 6.0 * (F.relu(-q_sl - 260.0) / 50.0) ** 2
+        + 2.0 * (F.relu(70.0 - q_gv) / 25.0) ** 2
+        + 2.0 * (F.relu(q_gv - 160.0) / 25.0) ** 2
     )
 
     # 4. 3D Anisotropic Tikhonov Regularization on delta_log_k (over free cells)
@@ -1245,15 +1266,15 @@ def evaluate_full_metrics(
 
     u = cv["usgs"]
     w = cv["wseo"]
-    u_all_k = torch.cat([u["train_k"], u["val_k"]])
-    u_all_r = torch.cat([u["train_r"], u["val_r"]])
-    u_all_c = torch.cat([u["train_c"], u["val_c"]])
-    u_all_o = torch.cat([u["train_obs_ft"], u["val_obs_ft"]])
+    u_all_k = torch.cat([u["train_k"], u["val_k"], u["outer_k"]])
+    u_all_r = torch.cat([u["train_r"], u["val_r"], u["outer_r"]])
+    u_all_c = torch.cat([u["train_c"], u["val_c"], u["outer_c"]])
+    u_all_o = torch.cat([u["train_obs_ft"], u["val_obs_ft"], u["outer_obs_ft"]])
 
-    w_all_k = torch.cat([w["train_k"], w["val_k"]])
-    w_all_r = torch.cat([w["train_r"], w["val_r"]])
-    w_all_c = torch.cat([w["train_c"], w["val_c"]])
-    w_all_o = torch.cat([w["train_obs_ft"], w["val_obs_ft"]])
+    w_all_k = torch.cat([w["train_k"], w["val_k"], w["outer_k"]])
+    w_all_r = torch.cat([w["train_r"], w["val_r"], w["outer_r"]])
+    w_all_c = torch.cat([w["train_c"], w["val_c"], w["outer_c"]])
+    w_all_o = torch.cat([w["train_obs_ft"], w["val_obs_ft"], w["outer_obs_ft"]])
 
     r1, c1 = model.ctx["jac_rc"]["JH-1"]
     r3, c3 = model.ctx["jac_rc"]["JH-3"]
@@ -1275,9 +1296,11 @@ def evaluate_full_metrics(
         "usgs_all": head_stats(u_all_k, u_all_r, u_all_c, u_all_o),
         "usgs_train": head_stats(u["train_k"], u["train_r"], u["train_c"], u["train_obs_ft"]),
         "usgs_val": head_stats(u["val_k"], u["val_r"], u["val_c"], u["val_obs_ft"]),
+        "usgs_outer": head_stats(u["outer_k"], u["outer_r"], u["outer_c"], u["outer_obs_ft"]),
         "wseo_all": head_stats(w_all_k, w_all_r, w_all_c, w_all_o),
         "wseo_train": head_stats(w["train_k"], w["train_r"], w["train_c"], w["train_obs_ft"]),
         "wseo_val": head_stats(w["val_k"], w["val_r"], w["val_c"], w["val_obs_ft"]),
+        "wseo_outer": head_stats(w["outer_k"], w["outer_r"], w["outer_c"], w["outer_obs_ft"]),
         "jac_grad_jh1_jh3": round(jac_grad, 5),
         "jac_vel_l2_ft_d": round(jac_vel_ft, 2),
         "jac_az_l2_deg": round(jac_az_deg, 1),
@@ -1997,12 +2020,16 @@ def export_gpu_flow_field_bin() -> dict[str, Any]:
             "usgs_validation_sites": int(cal_after["usgs_all"]["n"]),
             "usgs_mae_ft": float(cal_after["usgs_all"]["mae_ft"]),
             "usgs_median_ae_ft": float(cal_after["usgs_all"]["medae_ft"]),
-            "usgs_holdout_cv_medae_ft": float(cal_after["usgs_val"]["medae_ft"]),
+            "usgs_holdout_cv_medae_ft": float((cal_after.get("usgs_outer") or cal_after["usgs_val"])["medae_ft"]),
+            "usgs_outer_4km_medae_ft": float((cal_after.get("usgs_outer") or cal_after["usgs_val"])["medae_ft"]),
+            "usgs_outer_4km_rmse_ft": float((cal_after.get("usgs_outer") or cal_after["usgs_val"])["rmse_ft"]),
             "usgs_rmse_ft": float(cal_after["usgs_all"]["rmse_ft"]),
             "wseo_validation_sites": int(cal_after["wseo_all"]["n"]),
             "wseo_mae_ft": float(cal_after["wseo_all"]["mae_ft"]),
             "wseo_median_ae_ft": float(cal_after["wseo_all"]["medae_ft"]),
-            "wseo_holdout_cv_medae_ft": float(cal_after["wseo_val"]["medae_ft"]),
+            "wseo_holdout_cv_medae_ft": float((cal_after.get("wseo_outer") or cal_after["wseo_val"])["medae_ft"]),
+            "wseo_outer_4km_medae_ft": float((cal_after.get("wseo_outer") or cal_after["wseo_val"])["medae_ft"]),
+            "wseo_outer_4km_rmse_ft": float((cal_after.get("wseo_outer") or cal_after["wseo_val"])["rmse_ft"]),
             "mass_balance_pct": round(float(tr_meta["max_abs_cum_pct_discrepancy"]), 4),
             "mass_balance_error_pct": round(float(tr_meta["max_abs_cum_pct_discrepancy"]), 4),
             "ss_mass_balance_error_pct": round(float(tr_meta["ss_pct_discrepancy"]), 4),
@@ -2027,9 +2054,10 @@ def export_gpu_flow_field_bin() -> dict[str, Any]:
                 ),
                 (
                     f"USGS GW sites ({cal_after['usgs_all']['n']}): MedAE={cal_after['usgs_all']['medae_ft']:.2f} ft "
-                    f"(unseen 20% block-holdout CV MedAE={cal_after['usgs_val']['medae_ft']:.2f} ft, "
-                    f"MAE={cal_after['usgs_all']['mae_ft']:.2f} ft); WSEO ({cal_after['wseo_all']['n']}): "
-                    f"MedAE={cal_after['wseo_all']['medae_ft']:.2f} ft (CV {cal_after['wseo_val']['medae_ft']:.2f} ft); "
+                    f"(sealed 4 km outer holdout MedAE={(cal_after.get('usgs_outer') or cal_after['usgs_val'])['medae_ft']:.2f} ft, "
+                    f"inner val {cal_after['usgs_val']['medae_ft']:.2f} ft, MAE={cal_after['usgs_all']['mae_ft']:.2f} ft); "
+                    f"WSEO ({cal_after['wseo_all']['n']}): MedAE={cal_after['wseo_all']['medae_ft']:.2f} ft "
+                    f"(sealed 4 km outer {(cal_after.get('wseo_outer') or cal_after['wseo_val'])['medae_ft']:.2f} ft); "
                     f"JAC JH-1->JH-3 gradient={cal_after['jac_grad_jh1_jh3']:.5f} (Wright 2013), "
                     f"L2 pore velocity={cal_after['jac_vel_l2_ft_d']:.1f} ft/d; mass balance={tr_meta['max_abs_cum_pct_discrepancy']:.4f}%."
                 ),
@@ -2052,8 +2080,9 @@ def export_gpu_flow_field_bin() -> dict[str, Any]:
             "model_caveats": (
                 "Regional 6-layer 3D Blackwell GPU Spatial-K groundwater flow model (100 m horizontal grid, "
                 "MODFLOW 6 finite-volume parity + IFT adjoint inversion, 233 quarterly stress periods 1979-2036) "
-                "calibrated to 3,623 WSEO/USGS water levels with 20% spatial holdout CV, USGS SIR 2013-5184 "
-                "(Wright 2013) JAC aquifer tests, and cell-level river gaining/losing exchange (Q_riv < -1e-3 m^3/d). "
+                "calibrated to 3,623 WSEO/USGS water levels using nested 4 km macro-block CV (60% train / 15% val / 25% sealed outer holdout), "
+                "two-sided USGS empirical river baseflow bounds, USGS SIR 2013-5184 (Wright 2013) JAC aquifer tests, "
+                "and cell-level river gaining/losing exchange (Q_riv < -1e-3 m^3/d). "
                 "Interactive browser plume layer uses the transmissivity-weighted steady-state Layers 1-3 pore "
                 "velocity field for instant scrubbing; full transient 3D PFAS transport is computed separately. "
                 "Use for watershed education and screening only—not as a substitute for site-specific regulatory wellhead delineation."
@@ -2082,6 +2111,11 @@ def main() -> int:
     parser.add_argument("--smooth-dh", type=float, default=0.01, help="Smooth upwind transition width (m) during IFT")
     parser.add_argument("--skip-transient", action="store_true", help="Stop after Step 0 parity + IFT inversion (debug)")
     parser.add_argument(
+        "--recalibrate-stage1",
+        action="store_true",
+        help="Re-optimize Stage-1 river conductances & recharge on Dev 75% 4 km blocks + empirical river bounds before IFT",
+    )
+    parser.add_argument(
         "--export-flow-field",
         action="store_true",
         help="Export already-solved GPU Spatial-K SP0 to data/flow_field.bin + data/flow_field_meta.json with Q_riv gating (<5s)",
@@ -2107,10 +2141,74 @@ def main() -> int:
     model = GPUFlowModel3D(ctx, device)
     cv = build_spatial_cv_split(ctx, device)
     print(
-        f"[CV] 80/20 Spatial 1 km Block Split | "
-        f"USGS: {cv['usgs']['train_obs_ft'].numel()} train / {cv['usgs']['val_obs_ft'].numel()} val | "
-        f"WSEO: {cv['wseo']['train_obs_ft'].numel()} train / {cv['wseo']['val_obs_ft'].numel()} val"
+        f"[CV] Nested 4 km x 4 km Macro-Block Split (60% train / 15% val / 25% sealed outer_test) | "
+        f"USGS: {cv['usgs']['train_obs_ft'].numel()} tr / {cv['usgs']['val_obs_ft'].numel()} va / {cv['usgs']['outer_obs_ft'].numel()} outer | "
+        f"WSEO: {cv['wseo']['train_obs_ft'].numel()} tr / {cv['wseo']['val_obs_ft'].numel()} va / {cv['wseo']['outer_obs_ft'].numel()} outer"
     )
+
+    if args.recalibrate_stage1:
+        print("\n[STAGE 1 GPU] Recalibrating river conductances & recharge strictly on Dev 75% 4 km blocks + empirical USGS baseflow bounds...")
+        spec_map = {n: (lo, hi, is_log) for n, lo, hi, is_log in gwf_mod.PARAM_SPEC}
+        tune_keys = ["c_fish_creek", "c_flat_creek", "c_snake_lower", "c_snake_upper", "c_gros_ventre", "c_hoback", "rch_base", "irrig_rate"]
+        cur_p = dict(params)
+        # Start from physically reasonable creek conductances so coordinate search converges fast
+        cur_p["c_fish_creek"] = min(cur_p["c_fish_creek"], 0.55)
+        cur_p["c_flat_creek"] = min(cur_p["c_flat_creek"], 0.65)
+        cur_p["c_snake_lower"] = min(cur_p["c_snake_lower"], 1.40)
+
+        def eval_s1_gpu(p_cand: dict[str, float], h_guess: torch.Tensor) -> tuple[float, torch.Tensor, dict[str, Any]]:
+            kh_c_np, kv_c_np = gwf_mod.build_kh_kv(ctx, p_cand)
+            kh_c = torch.tensor(kh_c_np, dtype=torch.float64, device=device)
+            kv_c = torch.tensor(kv_c_np, dtype=torch.float64, device=device)
+            bc_c = model.make_period_bc(p_cand, stage_anom=None, quarter=None, rch_mult=1.0, irrig_mult=0.40, dt_days=None)
+            h_c, _, info_c = model.solve_newton(
+                kh_c, kv_c, bc_c, h_guess, smooth_dh=None, s_min=args.s_min,
+                max_newton=28, dh_tol=1e-4, mb_tol=0.05, lin_rtol=1e-8, verbose=False,
+            )
+            m_c = evaluate_full_metrics(model, h_c, info_c["aux"], cv, trace_streamline=False)
+            sf_c = m_c["stream_flux_cfs"]
+            q_flat_c = sf_c["flat_creek_upper"] + sf_c["flat_creek_lower"]
+            # Strictly Dev (train + val) heads — NEVER outer_test!
+            u_dev = 0.75 * m_c["usgs_train"]["medae_ft"] + 0.25 * m_c["usgs_val"]["medae_ft"]
+            w_dev = 0.75 * m_c["wseo_train"]["medae_ft"] + 0.25 * m_c["wseo_val"]["medae_ft"]
+            pen_riv = (
+                2.0 * max(0.0, 15.0 - sf_c["snake_upper"])
+                + 2.0 * max(0.0, sf_c["snake_lower"] + 30.0)
+                + 2.0 * max(0.0, sf_c["fish_creek"] + 15.0)
+                + 2.0 * max(0.0, sf_c["flat_creek_lower"] + 5.0)
+                + 0.45 * max(0.0, -sf_c["fish_creek"] - 70.0)
+                + 0.45 * max(0.0, -q_flat_c - 58.0)
+                + 0.15 * max(0.0, -sf_c["snake_lower"] - 255.0)
+                + 0.15 * max(0.0, 70.0 - sf_c["gros_ventre"])
+                + 0.15 * max(0.0, sf_c["gros_ventre"] - 160.0)
+            )
+            sc_c = 3.5 * u_dev + 2.0 * w_dev + 8.0 * abs(m_c["jac_grad_jh1_jh3"] - 0.0068) / 0.0010 + pen_riv
+            return sc_c, h_c, m_c
+
+        best_sc, h_s1, m_s1 = eval_s1_gpu(cur_p, model.h_init_t)
+        print(f"  [S1 init] sc={best_sc:.2f} | U_tr/va={m_s1['usgs_train']['medae_ft']}/{m_s1['usgs_val']['medae_ft']} W_tr/va={m_s1['wseo_train']['medae_ft']}/{m_s1['wseo_val']['medae_ft']} | Fish={m_s1['stream_flux_cfs']['fish_creek']:+.1f} Flat={m_s1['stream_flux_cfs']['flat_creek_upper']+m_s1['stream_flux_cfs']['flat_creek_lower']:+.1f} SL={m_s1['stream_flux_cfs']['snake_lower']:+.1f}")
+        for mult_step in (0.45, 0.22):
+            for k_name in tune_keys:
+                lo, hi, is_log = spec_map[k_name]
+                v0 = cur_p[k_name]
+                for sgn in (-1.0, +1.0):
+                    cand_v = v0 * math.exp(sgn * mult_step) if is_log else v0 + sgn * mult_step * (hi - lo) * 0.25
+                    cand_v = max(lo, min(hi, cand_v))
+                    if abs(cand_v - v0) < 1e-7:
+                        continue
+                    p_try = dict(cur_p)
+                    p_try[k_name] = round(cand_v, 6)
+                    sc_try, h_try, m_try = eval_s1_gpu(p_try, h_s1)
+                    if sc_try < best_sc - 0.02:
+                        best_sc, h_s1, m_s1 = sc_try, h_try, m_try
+                        cur_p = p_try
+                        print(f"  [S1 +{k_name}={cur_p[k_name]:.4f}] sc={best_sc:.2f} | U_tr/va={m_s1['usgs_train']['medae_ft']}/{m_s1['usgs_val']['medae_ft']} | Fish={m_s1['stream_flux_cfs']['fish_creek']:+.1f} Flat={m_s1['stream_flux_cfs']['flat_creek_upper']+m_s1['stream_flux_cfs']['flat_creek_lower']:+.1f} SL={m_s1['stream_flux_cfs']['snake_lower']:+.1f} GV={m_s1['stream_flux_cfs']['gros_ventre']:+.1f}")
+        params = cur_p
+        best_rec["params"] = params
+        best_rec["recalibrated_at"] = utc_now_iso()
+        best_rec["recalibration_note"] = "Stage-1 river/recharge recalibrated on Dev 75% 4 km blocks + empirical USGS river baseflow bounds (zero outer_test leakage)"
+        write_atomic(BEST_PARAMS_JSON, json.dumps(best_rec, indent=2).encode("utf-8"))
+        print(f"[STAGE 1 GPU] Saved leak-free Stage-1 params -> {BEST_PARAMS_JSON}")
 
     kh_np, kv_np = gwf_mod.build_kh_kv(ctx, params)
     kh_base = torch.tensor(kh_np, dtype=torch.float64, device=device)
@@ -2152,8 +2250,8 @@ def main() -> int:
             valid = act_np & (np.abs(h_mf6_ss) < 1e15)
             diff_ft = (h_gpu_ss - h_mf6_ss) * M_TO_FT
             # Wet cells (where L1-L3 head > botm, i.e., saturated aquifer cells) + all active cells
-            wet_l1 = (ctx["idomain"][0] == 1) & (h_mf6_ss[0] > ctx["botm"][0])
-            wet_l2 = (ctx["idomain"][1] == 1) & (h_mf6_ss[1] > ctx["botm"][1])
+            wet_l1 = (ctx["idomain"][0] == 1) & (np.abs(h_mf6_ss[0]) < 1e15) & (h_mf6_ss[0] > ctx["botm"][0])
+            wet_l2 = (ctx["idomain"][1] == 1) & (np.abs(h_mf6_ss[1]) < 1e15) & (h_mf6_ss[1] > ctx["botm"][1])
             all_medae = float(np.median(np.abs(diff_ft[valid])))
             all_mae = float(np.mean(np.abs(diff_ft[valid])))
             l1_wet_medae = float(np.median(np.abs(diff_ft[0][wet_l1])))
@@ -2195,7 +2293,7 @@ def main() -> int:
     print(f"\n[STEP 4A] Solving smooth-upwind (delta_h={args.smooth_dh} m) baseline & running IFT Gradient Gate...")
     h_smooth0, J_smooth0, info_sm0 = model.solve_newton(
         kh_base, kv_base, bc_ss, h_ss_parity_t,
-        smooth_dh=args.smooth_dh, s_min=args.s_min, max_newton=25, dh_tol=1e-7, mb_tol=0.01, lin_rtol=1e-10, verbose=False,
+        smooth_dh=args.smooth_dh, s_min=args.s_min, max_newton=40, dh_tol=1e-9, mb_tol=1e-3, lin_rtol=1e-11, verbose=False,
     )
     ift_gate = verify_ift_gradient_gate(
         model, h_smooth0, J_smooth0, kh_base, kv_base, bc_ss, cv,
@@ -2231,19 +2329,36 @@ def main() -> int:
 
     def val_cv_score(m: dict[str, Any]) -> float:
         sf = m["stream_flux_cfs"]
+        q_flat_tot = sf["flat_creek_upper"] + sf["flat_creek_lower"]
         pen = 0.0
-        if sf["snake_upper"] < 15.0:
-            pen += 20.0 + 0.5 * (15.0 - sf["snake_upper"])
+        # Smooth physical sign & empirical USGS river baseflow penalties (inner-val checkpoint; NEVER touches outer_test!)
+        if sf["snake_upper"] < 10.0:
+            pen += 0.6 * (10.0 - sf["snake_upper"])
+        if sf["snake_upper"] < 0.0:
+            pen += 15.0
         if sf["snake_lower"] > -30.0:
-            pen += 20.0 + 0.5 * (sf["snake_lower"] + 30.0)
+            pen += 0.6 * (sf["snake_lower"] + 30.0)
         if sf["fish_creek"] > -15.0:
-            pen += 20.0 + 0.5 * (sf["fish_creek"] + 15.0)
-        if sf["flat_creek_lower"] > -5.0:
-            pen += 20.0 + 0.5 * (sf["flat_creek_lower"] + 5.0)
+            pen += 0.8 * (sf["fish_creek"] + 15.0)
+        if q_flat_tot > -20.0:
+            pen += 0.8 * (q_flat_tot + 20.0)
+        if sf["flat_creek_lower"] > -2.0:
+            pen += 0.5 * (sf["flat_creek_lower"] + 2.0)
+        # Empirical USGS river baseflow upper bounds (M4)
+        if -sf["fish_creek"] > 75.0:
+            pen += 0.35 * (-sf["fish_creek"] - 75.0)
+        if -q_flat_tot > 60.0:
+            pen += 0.35 * (-q_flat_tot - 60.0)
+        if -sf["snake_lower"] > 260.0:
+            pen += 0.15 * (-sf["snake_lower"] - 260.0)
+        if sf["gros_ventre"] < 70.0:
+            pen += 0.15 * (70.0 - sf["gros_ventre"])
+        if sf["gros_ventre"] > 160.0:
+            pen += 0.15 * (sf["gros_ventre"] - 160.0)
         if m["jac_vel_l2_ft_d"] < 28.0:
-            pen += 5.0 * (28.0 - m["jac_vel_l2_ft_d"])
+            pen += 3.0 * (28.0 - m["jac_vel_l2_ft_d"])
         if m["jac_vel_l2_ft_d"] > 62.0:
-            pen += 5.0 * (m["jac_vel_l2_ft_d"] - 62.0)
+            pen += 3.0 * (m["jac_vel_l2_ft_d"] - 62.0)
         # Mild JAC gradient alignment weight so CV checkpoint respects Wright (2013) without sacrificing holdout heads
         grad_pen = 1.5 * abs(m["jac_grad_jh1_jh3"] - 0.0068) / 0.0010
         return 3.0 * m["usgs_val"]["medae_ft"] + 1.5 * m["wseo_val"]["medae_ft"] + grad_pen + pen
@@ -2331,12 +2446,14 @@ def main() -> int:
         })
         if step == 1 or step % 5 == 0 or step == args.adam_steps or is_best:
             star = " *BEST*" if is_best else ""
+            sf_s = m_step["stream_flux_cfs"]
+            q_flat_s = sf_s["flat_creek_upper"] + sf_s["flat_creek_lower"]
             print(
                 f"  [IFT {step:2d}/{args.adam_steps}] {st_s:.2f}s (N={fwd_info['newton_iters']}, A={adj_info['adj_iters']}) | "
-                f"L={lp['total']:.2f} | USGS tr/va={m_step['usgs_train']['medae_ft']:.2f}/{m_step['usgs_val']['medae_ft']:.2f} | "
+                f"L={lp['total']:.2f} cv={cv_sc:.1f} sl={int(sl_ok)} | USGS tr/va={m_step['usgs_train']['medae_ft']:.2f}/{m_step['usgs_val']['medae_ft']:.2f} | "
                 f"WSEO tr/va={m_step['wseo_train']['medae_ft']:.2f}/{m_step['wseo_val']['medae_ft']:.2f} | "
                 f"JAC g={m_step['jac_grad_jh1_jh3']:.5f} v={m_step['jac_vel_l2_ft_d']:.1f} | "
-                f"SU={m_step['stream_flux_cfs']['snake_upper']:+.0f} FL={m_step['stream_flux_cfs']['flat_creek_lower']:+.0f}{star}"
+                f"Fc={sf_s['fish_creek']:+.0f} Fl={q_flat_s:+.0f} SL={sf_s['snake_lower']:+.0f} SU={sf_s['snake_upper']:+.0f} GV={sf_s['gros_ventre']:+.0f}{star}"
             )
 
     inv_elapsed = time.perf_counter() - t_inv0
@@ -2354,7 +2471,7 @@ def main() -> int:
     assert butte_max_delta == 0.0, f"Bedrock Butte delta_log_K leaked: {butte_max_delta}"
     assert butte_max_kh <= 1.0, f"Bedrock Butte Kh exceeded 1.0 m/d: {butte_max_kh}"
 
-    print(f"\n[STEP 4C] Restored best 20% holdout CV checkpoint (step={best_step}) | Zone 9 max|delta|={butte_max_delta:.1e}, max Kh={butte_max_kh:.3f} m/d")
+    print(f"\n[STEP 4C] Restored best 15% inner-val 4 km CV checkpoint (step={best_step}) | Zone 9 max|delta|={butte_max_delta:.1e}, max Kh={butte_max_kh:.3f} m/d")
     h_ss_inv_t, _, info_ss_inv = model.solve_newton(
         kh_inv, kv_inv, bc_ss, best_h_t,
         smooth_dh=None, s_min=args.s_min, max_newton=30, dh_tol=1e-5, mb_tol=0.05, lin_rtol=1e-9, verbose=False,
@@ -2364,10 +2481,12 @@ def main() -> int:
     print(
         f"[INVERSION RESULT] {inv_elapsed:.1f}s | MB={info_ss_inv['pct_discrepancy']:+.4f}%\n"
         f"  USGS Train MedAE: {m_before['usgs_train']['medae_ft']:.2f} -> {m_after['usgs_train']['medae_ft']:.2f} ft | "
-        f"Val (20% CV): {m_before['usgs_val']['medae_ft']:.2f} -> {m_after['usgs_val']['medae_ft']:.2f} ft | "
+        f"Inner Val (15% 4 km): {m_before['usgs_val']['medae_ft']:.2f} -> {m_after['usgs_val']['medae_ft']:.2f} ft | "
+        f"Sealed Outer (25% 4 km): {m_before['usgs_outer']['medae_ft']:.2f} -> {m_after['usgs_outer']['medae_ft']:.2f} ft | "
         f"All: {m_before['usgs_all']['medae_ft']:.2f} -> {m_after['usgs_all']['medae_ft']:.2f} ft\n"
         f"  WSEO Train MedAE: {m_before['wseo_train']['medae_ft']:.2f} -> {m_after['wseo_train']['medae_ft']:.2f} ft | "
-        f"Val (20% CV): {m_before['wseo_val']['medae_ft']:.2f} -> {m_after['wseo_val']['medae_ft']:.2f} ft | "
+        f"Inner Val (15% 4 km): {m_before['wseo_val']['medae_ft']:.2f} -> {m_after['wseo_val']['medae_ft']:.2f} ft | "
+        f"Sealed Outer (25% 4 km): {m_before['wseo_outer']['medae_ft']:.2f} -> {m_after['wseo_outer']['medae_ft']:.2f} ft | "
         f"All: {m_before['wseo_all']['medae_ft']:.2f} -> {m_after['wseo_all']['medae_ft']:.2f} ft\n"
         f"  JAC: grad={m_before['jac_grad_jh1_jh3']:.5f} -> {m_after['jac_grad_jh1_jh3']:.5f}, "
         f"v_L2={m_before['jac_vel_l2_ft_d']:.2f} -> {m_after['jac_vel_l2_ft_d']:.2f} ft/d\n"

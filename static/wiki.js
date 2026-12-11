@@ -1,7 +1,7 @@
 // Clean Sidebar Wiki Shell for Teton County Water Explorer
 // Lazy-loads and delegates to briefing, actions, risks, records, methodology, and deploy pages.
 
-import { esc } from "./shared.js";
+import { createMemoLoader, esc } from "./shared.js";
 import { renderBriefing } from "./briefing.js";
 import { renderActionsPage } from "./actions.js";
 import { renderRisksPage } from "./risks.js";
@@ -9,6 +9,7 @@ import { renderRecordsPage } from "./records.js";
 import { renderWikiMethodologyPage } from "./wiki_methodology.js";
 import { renderHowItWorksPage } from "./how_it_works.js";
 import { renderDeployPage } from "./deploy.js";
+import { renderDataPage } from "./wiki_data.js";
 
 const WIKI_STYLE_ID = "neon-editorial-wiki-styles";
 
@@ -207,10 +208,16 @@ const WIKI_SECTIONS = [
     subtitle: "Copy-ready W.S. § 16-4-201 drafts",
   },
   {
+    id: "our-data",
+    title: "Our Data: Public Records vs. Model Estimates",
+    shortTitle: "Our Data",
+    subtitle: "Where each layer comes from, incl. 2018 septic inventory",
+  },
+  {
     id: "methodology",
     title: "3D Model Methodology & Sources",
     shortTitle: "3D Methodology",
-    subtitle: "Data audit, verified vs. estimated & parity",
+    subtitle: "Public data vs. model estimates & parity",
   },
   {
     id: "deploy",
@@ -313,6 +320,7 @@ export function createWikiView(
     onSectionChange = null,
   } = {}
 ) {
+  const loadSepticSummary = createMemoLoader("data/septic_summary.json");
   const state = {
     initialized: false,
     isActive: false,
@@ -428,6 +436,12 @@ export function createWikiView(
           onOpenExplore: handleExplore,
           onOpenRecords: () => selectSection("records", { notifyParent: true }),
           onOpenHowItWorks: () => selectSection("how-it-works", { notifyParent: true }),
+        });
+      } else if (sectionId === "our-data") {
+        const septic = await loadSepticSummary().catch(() => null);
+        renderDataPage(panel, septic, {
+          onOpenRecords: () => selectSection("records", { notifyParent: true }),
+          onOpenMethodology: () => selectSection("methodology", { notifyParent: true }),
         });
       } else if (sectionId === "deploy") {
         const manifest =

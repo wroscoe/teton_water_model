@@ -421,6 +421,34 @@ def max_pool_sub_to_3857(
     np.maximum.at(dst_flat, target_p38, src_vals)
 
 
+def max_pool_ver_total_to_3857(
+    dst_ver_2d: np.ndarray,
+    dst_est_2d: np.ndarray,
+    ver_2d: np.ndarray,
+    est_2d: np.ndarray,
+    valid_sub: np.ndarray,
+    target_p38: np.ndarray,
+) -> None:
+    """Max-pool the documented field and the documented + inferred total, then store inferred = total - documented.
+
+    Pooling the two tracks separately lets a documented peak and an inferred peak from different sub-model cells
+    stack inside one display pixel, so the valley's all-source value overstated the sub-model's own peak (Hoback
+    2026: 23.66 vs 19.62 mg/L). This keeps the documented track exact and the all-source track at the sub-model's
+    own per-pixel maximum.
+    """
+    n = dst_ver_2d.size
+    ver_pool = np.zeros(n, dtype=np.float32)
+    tot_pool = np.zeros(n, dtype=np.float32)
+    v_vals = ver_2d.reshape(-1)[valid_sub].astype(np.float32)
+    e_vals = est_2d.reshape(-1)[valid_sub].astype(np.float32)
+    np.maximum.at(ver_pool, target_p38, v_vals)
+    np.maximum.at(tot_pool, target_p38, v_vals + e_vals)
+    dst_ver = dst_ver_2d.reshape(-1)
+    dst_est = dst_est_2d.reshape(-1)
+    np.maximum(dst_ver, ver_pool, out=dst_ver)
+    np.maximum(dst_est, np.maximum(tot_pool - ver_pool, 0.0), out=dst_est)
+
+
 def sample_polygon_utm_cells(
     coords_lonlat: list[list[float]],
     tr_wgs_utm: Transformer,
@@ -1747,7 +1775,7 @@ class EcoliGPUBurstRunner:
                 pts_y.append(self.sew78_uy + rng.normal(0.0, 120.0, size=n_rem))
                 pts_w.append(np.full(n_rem, sew_scale, dtype=np.float32))
             else:
-                toj_w = 1.4 if yr == 2026 else (0.35 if (mode == "A" and yr > 2026) else 0.0)
+                toj_w = 1.8 if yr == 2026 else (0.45 if (mode == "A" and yr > 2026) else 0.0)
                 pts_x.append(self.toj26_ux + rng.normal(0.0, 110.0, size=n_rem))
                 pts_y.append(self.toj26_uy + rng.normal(0.0, 110.0, size=n_rem))
                 pts_w.append(np.full(n_rem, toj_w, dtype=np.float32))
@@ -2463,16 +2491,14 @@ def fuse_nitrate_submodels(
             for h, hkey in enumerate(("l1", "l2", "l3", "ws")):
                 v_arr = np.maximum(hb[f"conc_no3_ver_{hkey}_hist"][i].astype(np.float32), 0.0)
                 e_arr = hb_est_hist_by_h[hkey][i]
-                max_pool_sub_to_3857(ver_no3[slot, h], v_arr, hb_valid, hb_p38)
-                max_pool_sub_to_3857(est_no3[slot, h], e_arr, hb_valid, hb_p38)
+                max_pool_ver_total_to_3857(ver_no3[slot, h], est_no3[slot, h], v_arr, e_arr, hb_valid, hb_p38)
 
         for i, _yr in enumerate(hb_years_proj):
             for slot, sfx in ((112 + i, "a"), (122 + i, "b")):
                 for h, hkey in enumerate(("l1", "l2", "l3", "ws")):
                     v_arr = np.maximum(hb[f"conc_no3_ver_{hkey}_{sfx}"][i].astype(np.float32), 0.0)
                     e_arr = np.maximum(hb[f"conc_no3_est_{hkey}_{sfx}"][i].astype(np.float32), 0.0)
-                    max_pool_sub_to_3857(ver_no3[slot, h], v_arr, hb_valid, hb_p38)
-                    max_pool_sub_to_3857(est_no3[slot, h], e_arr, hb_valid, hb_p38)
+                    max_pool_ver_total_to_3857(ver_no3[slot, h], est_no3[slot, h], v_arr, e_arr, hb_valid, hb_p38)
 
         idx26 = hb_years_hist.index(2026)
         hb_v26_l1 = hb["conc_no3_ver_l1_hist"][idx26].astype(np.float32)
@@ -5125,8 +5151,8 @@ def main(argv: list[str] | None = None) -> None:
             "pixel_area_km2": round(PIXEL_AREA_KM2, 6),
         },
         "tracks": [
-            {"id": 0, "key": "verified", "label": "Verified Regulatory Sources (C_ver)"},
-            {"id": 1, "key": "holistic", "label": "Holistic Total — Verified + Screening Proxy (C_ver + C_est)"},
+            {"id": 0, "key": "verified", "label": "Modeled from documented public-record sources (C_ver)"},
+            {"id": 1, "key": "holistic", "label": "Modeled from all sources — documented + inferred (C_ver + C_est)"},
         ],
         "horizons": [
             {"id": 0, "key": "L1", "label": "Shallow Alluvium (L1, ~0-60 ft)"},

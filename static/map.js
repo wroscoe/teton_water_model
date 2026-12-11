@@ -199,6 +199,7 @@ export function createWaterMap({
   const renderers = {
     wells: new PassThroughCanvas({ pane: "wellsPane", padding: 0.5, tolerance: 4 }),
     springs: new PassThroughCanvas({ pane: "springsPane", padding: 0.5, tolerance: 4 }),
+    septic: new PassThroughCanvas({ pane: "septicPane", padding: 0.5, tolerance: 3 }),
     gw: new PassThroughCanvas({ pane: "gwPane", padding: 0.5, tolerance: 4 }),
     wqp: new PassThroughCanvas({ pane: "wqpPane", padding: 0.5, tolerance: 4 }),
     bedrock: new PassThroughCanvas({ pane: "geolBedrockPane", padding: 0.4 }),
@@ -216,6 +217,7 @@ export function createWaterMap({
     renderers.gw,
     renderers.springs,
     renderers.wells,
+    renderers.septic,
     renderers.streams,
     renderers.fault,
     renderers.landslide,
@@ -393,6 +395,7 @@ export function createWaterMap({
       wells: true,
       gwLevels: true,
       springs: false,
+      septic: false,
       unifiedGeol: false,
       ngmdb24k: false,
       ngmdb63k: false,
@@ -410,6 +413,7 @@ export function createWaterMap({
       wells: null,
       gwLevels: null,
       springs: null,
+      septic: null,
       detailed: null,
       bedrock: null,
       surficial: null,
@@ -424,6 +428,7 @@ export function createWaterMap({
       wells: L.layerGroup().addTo(map),
       gwLevels: L.layerGroup().addTo(map),
       springs: L.layerGroup(),
+      septic: L.layerGroup(),
       unifiedGeol: unifiedGeolLayer,
       ngmdb24k: ngmdb24kLayer,
       ngmdb63k: ngmdb63kLayer,
@@ -1116,6 +1121,49 @@ export function createWaterMap({
     reportCount("springs", features.length.toLocaleString("en-US"));
   }
 
+  // ---- Septic systems (2018 parcel wastewater inventory) ----
+  const SEPTIC_STYLE = {
+    Septic_Buried: { color: "#a84a28", label: "Buried leachfield" },
+    Septic_Raised: { color: "#9e6b24", label: "Raised leachfield" },
+    Multiple_Types: { color: "#7a3b1e", label: "Multiple types" },
+    Advanced_Treatment: { color: "#4a6b53", label: "Advanced treatment" },
+    Unknown: { color: "#8a8780", label: "Unknown treatment" },
+  };
+  function setSepticData(geojson) {
+    state.rawData.septic = geojson;
+    const group = state.layers.septic;
+    group.clearLayers();
+    const features = (geojson && geojson.features) || [];
+    let count = 0;
+    for (const f of features) {
+      const coords = f.geometry && f.geometry.coordinates;
+      if (!Array.isArray(coords) || coords.length < 2) continue;
+      const props = f.properties || {};
+      const style = SEPTIC_STYLE[props.treatment] || SEPTIC_STYLE.Unknown;
+      const known = props.treatment !== "Unknown";
+      const marker = L.circleMarker([coords[1], coords[0]], {
+        pane: "septicPane",
+        renderer: renderers.septic,
+        radius: known ? 2.6 : 2.2,
+        color: style.color,
+        weight: known ? 0 : 1,
+        fillColor: known ? style.color : "#ffffff",
+        fillOpacity: known ? 0.78 : 0.9,
+      });
+      const lines = [
+        `<strong>${esc(style.label)}</strong>`,
+        `Inventory as of ${esc(props.inventory_as_of)} (${esc(props.side_of_snake)} of Snake River)`,
+      ];
+      if (props.parcel_acres != null) lines.push(`Parcel ${Number(props.parcel_acres).toFixed(2)} ac`);
+      if (props.confidence != null && props.confidence < 0.5) lines.push("Type read from the enclosing parcel");
+      lines.push('<span class="septic-tip-src">Nelson Eng. &amp; Alder Env. (2018) for Teton County / TCD</span>');
+      marker.bindTooltip(lines.join("<br>"), { direction: "top", offset: [0, -3] });
+      group.addLayer(marker);
+      count += 1;
+    }
+    reportCount("septic", count.toLocaleString("en-US"));
+  }
+
   // ---- Unified Map Click for Geology Stack ----
   async function collectGeologyAt(latlng) {
     const hits = [];
@@ -1408,6 +1456,7 @@ export function createWaterMap({
     getWellYearMap,
     setGwLevelsData,
     setSpringsData,
+    setSepticData,
     setLayerVisible,
     setGeologyOpacity,
     setPlumePickMode,

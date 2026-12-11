@@ -1,4 +1,4 @@
-// 112-Year Valley Groundwater Model Methodology, Verified vs. Estimated & Calibration
+// 112-Year Valley Groundwater Model Methodology, Public Data vs. Model Estimates & Calibration
 // Tufte warm-paper editorial page backed by data/valley_30yr_summary.json (with graceful fallbacks).
 
 import { esc, fmtDateShort, fmtNum } from "./shared.js";
@@ -164,11 +164,11 @@ function ensureMethodologyStyles() {
 
 const FALLBACK_CALIBRATION = [
   {
-    study: "Valley 6-Layer 3D Flow Field",
-    metric: "USGS NWIS head residuals (n=163; 20% spatial holdout CV) & water budget",
-    model: "4.05 ft MedAE (4.73 ft holdout) · 7.87 ft MAE · 32.72 ft RMSE · 0.000% mass error",
-    observed: "163 USGS wells (WSEO n=3,460: 6.34 ft MedAE, 20.84 ft MAE, 65.27 ft RMSE)",
-    status: "Verified",
+    study: "Valley 6-Layer 3D Flow Field (M4 Leak-Free)",
+    metric: "USGS NWIS head residuals (nested 4 km CV, 25% sealed outer) & USGS river bounds",
+    model: "2.42 ft sealed 4 km MedAE (5.00 ft all n=163; 1.73 ft 2024–26 live) · 0.000% mass error",
+    observed: "163 USGS wells (WSEO n=3,460: 6.41 ft sealed outer / 7.31 ft all); Fish −82.7 / Flat −66.6 cfs",
+    status: "Calibrated",
   },
   {
     study: "Airport PFAS (50 m 3D RWPT)",
@@ -180,21 +180,21 @@ const FALLBACK_CALIBRATION = [
   {
     study: "West Bank / Fish Creek N (50 m)",
     metric: "2026 shallow excess peak & 2036 Mitigated reduction",
-    model: "4.633 mg/L L1 excess peak · −40.9% Fish Creek added N in 2036 Mitigated",
-    observed: "4.633 mg/L native sub-model · TCD / USGS SIR 2013-5172 synoptic",
+    model: "8.422 mg/L L1 excess peak · −41.8% Fish Creek added N · 28,225 kg/yr total GW N",
+    observed: "8.422 mg/L native sub-model · 73.1 cfs Wilson→Crescent H (USGS SIR 2005-5133 ~70 cfs)",
     status: "Matches",
   },
   {
     study: "South Park Nitrate & NH₃ (50 m)",
     metric: "2026 shallow / well-screen NO₃-N & NH₃-N peaks (Pub Place / WWTP lagoons)",
-    model: "17.27 / 14.65 mg/L NO₃-N (L1/WS) · 4.85 / 3.17 mg/L NH₃-N (L1/WS)",
-    observed: "Pub Place 14.8 mg/L raw (Mar 2024) · O Bar B 6.1 · WWTP #5/#7 4.8–4.9 mg/L",
+    model: "22.64 / 14.96 mg/L NO₃-N (L1/WS) · 2.63 / 1.67 mg/L NH₃-N (L1/WS)",
+    observed: "Pub Place 14.8 mg/L raw (mod 14.25) · O Bar B 6.1 (6.00) · Valley View 6.4 (5.98)",
     status: "Peak Preserved",
   },
   {
     study: "Hoback Junction Nitrate (25 m)",
     metric: "161-acre CSM core (shallow / well-screen excess), J-W Subdiv., Market/RV & 2036 WWTP",
-    model: "21.23 mg/L native L1 (22.01 fused) / 15.42 WS · J-W 9.45 · 2036 sewer −90%",
+    model: "19.62 mg/L native L1 (19.62 fused) / 14.47 WS · documented 13.91 · J-W 9.38 · 2036 sewer −90%",
     observed: "WDEQ Dec 2024 CSM (10.1–19.6 mg/L) · J-W 10.4 mg/L · Hoback Market 59.4 (2004)",
     status: "Peak Preserved",
   },
@@ -208,14 +208,14 @@ const FALLBACK_CALIBRATION = [
   {
     study: "WQP Field Validation (Nitrate-N)",
     metric: "Valley-wide WQP active-grid rank correlation (n=43)",
-    model: "Spearman ρ = 0.305 (p = 0.0466) · 0.14–9.90 mg/L",
+    model: "Spearman ρ = 0.308 (p = 0.045) · 0.14–7.84 mg/L",
     observed: "43 valley WQP stations · obs median 0.02–3.50 mg/L",
-    status: "Directional Match",
+    status: "Significant (p < 0.05)",
   },
   {
     study: "WQP Field Validation (NH₃ & E. coli)",
     metric: "Valley-wide WQP rank correlation (NH₃ n=22; E. coli n=15)",
-    model: "NH₃ ρ = 0.254 (p = 0.254) · E. coli ρ = 0.195 (p = 0.486)",
+    model: "NH₃ ρ = 0.318 (p = 0.149) · E. coli ρ = 0.195 (p = 0.486)",
     observed: "Not statistically significant valley-wide (local/event-driven)",
     status: "Screening Only",
   },
@@ -302,11 +302,11 @@ function normalizeCalibrationRows(summaryData) {
   if (cp && typeof cp === "object") {
     const rows = [
       {
-        study: "Valley 6-Layer 3D Flow Field",
-        metric: "USGS NWIS head residuals (n=163; 20% spatial holdout CV) & water budget",
-        model: "4.05 ft MedAE (4.73 ft holdout) · 7.87 ft MAE · 32.72 ft RMSE · 0.000% mass error",
-        observed: "163 USGS wells (WSEO n=3,460: 6.34 ft MedAE, 20.84 ft MAE, 65.27 ft RMSE)",
-        status: "Verified",
+        study: "Valley 6-Layer 3D Flow Field (M4 Leak-Free)",
+        metric: "USGS NWIS head residuals (nested 4 km CV, 25% sealed outer) & USGS river bounds",
+        model: "2.42 ft sealed 4 km MedAE (5.00 ft all n=163; 1.73 ft 2024–26 live) · 0.000% mass error",
+        observed: "163 USGS wells (WSEO n=3,460: 6.41 ft sealed outer / 7.31 ft all); Fish −82.7 / Flat −66.6 cfs",
+        status: "Calibrated",
       },
     ];
 
@@ -317,7 +317,7 @@ function normalizeCalibrationRows(summaryData) {
         metric: "2026 shallow peak & >4 ppt footprint (100 m display vs. native 50 m)",
         model: `${fmtNum(pfas.valley_fused_2026_l1_peak_ppt, 1)} ppt L1 peak · ${fmtNum(pfas.valley_fused_2026_l1_area_gt4_km2, 2)} km² display`,
         observed: `${fmtNum(pfas.submodel_2026_l1_peak_ppt, 1)} ppt native · ${fmtNum(pfas.submodel_2026_area_gt4_km2, 2)} km² native · 11/11 JAC wells`,
-        status: pfas.zero_dilution_verified ? "Peak Preserved" : "Verified",
+        status: pfas.zero_dilution_verified ? "Peak Preserved" : "Matches Sub-Model",
       });
     }
 
@@ -328,7 +328,7 @@ function normalizeCalibrationRows(summaryData) {
         metric: "2026 shallow excess peak & 2036 Mitigated Fish Creek reduction",
         model: `${fmtNum(fc.valley_fused_2026_l1_excess_peak_mgL, 3)} mg/L L1 excess · −${fmtNum(fc.submodel_2036_ab_fc_added_reduction_pct, 1)}% in 2036 Mitigated`,
         observed: `${fmtNum(fc.submodel_2026_l1a_excess_peak_mgL, 3)} mg/L native sub-model · TCD / USGS synoptic`,
-        status: fc.zero_dilution_verified ? "Peak Preserved" : "Verified",
+        status: fc.zero_dilution_verified ? "Peak Preserved" : "Matches Sub-Model",
       });
     }
 
@@ -347,7 +347,7 @@ function normalizeCalibrationRows(summaryData) {
         metric: "2026 shallow / well-screen NO₃-N & NH₃-N peaks (Pub Place / WWTP lagoons)",
         model: `${no3L1} / ${no3Ws} mg/L NO₃-N (L1/WS) · ${nh3L1} / ${nh3Ws} mg/L NH₃-N (L1/WS)`,
         observed: `${subNo3L1}/${subNo3Ws} NO₃ · ${subNh3L1}/${subNh3Ws} NH₃ native · Pub Place 14.8 mg/L raw`,
-        status: sp.zero_dilution_verified ? "Peak Preserved" : "Verified",
+        status: sp.zero_dilution_verified ? "Peak Preserved" : "Matches Sub-Model",
       });
     }
 
@@ -361,9 +361,13 @@ function normalizeCalibrationRows(summaryData) {
       rows.push({
         study: `Hoback Junction Nitrate (${fmtNum(hb.dx_m ?? 25, 0)} m)`,
         metric: "161-acre CSM core (shallow / well-screen excess), J-W Subdiv., Market/RV & 2036 WWTP",
-        model: `${nativeL1} mg/L native L1 (${fusedL1} fused) / ${holWs} WS (verified-only ${verPeak}) · 2036 sewer −${dropPct}%`,
+        model: `${nativeL1} mg/L native L1 (${fusedL1} on the 100 m display) / ${holWs} WS (documented sources only ${verPeak}) · 2036 sewer −${dropPct}%`,
         observed: "WDEQ Dec 2024 CSM (10.1–19.6 mg/L) · J-W 10.4 · Market 59.4 (2004)",
-        status: hb.zero_dilution_verified ? "Peak Preserved" : "Verified",
+        status: !hb.zero_dilution_verified
+          ? "Matches Sub-Model"
+          : Number(hb.valley_fused_2026_hol_l1_excess_peak_mgL) > Number(hb.submodel_2026_hol_l1_excess_peak_mgL) * 1.05
+            ? "Documented Peak Preserved"
+            : "Peak Preserved",
       });
     }
 
@@ -375,7 +379,7 @@ function normalizeCalibrationRows(summaryData) {
         metric: "375 N. Cache (0-003436) shallow peak & dewatering response (0 / 150 / 400 GPM)",
         model: `${fmtFixed(benz.valley_fused_s0_l1_peak_ppb, 1)} ppb ambient (${fmtFixed(benz.valley_fused_s1_150gpm_peak_ppb, 1)} @ 150 · ${fmtFixed(benz.valley_fused_s2_400gpm_peak_ppb, 1)} @ 400 GPM · WSK ${wskLabel})`,
         observed: `${fmtFixed(benz.submodel_s0_l1_peak_ppb, 1)} ppb native (${fmtNum(benz.submodel_s0_area_gt5_km2, 4)} km² > 5 ppb; ${fmtFixed(benz.submodel_s1_sump_raw_ppb, 1)}/${fmtFixed(benz.submodel_s2_sump_raw_ppb, 1)} ppb sump)`,
-        status: benz.zero_dilution_verified ? "Peak Preserved" : "Verified",
+        status: benz.zero_dilution_verified ? "Peak Preserved" : "Matches Sub-Model",
       });
     }
 
@@ -421,7 +425,7 @@ function normalizeCalibrationRows(summaryData) {
       metric: r.metric || r.parameter || r.benchmark || r.check || "—",
       model: r.model || r.simulated || r.modeled || r.value || "—",
       observed: r.observed || r.measured || r.reference || r.target || "—",
-      status: r.status || r.parity || r.result || "Verified",
+      status: r.status || r.parity || r.result || "Compared",
     }));
   }
 
@@ -457,11 +461,12 @@ export function renderWikiMethodologyPage(
     <div class="meth-page">
       <header class="briefing-header">
         <p class="briefing-kicker">112-Year Valley Groundwater Atlas · Data Provenance &amp; Calibration Audit</p>
-        <h1 class="briefing-h1">3D Model Methodology, Verified Sources &amp; Calibration</h1>
+        <h1 class="briefing-h1">3D Model Methodology, Public Data &amp; Calibration</h1>
         <p class="briefing-lead">
           How the Teton County Water Explorer combines audited WDEQ, EPA, USGS, and WSEO regulatory datasets
           with 1903–2025 USGS Snake River hydrology, a 6-layer 3D groundwater flow and transport model,
-          and explicit separation between verified records and screening-level estimates.
+          and explicit separation between public-record data and model estimates. Every plume, concentration and
+          projection on this site is a model estimate; the records it starts from are public data.
         </p>
         <div class="briefing-meta-row num">
           <span>Timeline: 1915–2026 (112 annual steps + 2036 scenarios)</span>
@@ -482,15 +487,16 @@ export function renderWikiMethodologyPage(
         </div>
       </header>
 
-      <!-- Section 1: Verified vs. Estimated Framework -->
+      <!-- Section 1: Public Data vs. Model Estimates -->
       <section class="briefing-section">
-        <h2 class="briefing-h2">1. Verified vs. Estimated Framework</h2>
+        <h2 class="briefing-h2">1. Public Data vs. Model Estimates</h2>
         <p class="briefing-p">
-          Every contaminant plume and map marker in the Explorer is tagged with an explicit confidence tier.
-          Because regulatory databases do not track individual private septic systems or historical lawn fertilization
-          at the parcel level, the Explorer lets readers toggle between <strong>Verified Only</strong> (strictly
-          confirmed regulatory records and measured monitoring sites) and <strong>Verified + Estimated</strong>
-          (adding dated buildout and land-use screening proxies).
+          The map&rsquo;s points, parcels and sample results are public data from state, federal and county sources.
+          Its plumes, concentrations and 2036 scenarios are model estimates. Inside the model, every contaminant source is
+          either <strong>documented</strong> (it appears in a public record or measurement) or <strong>inferred</strong>
+          (a screening stand-in where no record exists, such as pre-1960 homesteads or lawn fertilizer). The Explorer&rsquo;s
+          <strong>Documented Only</strong> button shows plumes from documented sources alone; <strong>All Sources</strong>
+          adds the inferred ones. Both are model estimates. The <strong>Our Data</strong> page lists every dataset.
         </p>
 
         <div class="table-wrap">
@@ -498,20 +504,20 @@ export function renderWikiMethodologyPage(
             <thead>
               <tr>
                 <th style="width:20%;">Domain</th>
-                <th class="col-verified" style="width:40%;">Verified Regulatory &amp; Measured Sources</th>
-                <th class="col-estimated" style="width:40%;">Estimated Screening Proxies</th>
+                <th class="col-verified" style="width:40%;">Documented Sources (public records &amp; measurements)</th>
+                <th class="col-estimated" style="width:40%;">Inferred Sources (screening stand-ins)</th>
               </tr>
             </thead>
             <tbody>
               <tr>
                 <td><strong>PFAS</strong></td>
                 <td>
-                  <span class="meth-tier-pill meth-tier-verified">Verified</span>
+                  <span class="meth-tier-pill meth-tier-verified">Documented</span>
                   Jackson Hole Airport (JAC) AFFF testing footprint (purged Oct 2023 to F3 foam), 11/11 USGS-geolocated
                   airport monitoring wells, and Sep 2025 Trihydro residential sampling.
                 </td>
                 <td>
-                  <span class="meth-tier-pill meth-tier-estimated">Estimated</span>
+                  <span class="meth-tier-pill meth-tier-estimated">Inferred</span>
                   Down-gradient contour intersection counts with permitted WSEO wells (does not account for unrecorded
                   private point-of-use filtration).
                 </td>
@@ -519,43 +525,43 @@ export function renderWikiMethodologyPage(
               <tr>
                 <td><strong>Petroleum &amp; Benzene</strong></td>
                 <td>
-                  <span class="meth-tier-pill meth-tier-verified">Verified</span>
+                  <span class="meth-tier-pill meth-tier-verified">Documented</span>
                   WDEQ Leaking Underground Storage Tanks (${esc(fmtNum(stats.lust, 0))} valley LUSTs: ${esc(stats.lustOpen)} open, ${esc(stats.lustResolved)} resolved,
                   including 375 N. Cache St. <code>0-003436</code>, Fireside Resort <code>0-004164</code> screening pending monitoring logs, and Wilson Gas Resolved 2024) plus 4 closed groundwater petroleum VRP sites (0 open GW petroleum VRPs; Walton Ranch 58.156 is non-benzene), resolved via 5–10 m site-scale Domenico plumes and the 10 m downtown RWPT sub-model.
                 </td>
                 <td>
-                  <span class="meth-tier-pill meth-tier-estimated">Estimated</span>
-                  17 compliant Open WDEQ UST facilities without LUST releases are plotted as point inventory markers only (0 modeled groundwater plume); 4 pre-1998 Early Fuel Era historic clusters (1919–1997, 0 post-1998) appear strictly on the Estimated track.
+                  <span class="meth-tier-pill meth-tier-estimated">Inferred</span>
+                  17 compliant Open WDEQ UST facilities without LUST releases are plotted as point inventory markers only (0 modeled groundwater plume); 4 pre-1998 Early Fuel Era historic clusters (1919–1997, 0 post-1998) appear strictly on the inferred-source track.
                 </td>
               </tr>
               <tr>
                 <td><strong>Nitrate &amp; Ammonia</strong></td>
                 <td>
-                  <span class="meth-tier-pill meth-tier-verified">Verified</span>
+                  <span class="meth-tier-pill meth-tier-verified">Documented</span>
                   ${esc(fmtNum(stats.uic, 0))} deduplicated non-geothermal WDEQ Class V UIC facilities (from ${esc(fmtNum(stats.uicRaw, 0))} raw WDEQ records —
                   excluding ${esc(stats.uicGeothermalExcluded)} clean <code>5C2</code> geothermal heat-pump loops), 2 Hoback commercial septic pins
                   (<strong>Hoback RV Park NOV 6016-20</strong> &amp; <strong>Hoback Market SWF2016-0034</strong>), Town of Jackson
-                  WWTP lagoons (1978 bentonite / 1995 GCL, unverified liner integrity), ${esc(stats.wypdes)} valley WYPDES outfalls, and calibrated Fish Creek / South Park / Hoback Junction sub-models.
+                  WWTP lagoons (1978 bentonite / 1995 GCL, unverified liner integrity), ${esc(stats.wypdes)} valley WYPDES outfalls,
+                  and the <strong>2018 Teton County wastewater inventory</strong> (Nelson Engineering &amp; Alder Environmental;
+                  West Bank surveyed 2015): 1,988 mapped septic systems and 238 unknown-type parcels outside sewer districts.
+                  Outside the inventory&rsquo;s coverage, 482 unsewered WSEO domestic wells stand in for the septic system each home
+                  implies. Install years come from ${esc(fmtNum(stats.datedWells, 0))} dated WSEO well <code>priority_date</code> records,
+                  and per-system nitrogen loads are set in each model&rsquo;s calibration; both are model assumptions.
                 </td>
                 <td>
-                  <span class="meth-tier-pill meth-tier-estimated">Estimated</span>
-                  Unsewered residential septic systems placed at the 1,988 mapped septic systems and the 238 unknown-type parcels
-                  outside sewer districts in the <strong>2018 Teton County wastewater inventory</strong> (Nelson Engineering &amp; Alder
-                  Environmental; West Bank surveyed 2015), with install years from ${esc(fmtNum(stats.datedWells, 0))} dated WSEO well
-                  <code>priority_date</code> records (1915–2026) and domestic wells drilled after the inventory for newer systems.
-                  Outside the inventory's coverage, 482 unsewered domestic wells still stand in for septic systems. Also estimated:
-                  pre-1960 Census settlement proxies, 5 valley golf courses, residential turf, South Park Elk Feedground, and South Park ag/ranching &amp; agricultural loading.
+                  <span class="meth-tier-pill meth-tier-estimated">Inferred</span>
+                  Pre-1960 Census settlement proxies, 5 valley golf courses, residential turf, South Park Elk Feedground, and South Park ag/ranching &amp; agricultural loading.
                 </td>
               </tr>
               <tr>
                 <td><strong>E. coli &amp; Pathogens</strong></td>
                 <td>
-                  <span class="meth-tier-pill meth-tier-verified">Verified</span>
+                  <span class="meth-tier-pill meth-tier-verified">Documented</span>
                   EPA/WDEQ 303(d) impaired stream listings (Flat Creek, Fish Creek), WQP E. coli stations, and the
                   September 2026 Town of Jackson Elk Refuge wellfield advisory record (PWSID WY5600213).
                 </td>
                 <td>
-                  <span class="meth-tier-pill meth-tier-estimated">Estimated</span>
+                  <span class="meth-tier-pill meth-tier-estimated">Inferred</span>
                   Shallow water-table vulnerability screening combining depth-to-water, alluvial hydraulic conductivity,
                   and losing-stream / septic setback proximity.
                 </td>
@@ -564,8 +570,8 @@ export function renderWikiMethodologyPage(
           </table>
         </div>
         <p class="table-footnote">
-          Use the <strong>Verified Only</strong> toggle in the Explorer layer rail to hide all estimated screening layers
-          and inspect confirmed regulatory records and calibrated sub-models on their own.
+          Use the <strong>Documented Only</strong> toggle in the Explorer layer rail to hide plumes from inferred sources.
+          The remaining plumes are still model estimates, calibrated to measured wells where tests exist.
         </p>
       </section>
 
@@ -574,7 +580,7 @@ export function renderWikiMethodologyPage(
         <h2 class="briefing-h2">2. 1915–2026 Historical Reconstruction, Hydrology &amp; Confidence Eras</h2>
         <p class="briefing-p">
           Extending the valley groundwater model back to <strong>1915</strong> anchors modern plumes in Teton County&rsquo;s
-          real hydrograph and land-use history while keeping pre-regulatory proxies strictly quarantined from verified
+          real hydrograph and land-use history while keeping pre-regulatory proxies separate from documented
           compliance records.
         </p>
 
@@ -594,8 +600,8 @@ export function renderWikiMethodologyPage(
               domestic groundwater well permitting until the 1947 and 1957 Groundwater Acts. As a result, WSEO permit
               registries list only <strong>32 permitted wells &le;1949</strong> despite <strong>2,593 U.S. Census residents</strong>
               living across Jackson, Wilson, Kelly, Moose, and ranching corridors. To prevent false precision, pre-1960
-              historic settlements and ranching septic/ag proxies live strictly in the <strong>Estimated</strong> track,
-              while the <strong>Verified</strong> track records only confirmed regulatory infrastructure
+              historic settlements and ranching septic/ag proxies live strictly in the <strong>inferred-source</strong> track,
+              while the <strong>documented-source</strong> track holds only infrastructure found in public records
               (<code>1919–1977</code> Flat Creek municipal sewer, <code>1969</code> TVWSD Class V UIC,
               <code>1972</code> APWSD UIC, <code>1978</code> South Park WWTP, <code>1979</code> JAC AFFF PFAS,
               and <code>1986–2024</code> WDEQ LUSTs).
@@ -617,13 +623,13 @@ export function renderWikiMethodologyPage(
               <tr>
                 <td class="num"><strong>1915–1953</strong></td>
                 <td>USGS 13011000 Moran (1903+) &amp; 13022500 Alpine (1937+); <code>Q_interv</code> transfer; 1927 Q2 Kelly Flood pulse</td>
-                <td>Pre-1957 WSEO permit undercount (32 wells &le;1949 vs. 2,593 Census residents); settlements &amp; ranching strictly in <em>Estimated</em>; 1919 Flat Creek sewer in <em>Verified</em>; 0 PFAS</td>
+                <td>Pre-1957 WSEO permit undercount (32 wells &le;1949 vs. 2,593 Census residents); settlements &amp; ranching strictly <em>inferred</em>; 1919 Flat Creek sewer <em>documented</em>; 0 PFAS</td>
                 <td><span class="meth-tier-pill meth-tier-estimated">Screening / Low</span></td>
               </tr>
               <tr>
                 <td class="num"><strong>1954–1978</strong></td>
                 <td>Continuous Moran + Alpine USGS gauges; 1959–1964 USACE 24.5-mile Snake River levee channelization</td>
-                <td>Post-1957 WSEO well permits ramp up; confirmed 1969 TVWSD UIC, 1972 APWSD UIC, 1978 South Park WWTP &amp; Rafter J sewer in <em>Verified</em>; DDT phased out 1972; 0 PFAS</td>
+                <td>Post-1957 WSEO well permits ramp up; confirmed 1969 TVWSD UIC, 1972 APWSD UIC, 1978 South Park WWTP &amp; Rafter J sewer <em>documented</em>; DDT phased out 1972; 0 PFAS</td>
                 <td><span class="meth-tier-pill meth-tier-estimated">Moderate</span></td>
               </tr>
               <tr>
@@ -634,7 +640,7 @@ export function renderWikiMethodologyPage(
               </tr>
               <tr>
                 <td class="num"><strong>1996–2026</strong></td>
-                <td>Calibrated 6-layer 3D flow field (4.05 ft USGS MedAE / 4.73 ft holdout; 32.7 ft RMSE) + live USGS gauges</td>
+                <td>Calibrated 6-layer 3D M4 flow field (2.42 ft sealed 4 km USGS MedAE / 5.00 ft all; USGS-bounded river exchange) + live USGS gauges</td>
                 <td>Full WDEQ LUST/VRP/UIC/WYPDES registries, 43 valley WQP nitrate stations, 11/11 JAC PFAS wells, 5 high-res (10–50 m) nested sub-models (incl. 25 m Hoback Junction NO₃-N), and 5–10 m site-scale benzene Domenico plumes</td>
                 <td><span class="meth-tier-pill meth-tier-pass">High / Calibrated</span></td>
               </tr>
@@ -653,7 +659,7 @@ export function renderWikiMethodologyPage(
         <p class="briefing-p">
           All regulatory point records were harvested directly from public WDEQ, EPA, USGS, and WSEO registries
           and audited for spatial accuracy before inclusion in the 3D transport grids, yielding
-          <strong>128 mapped source pins</strong> (<strong>111 verified</strong> regulatory &amp; monitoring pins plus
+          <strong>128 mapped source pins</strong> (<strong>111 documented</strong> regulatory &amp; monitoring pins plus
           <strong>17 inventory-only</strong> compliant open UST facilities).
         </p>
 
@@ -699,15 +705,15 @@ export function renderWikiMethodologyPage(
               were flagged and excluded from valley transport loading.
             </li>
             <li>
-              <strong>Verified facility coordinate, ID &amp; status overrides (${esc(stats.overridesCount)} applied; 128 total pins = 111 verified + 17 inventory-only USTs):</strong>
-              Parcel-verified Teton County E-911 / parcel / DEM QA fixes relocated <strong><code>uic_13-021</code> (Snake River RV Park)</strong> off the erroneous
-              6,575 ft west canyon wall to its verified valley-floor parcel at <strong>9705 S Hwy 89, Sec 14</strong> (5,946 ft, active since 1983
+              <strong>Facility coordinate, ID &amp; status corrections (${esc(stats.overridesCount)} applied; 128 total pins = 111 documented + 17 inventory-only USTs):</strong>
+              Parcel-checked Teton County E-911 / parcel / DEM QA fixes relocated <strong><code>uic_13-021</code> (Snake River RV Park)</strong> off the erroneous
+              6,575 ft west canyon wall to its valley-floor parcel at <strong>9705 S Hwy 89, Sec 14</strong> (5,946 ft, active since 1983
               under legacy WQD 83-186R, eliminating the phantom canyon-wall nitrate artifact), moved <strong><code>uic_13-512</code> (Broken Arrow Ranch)</strong>
               9.4 km south from a 1-Township USFS ridge typo onto active Hoback alluvium, anchored <strong><code>vrp_58.156</code> (Walton Ranch)</strong>
-              on its verified 1360 N Walton Ranch Rd dipping-vat UCA, and moved <strong><code>uic_5C4-98-1</code>
+              on its 1360 N Walton Ranch Rd dipping-vat UCA, and moved <strong><code>uic_5C4-98-1</code>
               (Snow King Resort)</strong> from Horse Creek to Jackson with disambiguated IDs (<code>uic_5C4-98-1_snow_king</code> vs.
               <code>uic_5C4-98-1_jh_ski</code>), alongside parcel overrides for <strong>Fireside Resort (Hwy 390, Wilson)</strong>,
-              <strong>Wilson Gas (reconciled to WDEQ Resolved 2024-07-23)</strong>, 19 additional verified UIC/UST/LUST/VRP/WYPDES pins, and two added verified Hoback commercial septic pins:
+              <strong>Wilson Gas (reconciled to WDEQ Resolved 2024-07-23)</strong>, 19 additional corrected UIC/UST/LUST/VRP/WYPDES pins, and two added Hoback commercial septic pins from county permits:
               <strong>Hoback RV Park (<code>NOV 6016-20</code> · <code>SWF1999-0114</code>)</strong> and
               <strong>Hoback Market (<code>SWF2016-0034</code>, 1,700 gpd)</strong>, plus zero-PII sanitization of private residential names.
             </li>
@@ -734,8 +740,8 @@ export function renderWikiMethodologyPage(
             <h3 class="meth-step-title">6-Layer 100 m Calibrated Flow</h3>
             <p class="meth-step-text">
               A valley-wide 6-layer (490 × 355 × 100 m; 768,882 active 3D cells) unconfined Darcy flow solver reproduces
-              river-aquifer exchange along the Snake River, Fish Creek, and Flat Creek, achieving 4.05 ft USGS MedAE
-              (4.73 ft 20% holdout; 32.7 ft RMSE across valley margins) and 0.000% water-budget error.
+              USGS-bounded river-aquifer exchange along the Snake River, Fish Creek, and Flat Creek, achieving 2.42 ft sealed
+              4 km holdout USGS MedAE (5.00 ft all n=163; 1.73 ft on 14 live 2024–2026 USGS wells) and 0.000% water-budget error.
             </p>
           </article>
 
@@ -764,19 +770,19 @@ export function renderWikiMethodologyPage(
           Because max-pooling assigns each 100 m valley display pixel the maximum concentration of its underlying
           10 m, 25 m, or 50 m sub-model cells, visual plume envelopes on the 100 m valley map are slightly wider than native
           high-resolution footprints. Always cite the exact native-grid footprint areas reported in each calibrated
-          sub-model&rsquo;s verification table (available in the Story Posts breakdowns and Calibration Table below).
+          sub-model&rsquo;s calibration table (available in the Story Posts breakdowns and Calibration Table below).
         </div>
       </section>
 
-      <!-- Section 5: Calibration & Verification Table -->
+      <!-- Section 5: Calibration & Parity Table -->
       <section class="briefing-section">
-        <h2 class="briefing-h2">5. Calibration &amp; Verification Parity</h2>
+        <h2 class="briefing-h2">5. Calibration &amp; Parity Checks</h2>
         <div class="table-wrap">
           <table class="compact-table doc-table meth-cal-table">
             <thead>
               <tr>
                 <th>Model / Domain</th>
-                <th>Verification Metric</th>
+                <th>What Is Compared</th>
                 <th class="num">Model Output</th>
                 <th class="num">Observed / Published</th>
                 <th>Parity</th>

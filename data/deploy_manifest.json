@@ -1,17 +1,17 @@
 {
   "version": 1,
-  "generated_at": "2026-12-10T22:31:01Z",
+  "generated_at": "2026-12-11T21:55:04Z",
   "bundle_dir": "./dist/spaces_dist",
   "target_url": "/water/",
   "spaces_region": "sfo3",
   "include_legacy_geology": true,
   "totals": {
-    "files": 3936,
-    "non_tile_files": 93,
-    "raw_bytes": 49086936,
-    "gzip_transfer_bytes": 21359693,
-    "initial_map_load_raw_bytes": 5727113,
-    "initial_map_load_gzip_bytes": 812026,
+    "files": 3939,
+    "non_tile_files": 96,
+    "raw_bytes": 49827510,
+    "gzip_transfer_bytes": 21371027,
+    "initial_map_load_raw_bytes": 5790588,
+    "initial_map_load_gzip_bytes": 830575,
     "tile_count": 3843,
     "tile_bytes": 11275722,
     "tiles_recompressed": 0,
@@ -48,14 +48,14 @@
   },
   "breakdown": {
     "frontend": {
-      "files": 38,
-      "raw_bytes": 2337691,
-      "gzip_bytes": 587913
+      "files": 39,
+      "raw_bytes": 2401166,
+      "gzip_bytes": 606462
     },
     "core_data": {
-      "files": 44,
-      "raw_bytes": 24415179,
-      "gzip_bytes": 6293517
+      "files": 46,
+      "raw_bytes": 25092278,
+      "gzip_bytes": 6286302
     },
     "lazy_data": {
       "files": 3,
@@ -77,9 +77,9 @@
     {
       "id": "app_shell",
       "label": "App Shell (HTML, CSS, ES Modules)",
-      "file_count": 29,
-      "raw_bytes": 1432494,
-      "gzip_bytes": 354351,
+      "file_count": 30,
+      "raw_bytes": 1495969,
+      "gzip_bytes": 372900,
       "notes": "Zero-build static HTML/CSS and native browser ES modules.",
       "cache_control": "public, max-age=3600 (index.html: 300s)",
       "content_encoding": "CDN gzip / brotli"
@@ -97,9 +97,9 @@
     {
       "id": "core_data",
       "label": "Core Runtime Data (JSON, GeoJSON, Flow Grid)",
-      "file_count": 44,
-      "raw_bytes": 24415179,
-      "gzip_bytes": 6293517,
+      "file_count": 46,
+      "raw_bytes": 25092278,
+      "gzip_bytes": 6286302,
       "notes": "Initial map overlays, 5,847 WSEO wells, 3D MODFLOW 6 flow_field.bin, two-tier VPL1 (452 KB) + 6× compact VPH2 (~3.7 MB raw / ~1.7 MB gzip) valley plumes, 11 risk simulations, 5 cross-section presets, 3D terrain, on-demand 3D GPU & PFAS model datasets, and editorial datasets.",
       "cache_control": "public, max-age=3600",
       "content_encoding": "CDN gzip / brotli"
@@ -175,8 +175,8 @@
     {
       "path": "app.js",
       "category": "app_shell",
-      "raw_bytes": 209265,
-      "gzip_bytes": 51026,
+      "raw_bytes": 209789,
+      "gzip_bytes": 51136,
       "load_stage": "initial_map",
       "content_type": "application/javascript",
       "cache_control": "public, max-age=3600"
@@ -184,8 +184,8 @@
     {
       "path": "app.css",
       "category": "app_shell",
-      "raw_bytes": 160180,
-      "gzip_bytes": 25442,
+      "raw_bytes": 160240,
+      "gzip_bytes": 25468,
       "load_stage": "initial_map",
       "content_type": "text/css",
       "cache_control": "public, max-age=3600"
@@ -200,6 +200,15 @@
       "cache_control": "public, max-age=31536000, immutable"
     },
     {
+      "path": "how_it_works.js",
+      "category": "app_shell",
+      "raw_bytes": 137893,
+      "gzip_bytes": 36896,
+      "load_stage": "initial_map",
+      "content_type": "application/javascript",
+      "cache_control": "public, max-age=3600"
+    },
+    {
       "path": "valley_plumes.js",
       "category": "app_shell",
       "raw_bytes": 134169,
@@ -209,19 +218,10 @@
       "cache_control": "public, max-age=3600"
     },
     {
-      "path": "how_it_works.js",
-      "category": "app_shell",
-      "raw_bytes": 100409,
-      "gzip_bytes": 26700,
-      "load_stage": "initial_map",
-      "content_type": "application/javascript",
-      "cache_control": "public, max-age=3600"
-    },
-    {
       "path": "transect_modal.js",
       "category": "app_shell",
-      "raw_bytes": 92785,
-      "gzip_bytes": 24002,
+      "raw_bytes": 92798,
+      "gzip_bytes": 24007,
       "load_stage": "initial_map",
       "content_type": "application/javascript",
       "cache_control": "public, max-age=3600"
@@ -274,8 +274,8 @@
     {
       "path": "inspector.js",
       "category": "app_shell",
-      "raw_bytes": 53326,
-      "gzip_bytes": 13904,
+      "raw_bytes": 53329,
+      "gzip_bytes": 13911,
       "load_stage": "initial_map",
       "content_type": "application/javascript",
       "cache_control": "public, max-age=3600"
@@ -283,8 +283,8 @@
     {
       "path": "map.js",
       "category": "app_shell",
-      "raw_bytes": 45657,
-      "gzip_bytes": 11428,
+      "raw_bytes": 47868,
+      "gzip_bytes": 12059,
       "load_stage": "initial_map",
       "content_type": "application/javascript",
       "cache_control": "public, max-age=3600"
@@ -292,8 +292,8 @@
     {
       "path": "index.html",
       "category": "app_shell",
-      "raw_bytes": 43051,
-      "gzip_bytes": 8287,
+      "raw_bytes": 43600,
+      "gzip_bytes": 8429,
       "load_stage": "initial_map",
       "content_type": "text/html",
       "cache_control": "public, max-age=300, must-revalidate"
@@ -310,8 +310,8 @@
     {
       "path": "wiki_methodology.js",
       "category": "app_shell",
-      "raw_bytes": 39192,
-      "gzip_bytes": 11576,
+      "raw_bytes": 41911,
+      "gzip_bytes": 12303,
       "load_stage": "initial_map",
       "content_type": "application/javascript",
       "cache_control": "public, max-age=3600"
@@ -326,19 +326,19 @@
       "cache_control": "public, max-age=3600"
     },
     {
-      "path": "capture_zone.js",
+      "path": "home.js",
       "category": "app_shell",
-      "raw_bytes": 37974,
-      "gzip_bytes": 11445,
+      "raw_bytes": 38041,
+      "gzip_bytes": 8914,
       "load_stage": "initial_map",
       "content_type": "application/javascript",
       "cache_control": "public, max-age=3600"
     },
     {
-      "path": "home.js",
+      "path": "capture_zone.js",
       "category": "app_shell",
-      "raw_bytes": 35999,
-      "gzip_bytes": 8541,
+      "raw_bytes": 37979,
+      "gzip_bytes": 11450,
       "load_stage": "initial_map",
       "content_type": "application/javascript",
       "cache_control": "public, max-age=3600"
@@ -346,8 +346,8 @@
     {
       "path": "url_state.js",
       "category": "app_shell",
-      "raw_bytes": 31197,
-      "gzip_bytes": 7725,
+      "raw_bytes": 31442,
+      "gzip_bytes": 7765,
       "load_stage": "initial_map",
       "content_type": "application/javascript",
       "cache_control": "public, max-age=3600"
@@ -371,19 +371,19 @@
       "cache_control": "public, max-age=3600"
     },
     {
-      "path": "actions.js",
+      "path": "wiki.js",
       "category": "app_shell",
-      "raw_bytes": 20218,
-      "gzip_bytes": 5232,
+      "raw_bytes": 20276,
+      "gzip_bytes": 5474,
       "load_stage": "initial_map",
       "content_type": "application/javascript",
       "cache_control": "public, max-age=3600"
     },
     {
-      "path": "wiki.js",
+      "path": "actions.js",
       "category": "app_shell",
-      "raw_bytes": 19497,
-      "gzip_bytes": 5311,
+      "raw_bytes": 20218,
+      "gzip_bytes": 5232,
       "load_stage": "initial_map",
       "content_type": "application/javascript",
       "cache_control": "public, max-age=3600"
@@ -402,6 +402,15 @@
       "category": "app_shell",
       "raw_bytes": 16959,
       "gzip_bytes": 5528,
+      "load_stage": "initial_map",
+      "content_type": "application/javascript",
+      "cache_control": "public, max-age=3600"
+    },
+    {
+      "path": "wiki_data.js",
+      "category": "app_shell",
+      "raw_bytes": 16818,
+      "gzip_bytes": 6114,
       "load_stage": "initial_map",
       "content_type": "application/javascript",
       "cache_control": "public, max-age=3600"
@@ -436,8 +445,8 @@
     {
       "path": "map_layers.js",
       "category": "app_shell",
-      "raw_bytes": 14344,
-      "gzip_bytes": 4381,
+      "raw_bytes": 14367,
+      "gzip_bytes": 4391,
       "load_stage": "initial_map",
       "content_type": "application/javascript",
       "cache_control": "public, max-age=3600"
@@ -554,7 +563,7 @@
       "path": "data/flow_field.bin",
       "category": "core_data",
       "raw_bytes": 2408000,
-      "gzip_bytes": 654362,
+      "gzip_bytes": 637385,
       "load_stage": "on_demand_tab",
       "content_type": "application/octet-stream",
       "cache_control": "public, max-age=3600"
@@ -580,8 +589,8 @@
     {
       "path": "data/plumes/hist_nitrate.bin",
       "category": "core_data",
-      "raw_bytes": 1336032,
-      "gzip_bytes": 626555,
+      "raw_bytes": 1409943,
+      "gzip_bytes": 641160,
       "load_stage": "on_demand_tab",
       "content_type": "application/octet-stream",
       "cache_control": "public, max-age=3600"
@@ -598,8 +607,8 @@
     {
       "path": "data/plumes/hist_ecoli.bin",
       "category": "core_data",
-      "raw_bytes": 939623,
-      "gzip_bytes": 485701,
+      "raw_bytes": 907247,
+      "gzip_bytes": 455643,
       "load_stage": "on_demand_tab",
       "content_type": "application/octet-stream",
       "cache_control": "public, max-age=3600"
@@ -617,7 +626,7 @@
       "path": "data/flow_field_3d.bin",
       "category": "core_data",
       "raw_bytes": 542944,
-      "gzip_bytes": 82367,
+      "gzip_bytes": 76930,
       "load_stage": "on_demand_tab",
       "content_type": "application/octet-stream",
       "cache_control": "public, max-age=3600"
@@ -625,8 +634,8 @@
     {
       "path": "data/valley_plumes_2026_init.bin",
       "category": "core_data",
-      "raw_bytes": 512367,
-      "gzip_bytes": 375021,
+      "raw_bytes": 512869,
+      "gzip_bytes": 369733,
       "load_stage": "on_demand_tab",
       "content_type": "application/octet-stream",
       "cache_control": "public, max-age=3600"
@@ -634,8 +643,8 @@
     {
       "path": "data/plumes/hist_pfas.bin",
       "category": "core_data",
-      "raw_bytes": 464263,
-      "gzip_bytes": 176194,
+      "raw_bytes": 472019,
+      "gzip_bytes": 188749,
       "load_stage": "on_demand_tab",
       "content_type": "application/octet-stream",
       "cache_control": "public, max-age=3600"
@@ -643,8 +652,8 @@
     {
       "path": "data/valley_30yr_summary.json",
       "category": "core_data",
-      "raw_bytes": 449555,
-      "gzip_bytes": 38355,
+      "raw_bytes": 448775,
+      "gzip_bytes": 37010,
       "load_stage": "on_demand_tab",
       "content_type": "application/json",
       "cache_control": "public, max-age=3600"
@@ -652,8 +661,8 @@
     {
       "path": "data/plumes/hist_pesticides.bin",
       "category": "core_data",
-      "raw_bytes": 419251,
-      "gzip_bytes": 190491,
+      "raw_bytes": 386629,
+      "gzip_bytes": 172463,
       "load_stage": "on_demand_tab",
       "content_type": "application/octet-stream",
       "cache_control": "public, max-age=3600"
@@ -677,15 +686,6 @@
       "cache_control": "public, max-age=3600"
     },
     {
-      "path": "data/plumes/hist_ammonia.bin",
-      "category": "core_data",
-      "raw_bytes": 103102,
-      "gzip_bytes": 27983,
-      "load_stage": "on_demand_tab",
-      "content_type": "application/octet-stream",
-      "cache_control": "public, max-age=3600"
-    },
-    {
       "path": "data/risk_simulations.json",
       "category": "core_data",
       "raw_bytes": 88078,
@@ -697,8 +697,8 @@
     {
       "path": "data/gpu_south_park_n.json",
       "category": "core_data",
-      "raw_bytes": 85091,
-      "gzip_bytes": 10678,
+      "raw_bytes": 85830,
+      "gzip_bytes": 10654,
       "load_stage": "on_demand_tab",
       "content_type": "application/json",
       "cache_control": "public, max-age=3600"
@@ -731,10 +731,19 @@
       "cache_control": "public, max-age=3600"
     },
     {
+      "path": "data/plumes/hist_ammonia.bin",
+      "category": "core_data",
+      "raw_bytes": 68568,
+      "gzip_bytes": 16996,
+      "load_stage": "on_demand_tab",
+      "content_type": "application/octet-stream",
+      "cache_control": "public, max-age=3600"
+    },
+    {
       "path": "data/gpu_fish_creek_n.json",
       "category": "core_data",
-      "raw_bytes": 59680,
-      "gzip_bytes": 11301,
+      "raw_bytes": 60340,
+      "gzip_bytes": 12050,
       "load_stage": "on_demand_tab",
       "content_type": "application/json",
       "cache_control": "public, max-age=3600"
@@ -778,8 +787,8 @@
     {
       "path": "data/deploy_manifest.json",
       "category": "core_data",
-      "raw_bytes": 32984,
-      "gzip_bytes": 4971,
+      "raw_bytes": 33774,
+      "gzip_bytes": 5012,
       "load_stage": "on_demand_tab",
       "content_type": "application/json",
       "cache_control": "public, max-age=3600"
@@ -796,8 +805,8 @@
     {
       "path": "data/public_records_guide.json",
       "category": "core_data",
-      "raw_bytes": 30933,
-      "gzip_bytes": 10044,
+      "raw_bytes": 31916,
+      "gzip_bytes": 10423,
       "load_stage": "on_demand_tab",
       "content_type": "application/json",
       "cache_control": "public, max-age=3600"
@@ -805,8 +814,8 @@
     {
       "path": "data/gpu_hoback_nitrate.json",
       "category": "core_data",
-      "raw_bytes": 27788,
-      "gzip_bytes": 5830,
+      "raw_bytes": 27852,
+      "gzip_bytes": 5840,
       "load_stage": "on_demand_tab",
       "content_type": "application/json",
       "cache_control": "public, max-age=3600"
@@ -814,8 +823,8 @@
     {
       "path": "data/pfas_airport_story.json",
       "category": "core_data",
-      "raw_bytes": 22806,
-      "gzip_bytes": 6953,
+      "raw_bytes": 22804,
+      "gzip_bytes": 6954,
       "load_stage": "on_demand_tab",
       "content_type": "application/json",
       "cache_control": "public, max-age=3600"
@@ -823,8 +832,8 @@
     {
       "path": "data/flow_field_meta.json",
       "category": "core_data",
-      "raw_bytes": 22105,
-      "gzip_bytes": 6540,
+      "raw_bytes": 22375,
+      "gzip_bytes": 6623,
       "load_stage": "on_demand_tab",
       "content_type": "application/json",
       "cache_control": "public, max-age=3600"
@@ -834,6 +843,15 @@
       "category": "core_data",
       "raw_bytes": 9727,
       "gzip_bytes": 3161,
+      "load_stage": "on_demand_tab",
+      "content_type": "application/json",
+      "cache_control": "public, max-age=3600"
+    },
+    {
+      "path": "data/septic_summary.json",
+      "category": "core_data",
+      "raw_bytes": 9043,
+      "gzip_bytes": 2568,
       "load_stage": "on_demand_tab",
       "content_type": "application/json",
       "cache_control": "public, max-age=3600"
@@ -879,6 +897,15 @@
       "category": "lazy_geology_data",
       "raw_bytes": 1012836,
       "gzip_bytes": 143655,
+      "load_stage": "on_demand_layer",
+      "content_type": "application/geo+json",
+      "cache_control": "public, max-age=3600"
+    },
+    {
+      "path": "data/septic_systems.geojson",
+      "category": "core_data",
+      "raw_bytes": 682695,
+      "gzip_bytes": 49938,
       "load_stage": "on_demand_layer",
       "content_type": "application/geo+json",
       "cache_control": "public, max-age=3600"
