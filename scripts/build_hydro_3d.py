@@ -615,6 +615,22 @@ def build_wells_and_wt_model(
         coords = s["coords"]
         lon = float(coords[0])
         lat = float(coords[1])
+        # De-seasonalized multi-year median DTW across observed calendar months so
+        # steady-state calibration is not aliased by July-vs-March single-date latest_ft.
+        hist = s.get("history") or []
+        by_month: dict[int, list[float]] = {}
+        for d_str, v_ft in hist:
+            if v_ft is None:
+                continue
+            try:
+                m_int = int(str(d_str).split("-")[1]) if "-" in str(d_str) else 0
+                by_month.setdefault(m_int, []).append(float(v_ft))
+            except Exception:
+                continue
+        if by_month:
+            swl_med_ft = round(float(np.median([np.median(vs) for vs in by_month.values()])), 2)
+        else:
+            swl_med_ft = s.get("latest_ft")
         records.append(
             {
                 "id": str(site_id),
@@ -626,7 +642,7 @@ def build_wells_and_wt_model(
                 "status": "USGS",
                 "priority_date": s.get("latest_date"),
                 "total_depth_ft": s.get("well_depth_ft"),
-                "static_water_level_ft": s.get("latest_ft"),
+                "static_water_level_ft": swl_med_ft,
                 "yield_gpm": None,
                 "pump_depth_ft": None,
                 "water_zone_top_ft": None,
@@ -678,26 +694,52 @@ def build_wells_and_wt_model(
         rec["_utm_x"] = float(utm_x[i])
         rec["_utm_y"] = float(utm_y[i])
 
-    # Local spatial MAD outlier filter on alluvial_unconfined wells (k=12 within 2.5 km UTM)
+    # Local spatial MAD outlier filter on alluvial_unconfined wells (k=12 distinct non-colocated
+    # neighbors within 2.5 km UTM, >=75 m away so multi-well monitoring pads cannot self-validate),
+    # plus a perched shallow-MON guard (td <= 35 ft sitting >22 ft WT & >18 ft DTW above non-MON wells within 1 km).
     cand_indices = [i for i, r in enumerate(records) if r["aquifer_class"] == "alluvial_unconfined"]
     cand_xy = np.array([[records[i]["_utm_x"], records[i]["_utm_y"]] for i in cand_indices], dtype=np.float64)
     cand_wt = np.array([records[i]["water_elev_ft"] for i in cand_indices], dtype=np.float64)
+    cand_swl = np.array([float(records[i]["static_water_level_ft"]) for i in cand_indices], dtype=np.float64)
+    cand_is_shallow_mon = np.array(
+        [
+            records[i]["src"] == "wseo"
+            and "MON" in str(records[i].get("uses") or "")
+            and records[i]["total_depth_ft"] is not None
+            and float(records[i]["total_depth_ft"]) <= 35.0
+            for i in cand_indices
+        ],
+        dtype=bool,
+    )
 
     cand_tree = cKDTree(cand_xy)
-    k_query = min(13, len(cand_indices))
+    k_query = min(45, len(cand_indices))
     dists, nbr_idxs = cand_tree.query(cand_xy, k=k_query, distance_upper_bound=2500.0)
+
+    ref_mask = ~cand_is_shallow_mon
+    ref_tree = cKDTree(cand_xy[ref_mask]) if ref_mask.any() else None
+    ref_wt = cand_wt[ref_mask]
+    ref_swl = cand_swl[ref_mask]
 
     rejected_mad = 0
     rejected_isolated = 0
+    rejected_perched_mon = 0
     for pos, rec_idx in enumerate(cand_indices):
         d_row = dists[pos]
         n_row = nbr_idxs[pos]
-        # Exclude self and out-of-range sentinels
+        # Exclude self and co-located pad siblings (<75 m) so multi-well pads cannot outvote neighbors
         valid_nbrs = [
             int(ni)
             for di, ni in zip(d_row, n_row)
-            if math.isfinite(di) and ni < len(cand_indices) and int(ni) != pos
-        ]
+            if math.isfinite(di) and ni < len(cand_indices) and int(ni) != pos and di >= 75.0
+        ][:12]
+        if len(valid_nbrs) < 3:
+            # Fallback to any non-self neighbors within 2.5 km for small isolated valley clusters
+            valid_nbrs = [
+                int(ni)
+                for di, ni in zip(d_row, n_row)
+                if math.isfinite(di) and ni < len(cand_indices) and int(ni) != pos
+            ][:12]
         if len(valid_nbrs) < 3:
             # Exclude isolated trans-divide / canyon wells (<3 neighbors within 2.5 km)
             rejected_isolated += 1
@@ -706,10 +748,19 @@ def build_wells_and_wt_model(
         local_med = float(np.median(nbr_vals))
         local_mad = float(np.median(np.abs(nbr_vals - local_med)))
         thresh = max(45.0, 3.0 * local_mad)
-        if abs(float(cand_wt[pos]) - local_med) <= thresh:
-            records[rec_idx]["wt_eligible"] = True
-        else:
+        if abs(float(cand_wt[pos]) - local_med) > thresh:
             rejected_mad += 1
+            continue
+        if cand_is_shallow_mon[pos] and ref_tree is not None:
+            ds_r, js_r = ref_tree.query(cand_xy[pos], k=min(12, len(ref_wt)), distance_upper_bound=1000.0)
+            ok_r = [int(j) for d, j in zip(ds_r, js_r) if math.isfinite(d) and j < len(ref_wt) and d >= 50.0]
+            if len(ok_r) >= 3:
+                d_wt = float(cand_wt[pos]) - float(np.median(ref_wt[ok_r]))
+                d_swl = float(np.median(ref_swl[ok_r])) - float(cand_swl[pos])
+                if d_wt > 22.0 and d_swl > 18.0:
+                    rejected_perched_mon += 1
+                    continue
+        records[rec_idx]["wt_eligible"] = True
 
     eligible_indices = [i for i, r in enumerate(records) if r["wt_eligible"]]
     eligible_wseo = sum(1 for i in eligible_indices if records[i]["src"] == "wseo")
@@ -717,7 +768,8 @@ def build_wells_and_wt_model(
     class_counts = Counter(r["aquifer_class"] for r in records)
     print(
         f"[WELLS] Aquifer classes: {dict(class_counts)} | "
-        f"MAD rejected: {rejected_mad}, isolated(<3 nbrs/2.5km): {rejected_isolated} | "
+        f"MAD rejected: {rejected_mad}, perched MON rejected: {rejected_perched_mon}, "
+        f"isolated(<3 nbrs/2.5km): {rejected_isolated} | "
         f"wt_eligible: {len(eligible_indices)} (WSEO={eligible_wseo}, USGS={eligible_usgs})"
     )
 

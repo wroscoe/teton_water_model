@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "generated_at": "2026-12-13T19:38:22Z",
+  "generated_at": "2026-12-13T21:41:02Z",
   "bundle_dir": "./dist/spaces_dist",
   "target_url": "/water/",
   "spaces_region": "sfo3",
@@ -8,8 +8,8 @@
   "totals": {
     "files": 3939,
     "non_tile_files": 96,
-    "raw_bytes": 50272629,
-    "gzip_transfer_bytes": 21630506,
+    "raw_bytes": 50272496,
+    "gzip_transfer_bytes": 21616638,
     "initial_map_load_raw_bytes": 5801550,
     "initial_map_load_gzip_bytes": 833795,
     "tile_count": 3843,
@@ -54,8 +54,8 @@
     },
     "core_data": {
       "files": 46,
-      "raw_bytes": 25526435,
-      "gzip_bytes": 6542561
+      "raw_bytes": 25526302,
+      "gzip_bytes": 6528693
     },
     "lazy_data": {
       "files": 3,
@@ -98,8 +98,8 @@
       "id": "core_data",
       "label": "Core Runtime Data (JSON, GeoJSON, Flow Grid)",
       "file_count": 46,
-      "raw_bytes": 25526435,
-      "gzip_bytes": 6542561,
+      "raw_bytes": 25526302,
+      "gzip_bytes": 6528693,
       "notes": "Initial map overlays, 5,847 WSEO wells, 3D MODFLOW 6 flow_field.bin, two-tier VPL1 (452 KB) + 6× compact VPH2 (~3.7 MB raw / ~1.7 MB gzip) valley plumes, 11 risk simulations, 5 cross-section presets, 3D terrain, on-demand 3D GPU & PFAS model datasets, and editorial datasets.",
       "cache_control": "public, max-age=3600",
       "content_encoding": "CDN gzip / brotli"
@@ -554,7 +554,7 @@
       "path": "data/hydro_grid.bin",
       "category": "core_data",
       "raw_bytes": 5779200,
-      "gzip_bytes": 1909545,
+      "gzip_bytes": 1898191,
       "load_stage": "on_demand_tab",
       "content_type": "application/octet-stream",
       "cache_control": "public, max-age=3600"
@@ -580,8 +580,8 @@
     {
       "path": "data/terrain_3d.json",
       "category": "core_data",
-      "raw_bytes": 1550137,
-      "gzip_bytes": 323840,
+      "raw_bytes": 1549873,
+      "gzip_bytes": 321341,
       "load_stage": "on_demand_tab",
       "content_type": "application/json",
       "cache_control": "public, max-age=3600"
@@ -589,8 +589,8 @@
     {
       "path": "data/wells_3d.json",
       "category": "core_data",
-      "raw_bytes": 1464712,
-      "gzip_bytes": 243613,
+      "raw_bytes": 1464823,
+      "gzip_bytes": 243633,
       "load_stage": "on_demand_tab",
       "content_type": "application/json",
       "cache_control": "public, max-age=3600"
@@ -598,8 +598,8 @@
     {
       "path": "data/cross_sections_presets.json",
       "category": "core_data",
-      "raw_bytes": 972208,
-      "gzip_bytes": 99765,
+      "raw_bytes": 972228,
+      "gzip_bytes": 99733,
       "load_stage": "on_demand_tab",
       "content_type": "application/json",
       "cache_control": "public, max-age=3600"
@@ -770,7 +770,7 @@
       "path": "data/hydro_grid_meta.json",
       "category": "core_data",
       "raw_bytes": 45178,
-      "gzip_bytes": 5595,
+      "gzip_bytes": 5593,
       "load_stage": "on_demand_tab",
       "content_type": "application/json",
       "cache_control": "public, max-age=3600"
@@ -788,7 +788,7 @@
       "path": "data/deploy_manifest.json",
       "category": "core_data",
       "raw_bytes": 33775,
-      "gzip_bytes": 5030,
+      "gzip_bytes": 5029,
       "load_stage": "on_demand_tab",
       "content_type": "application/json",
       "cache_control": "public, max-age=3600"
