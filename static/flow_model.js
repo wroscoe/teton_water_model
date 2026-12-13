@@ -267,6 +267,15 @@ export const DEFAULT_STREAM_REGIMES = Object.freeze({
     dCapFt: 0.0,
     baseProb: 0.0,
   }),
+  9: Object.freeze({
+    code: 9,
+    key: "mountain_creek_drain",
+    streamId: "mountain_creek",
+    label: "Mountain Canyon Creek (gaining drain)",
+    gaining: true,
+    dCapFt: 35.0,
+    baseProb: 0.85,
+  }),
 });
 
 const STREAM_DISPLAY_LABELS = Object.freeze({
@@ -274,6 +283,7 @@ const STREAM_DISPLAY_LABELS = Object.freeze({
   flat_creek: "Flat Creek",
   snake_river: "Snake River",
   hoback_river: "Hoback River",
+  mountain_creek: "Canyon Creek",
 });
 
 export const FLOW_CADENCE_STOPS = Object.freeze([

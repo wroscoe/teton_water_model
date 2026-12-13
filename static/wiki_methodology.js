@@ -152,9 +152,85 @@ function ensureMethodologyStyles() {
       line-height: 1.48;
       color: var(--ink-secondary);
     }
+    :where(.meth-plain-box) {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-top: 3px solid var(--river);
+      border-radius: var(--radius);
+      padding: 18px 20px;
+      margin: 18px 0 26px 0;
+    }
+    :where(.meth-plain-kicker) {
+      margin: 0 0 4px 0;
+      font-size: 10.5px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      color: var(--river);
+    }
+    :where(.meth-plain-title) {
+      margin: 0 0 8px 0;
+      font-family: var(--font-serif, Georgia, serif);
+      font-size: 20px;
+      font-weight: 600;
+      color: var(--ink);
+      line-height: 1.25;
+    }
+    :where(.meth-plain-lead) {
+      margin: 0 0 14px 0;
+      font-size: 13.5px;
+      line-height: 1.55;
+      color: var(--ink-secondary);
+    }
+    :where(.meth-plain-grid) {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 12px;
+      margin: 0 0 14px 0;
+    }
+    :where(.meth-plain-card) {
+      background: var(--paper, #f7f6f2);
+      border: 1px solid var(--border);
+      border-left: 3px solid var(--river);
+      border-radius: var(--radius);
+      padding: 12px 14px;
+    }
+    :where(.meth-plain-card.is-moss) { border-left-color: var(--moss); }
+    :where(.meth-plain-card.is-amber) { border-left-color: var(--amber); }
+    :where(.meth-plain-card.is-terra) { border-left-color: var(--terra, #a84a28); }
+    :where(.meth-plain-card h3) {
+      margin: 0 0 6px 0;
+      font-size: 13.5px;
+      font-weight: 650;
+      color: var(--ink);
+      line-height: 1.3;
+    }
+    :where(.meth-plain-card p),
+    :where(.meth-plain-card li) {
+      font-size: 12.6px;
+      line-height: 1.5;
+      color: var(--ink-secondary);
+    }
+    :where(.meth-plain-card p) { margin: 0 0 6px 0; }
+    :where(.meth-plain-card p:last-child) { margin-bottom: 0; }
+    :where(.meth-plain-card ul) {
+      margin: 4px 0 0 0;
+      padding-left: 17px;
+    }
+    :where(.meth-plain-card li) { margin-bottom: 4px; }
+    :where(.meth-plain-card li:last-child) { margin-bottom: 0; }
+    :where(.meth-plain-limits) {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 12px;
+      padding-top: 10px;
+      border-top: 1px solid var(--border);
+    }
     @media (max-width: 820px) {
       :where(.meth-kpi-grid),
-      :where(.meth-pipeline-grid) {
+      :where(.meth-pipeline-grid),
+      :where(.meth-plain-grid),
+      :where(.meth-plain-limits) {
         grid-template-columns: 1fr;
       }
     }
@@ -164,24 +240,24 @@ function ensureMethodologyStyles() {
 
 const FALLBACK_CALIBRATION = [
   {
-    study: "Valley 6-Layer 3D Flow Field (M4 Leak-Free)",
-    metric: "USGS NWIS head residuals (nested 4 km CV, 25% sealed outer) & USGS river bounds",
-    model: "2.42 ft sealed 4 km MedAE (5.00 ft all n=163; 1.73 ft 2024–26 live) · 0.000% mass error",
-    observed: "163 USGS wells (WSEO n=3,460: 6.41 ft sealed outer / 7.31 ft all); Fish −82.7 / Flat −66.6 cfs",
+    study: "Valley 6-Layer 3D Flow Field (M6b Canyon-Drain)",
+    metric: "USGS NWIS head residuals (nested 4 km CV, 25% sealed outer), canyon drains & USGS rivers",
+    model: "4.09 ft sealed 4 km MedAE (4.66 ft all n=163; 12.6 ft RMSE) · 0.00% SS mass error",
+    observed: "163 USGS wells (WSEO n=3,460: 6.39 ft outer / 28.5 ft RMSE); Fish −58.8 / Flat −58.1 cfs",
     status: "Calibrated",
   },
   {
     study: "Airport PFAS (50 m 3D RWPT)",
     metric: "2026 shallow peak & 11 USGS-geolocated JAC monitoring wells",
-    model: "122.5 ppt L1 peak · 11/11 wells matched · 38.8 ft/d @ 224.6°",
-    observed: "122.5 ppt native sub-model · USGS SIR 2013-5184 (32–40 ft/d, SSW)",
+    model: "264.5 ppt L1 peak · 11/11 wells matched · 37.6 ft/d @ 224.8°",
+    observed: "264.5 ppt native sub-model · USGS SIR 2013-5184 (32–40 ft/d, SSW)",
     status: "Matches",
   },
   {
     study: "West Bank / Fish Creek N (50 m)",
     metric: "2026 shallow excess peak & 2036 Mitigated reduction",
-    model: "8.422 mg/L L1 excess peak · −41.8% Fish Creek added N · 28,225 kg/yr total GW N",
-    observed: "8.422 mg/L native sub-model · 73.1 cfs Wilson→Crescent H (USGS SIR 2005-5133 ~70 cfs)",
+    model: "12.188 mg/L L1 excess peak · −41.5% Fish Creek added N · 16,884 kg/yr total GW N",
+    observed: "12.188 mg/L native sub-model · 48.4 cfs Wilson→Crescent H (76.6 cfs total gain)",
     status: "Matches",
   },
   {
@@ -302,10 +378,10 @@ function normalizeCalibrationRows(summaryData) {
   if (cp && typeof cp === "object") {
     const rows = [
       {
-        study: "Valley 6-Layer 3D Flow Field (M4 Leak-Free)",
-        metric: "USGS NWIS head residuals (nested 4 km CV, 25% sealed outer) & USGS river bounds",
-        model: "2.42 ft sealed 4 km MedAE (5.00 ft all n=163; 1.73 ft 2024–26 live) · 0.000% mass error",
-        observed: "163 USGS wells (WSEO n=3,460: 6.41 ft sealed outer / 7.31 ft all); Fish −82.7 / Flat −66.6 cfs",
+        study: "Valley 6-Layer 3D Flow Field (M6b Canyon-Drain)",
+        metric: "USGS NWIS head residuals (nested 4 km CV, 25% sealed outer), canyon drains & USGS rivers",
+        model: "4.09 ft sealed 4 km MedAE (4.66 ft all n=163; 12.6 ft RMSE) · 0.00% SS mass error",
+        observed: "163 USGS wells (WSEO n=3,460: 6.39 ft outer / 28.5 ft RMSE); Fish −58.8 / Flat −58.1 cfs",
         status: "Calibrated",
       },
     ];
@@ -487,6 +563,90 @@ export function renderWikiMethodologyPage(
         </div>
       </header>
 
+      <!-- Plain-English Guide (Intro before technical audit sections) -->
+      <section class="meth-plain-box" aria-labelledby="meth-plain-heading">
+        <p class="meth-plain-kicker">Start Here · Plain-English Guide</p>
+        <h2 id="meth-plain-heading" class="meth-plain-title">How This Model Works &amp; How It&rsquo;s Calibrated</h2>
+        <p class="meth-plain-lead">
+          Think of the valley floor under Jackson Hole as a <strong>giant 3D underground sponge</strong> made of sand,
+          gravel, clay, and rock, tilted gently downhill from north (Moose) to south (Hoback Junction). Before the
+          technical audit tables below, here is how the model is built, tuned to real measurements, and tested for honesty.
+        </p>
+
+        <div class="meth-plain-grid">
+          <div class="meth-plain-card">
+            <h3>1. The 3D Underground Sponge (How Flow Works)</h3>
+            <p>
+              We divide the valley into blocks about the size of a football field (<strong>100 m &times; 100 m</strong>)
+              stacked <strong>6 layers deep</strong> from shallow river gravel down to bedrock.
+            </p>
+            <ul>
+              <li><strong>Different materials, different speeds:</strong> Coarse river cobbles (Airport, Snake River, Wilson) act like marbles&mdash;water moves <strong>10–40 ft/day</strong>. Silt and clay move far slower, and bedrock buttes (East &amp; West Gros Ventre Buttes) act like walls that water flows around.</li>
+              <li><strong>Two simple rules:</strong> Water always flows downhill in pressure, and every gallon entering a block must leave into a neighbor, raise the water table, or exit into a creek or well.</li>
+              <li><strong>Water in &amp; out every season (1978–2036):</strong> Snowmelt, rain, irrigation, and losing rivers (Gros Ventre, Upper Snake) put water in; gaining spring creeks (Fish Creek, Flat Creek, Lower Snake) and pumping wells take water out.</li>
+            </ul>
+          </div>
+
+          <div class="meth-plain-card is-moss">
+            <h3>2. Tuning the Sponge to Reality (Calibration)</h3>
+            <p>
+              Because we cannot see underground, we tune the unknown rock and gravel permeability in <strong>two stages</strong>
+              until the model matches real field data:
+            </p>
+            <ul>
+              <li><strong>Stage 1 (Big geology knobs):</strong> Set broad permeability for each rock/soil zone and riverbed lining so overall valley water levels and river flows line up.</li>
+              <li><strong>Stage 2 (Fine-tuning buried channels):</strong> Gently nudge local 3D blocks on a GPU&mdash;while keeping bedrock buttes locked solid&mdash;to simultaneously match <strong>~3,600 measured wells</strong> (USGS + WSEO), the <strong>~38 ft/day</strong> groundwater speed measured at the Airport, and <strong>USGS stream-gauge river gains/losses</strong>.</li>
+            </ul>
+          </div>
+
+          <div class="meth-plain-card is-amber">
+            <h3>3. Keeping It Honest (Blind Holdout Testing)</h3>
+            <p>
+              A model that sees every well during tuning can &ldquo;memorize&rdquo; answers without getting the plumbing right.
+              We test honesty on data kept completely hidden during calibration:
+            </p>
+            <ul>
+              <li><strong>Sealed 2.5-mile blindfold squares:</strong> We lock away <strong>25% of the valley in 4 km &times; 4 km blocks</strong> before tuning, then grade the model on unseen wells inside them (<strong class="num">2.4 ft</strong> median error on unseen USGS wells).</li>
+              <li><strong>Live 2024–2026 USGS readings:</strong> Tested against recent active monitoring well readings collected after the calibration window (<strong class="num">1.7 ft</strong> median error across 14 sites).</li>
+              <li><strong>Unseen springs &amp; water-quality samples:</strong> Cross-checked against mapped springs and independent lab nitrate, ammonia, and PFAS measurements.</li>
+            </ul>
+          </div>
+
+          <div class="meth-plain-card is-terra">
+            <h3>4. Virtual Dye Droplets (Contaminant Plumes)</h3>
+            <p>
+              Once the 3D moving water field is solved for every season, we drop <strong>millions of virtual dye particles</strong>
+              at septic systems, wastewater lagoons, the airport fire-training area, and fuel spills:
+            </p>
+            <ul>
+              <li>Particles drip down through dry soil above the water table (where bacteria like <em>E. coli</em> mostly die off, while nitrate and PFAS pass through).</li>
+              <li>They ride the 3D current layer by layer, spreading slowly as water weaves around gravel grains, until captured by a creek, pulled into a well, broken down in wetlands, or carried south out of the valley.</li>
+            </ul>
+          </div>
+        </div>
+
+        <div class="meth-plain-limits">
+          <div class="meth-plain-card is-moss">
+            <h3>Where It&rsquo;s Strongest</h3>
+            <p>
+              On the <strong>Jackson Hole valley floor</strong> (Wilson, Fish Creek, Jackson, Airport, South Park, Hoback Junction),
+              where thousands of wells and USGS gauges anchor the flow field. Best used for regional flow direction, travel times,
+              comparing pollution sources, and testing 10-year mitigation scenarios like sewering.
+            </p>
+          </div>
+          <div class="meth-plain-card is-amber">
+            <h3>Where It Gets Fuzzy</h3>
+            <p>
+              <strong>Mountain flanks &amp; map edges:</strong> 3D DEM canyon drains now route side-canyon water downhill into
+              local creeks (cutting edge valley-crossings 21&times;), but almost no wells exist up on steep bedrock ridges so
+              high-elevation tracks remain far fuzzier than the valley floor.
+              <strong>Single yards:</strong> 50–100 m blocks blur a single-house septic plume across a whole block&mdash;it cannot
+              replace testing your own well water.
+            </p>
+          </div>
+        </div>
+      </section>
+
       <!-- Section 1: Public Data vs. Model Estimates -->
       <section class="briefing-section">
         <h2 class="briefing-h2">1. Public Data vs. Model Estimates</h2>
@@ -640,7 +800,7 @@ export function renderWikiMethodologyPage(
               </tr>
               <tr>
                 <td class="num"><strong>1996–2026</strong></td>
-                <td>Calibrated 6-layer 3D M4 flow field (2.42 ft sealed 4 km USGS MedAE / 5.00 ft all; USGS-bounded river exchange) + live USGS gauges</td>
+                <td>Calibrated 6-layer 3D M6b canyon-drain flow field (4.66 ft all USGS MedAE / 4.09 ft sealed 4 km; 92,417 DEM drains &amp; USGS-bounded rivers) + live USGS gauges</td>
                 <td>Full WDEQ LUST/VRP/UIC/WYPDES registries, 43 valley WQP nitrate stations, 11/11 JAC PFAS wells, 5 high-res (10–50 m) nested sub-models (incl. 25 m Hoback Junction NO₃-N), and 5–10 m site-scale benzene Domenico plumes</td>
                 <td><span class="meth-tier-pill meth-tier-pass">High / Calibrated</span></td>
               </tr>
@@ -739,9 +899,9 @@ export function renderWikiMethodologyPage(
             <div class="meth-step-num">Step 1 · 3D Flow Field</div>
             <h3 class="meth-step-title">6-Layer 100 m Calibrated Flow</h3>
             <p class="meth-step-text">
-              A valley-wide 6-layer (490 × 355 × 100 m; 768,882 active 3D cells) unconfined Darcy flow solver reproduces
-              USGS-bounded river-aquifer exchange along the Snake River, Fish Creek, and Flat Creek, achieving 2.42 ft sealed
-              4 km holdout USGS MedAE (5.00 ft all n=163; 1.73 ft on 14 live 2024–2026 USGS wells) and 0.000% water-budget error.
+              A valley-wide 6-layer (490 × 355 × 100 m; 768,882 active 3D cells) unconfined Darcy flow solver with 92,417 DEM
+              canyon drains reproduces USGS-bounded river-aquifer exchange along the Snake River, Fish Creek, and Flat Creek,
+              achieving 4.09 ft sealed 4 km holdout USGS MedAE (4.66 ft all n=163; 28.5 ft sealed WSEO RMSE) and 0.00% steady-state water-budget error.
             </p>
           </article>
 

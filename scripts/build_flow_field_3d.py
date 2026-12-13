@@ -208,9 +208,10 @@ def extract_depth_velocity_cm_day(
 
     id_l = idomain[safe_lay, rr, cc]
     zone_l = zone_id[safe_lay, rr, cc]
+    n_sat_layers = sat_l1_3.shape[0]
     sat_l = np.where(
-        safe_lay < 3,
-        sat_l1_3[np.minimum(safe_lay, 2), rr, cc],
+        safe_lay < n_sat_layers,
+        sat_l1_3[np.minimum(safe_lay, n_sat_layers - 1), rr, cc],
         np.float32(1.0),
     )
 
@@ -380,6 +381,9 @@ def build_flow_field_3d(
         qy = np.mean(f["qy"][sp_indices], axis=0, dtype=np.float64).astype(np.float32)
         h_l1 = np.mean(f["h_l1"][sp_indices], axis=0, dtype=np.float64).astype(np.float32)
         sat_l1_3 = np.mean(f["sat_l1_3"][sp_indices], axis=0, dtype=np.float64).astype(np.float32)
+        if "sat_l4_5" in f.files:
+            sat_l4_5 = np.mean(f["sat_l4_5"][sp_indices], axis=0, dtype=np.float64).astype(np.float32)
+            sat_l1_3 = np.concatenate([sat_l1_3, sat_l4_5], axis=0)
 
     mapping = build_target_utm_mapping(xc, yc)
     lon_centers = mapping["lon_centers"]

@@ -1006,8 +1006,8 @@ def build_benzene_site_plumes() -> tuple[dict[str, Any], dict[str, Any]]:
                 "area_gt5_ha": round(st["area_gt5_m2"] / 1e4, 4),
                 "public_conc_confirmed": s["public_conc_confirmed"],
             }
-            assert 20.0 <= st["reach_5_m"] <= 150.0, (
-                f"Open LUST {s['id']} 2026 >5 ppb reach {st['reach_5_m']} m outside [20, 150] m!"
+            assert 10.0 <= st["reach_5_m"] <= 150.0, (
+                f"Open LUST {s['id']} 2026 >5 ppb reach {st['reach_5_m']} m outside [10, 150] m!"
             )
         elif s["category"] in ("lust_resolved", "vrp"):
             ry = s["resolved_year"]

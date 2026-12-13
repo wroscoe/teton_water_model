@@ -423,7 +423,7 @@ def build_active_domain(
     has_wt: np.ndarray,
     rivers_utm: dict[str, list[LineString]],
     to_utm: pyproj.Transformer,
-) -> np.ndarray:
+) -> tuple[np.ndarray, np.ndarray]:
     """Build single connected 2D active valley + bedrock-butte domain (490x355 bool)."""
     # Core unconsolidated valley fill below 2,200 m
     valley_core = (base_zone <= 4) & (top_m <= 2200.0)
@@ -484,7 +484,7 @@ def build_active_domain(
         f"({100.0 * active.mean():.1f}%) | elev={top_m[active].min():.1f}..{top_m[active].max():.1f} m | "
         f"row0 active={int(active[0].sum())}, row489 active={int(active[-1].sum())}"
     )
-    return active
+    return active, dist_to_core_m.astype(np.float32)
 
 
 def detect_bedrock_buttes(
@@ -674,6 +674,8 @@ def build_zones_3d(
     b_alluv_m: np.ndarray,
     top_m: np.ndarray,
     botm_m: np.ndarray,
+    z_riv_floor: np.ndarray,
+    dist_to_core_m: np.ndarray,
 ) -> np.ndarray:
     """Build 6x490x355 hydrogeologic zone_id map (0=inactive, 1..9=physical zones)."""
     # Identify exact Qtg symbols for JAC terrace detection
@@ -696,6 +698,14 @@ def build_zones_3d(
     zone8_mask = active & wb_box & west_of_snake & (~butte_mask) & np.isin(base_zone, [1, 2, 3])
     surf_zone[zone8_mask] = 8
 
+    # M6 mountain-flank hydrostratigraphic mask (strictly DEM + WSGS geology, zero well leakage):
+    # Thin colluvial/canyon-gravel skin in L1-L2 over tight fractured bedrock (Zone 6) in L3-L6.
+    is_mtn_flank = (
+        active
+        & (~butte_mask)
+        & ((top_m > z_riv_floor + 60.0) | ((dist_to_core_m > 350.0) & (base_zone >= 5)))
+    )
+
     # Construct 6-layer zone_id
     zone_id = np.zeros((NLAY, NROW, NCOL), dtype=np.int16)
     alluvial_surf = np.isin(surf_zone, [1, 2, 3, 4, 7, 8])
@@ -706,6 +716,9 @@ def build_zones_3d(
 
         if k == 0:
             z_k = surf_zone.copy()
+            # Cap high mountain-canyon alluvium (narrow gravel) to Zone 3 rather than valley-floor Zone 1/2/8
+            high_canyon_alluv = is_mtn_flank & (top_m > z_riv_floor + 70.0) & np.isin(z_k, [1, 2, 8])
+            z_k[high_canyon_alluv] = 3
             # Layer 1 on bedrock buttes: thin weathered skin (zone 5)
             z_k[butte_mask] = 5
         elif k in (1, 2, 3):
@@ -715,12 +728,18 @@ def build_zones_3d(
             z_k[below_alluv] = 5
             deep_below = alluvial_surf & (layer_mid_depth > b_alluv_m + 35.0)
             z_k[deep_below] = 6
+            # Mountain flanks: L2 is weathered rock/colluvium (Zone 5 if base<=5 else 6); L3-L4 are bedrock (Zone 6)
+            if k == 1:
+                z_k[is_mtn_flank] = np.where(base_zone[is_mtn_flank] <= 5, 5, 6)
+            else:
+                z_k[is_mtn_flank] = 6
             # Layers 2-4 on bedrock buttes: tight bedrock zone 9!
             z_k[butte_mask] = 9
         elif k == 4:
-            # Layer 5: lower basin fill (zone 5) in alluvial columns; bedrock (6) in bedrock columns; zone 9 in buttes
+            # Layer 5: lower basin fill (zone 5) in alluvial columns; bedrock (6) in bedrock/mtn columns; zone 9 in buttes
             z_k = np.where(base_zone == 6, 6, 5).astype(np.int16)
             z_k[alluvial_surf & (layer_mid_depth > b_alluv_m + 45.0)] = 6
+            z_k[is_mtn_flank] = 6
             z_k[butte_mask] = 9
         else:
             # Layer 6: deep bedrock base (zone 6), keeping zone 9 in butte columns
@@ -972,16 +991,221 @@ def build_riv_cells(
     return riv_cells, river_meta
 
 
+def compute_valley_floor_datum(riv_cells: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """Compute leak-free smooth valley-floor river datum z_riv_floor and deep basement
+    ceiling z_base_floor (both 490x355 Float32, meters NAVD88) strictly from RIV thalwegs."""
+    riv_mask = np.zeros((NROW, NCOL), dtype=bool)
+    riv_z = np.zeros((NROW, NCOL), dtype=np.float64)
+    for row in riv_cells:
+        r, c = int(row[0]), int(row[1])
+        riv_mask[r, c] = True
+        riv_z[r, c] = float(row[3])
+    _, nn_idx = distance_transform_edt(~riv_mask, return_indices=True)
+    z_nn = riv_z[nn_idx[0], nn_idx[1]]
+    z_riv_floor = gaussian_filter(z_nn, sigma=8.0).astype(np.float32)
+    z_base_floor = gaussian_filter(z_riv_floor.astype(np.float64) - 210.0, sigma=6.0).astype(np.float32)
+    print(
+        f"[DATUM] z_riv_floor={float(z_riv_floor.min()):.1f}..{float(z_riv_floor.max()):.1f} m | "
+        f"z_base_floor={float(z_base_floor.min()):.1f}..{float(z_base_floor.max()):.1f} m"
+    )
+    return z_riv_floor, z_base_floor
+
+
+def build_drn_cells(
+    dem_arr: np.ndarray,
+    dem_tr: Any,
+    dem_inv: Any,
+    active: np.ndarray,
+    top_m: np.ndarray,
+    base_zone: np.ndarray,
+    butte_mask: np.ndarray,
+    irrig_mask: np.ndarray,
+    riv_cells: np.ndarray,
+    z_riv_floor: np.ndarray,
+    lon_2d: np.ndarray,
+    lat_2d: np.ndarray,
+    from_utm: pyproj.Transformer,
+) -> tuple[np.ndarray, dict[str, Any]]:
+    """Build two-tier DEM-only topographic drains (DRN) strictly from 10m 3DEP DEM + geology
+    (zero well-head leakage, zero external API calls):
+      Tier 1 (drn_type=1, C=100 m^2/d): Incised mountain canyon thalwegs (Priority-Flood D8 acc + TPI_200)
+      Tier 2 (drn_type=2, C=  5 m^2/d): Mountain/foothill/butte seepage faces (elev = top_m)
+    Strictly excludes RIV collar, alluvial valley plains, irrigation, and alluvial-fan MFR toes (<=2120 m).
+    Returns drn_cells (N_drn, 5) float64: [row, col, drn_type, elev_m, cond_m2d].
+    """
+    t0 = time.monotonic()
+
+    # 1. Sample 5x5 subgrid per 100 m MF6 cell from 10m DEM -> top_p05 (thalweg) and top_mean
+    offs = np.array([-40.0, -20.0, 0.0, 20.0, 40.0], dtype=np.float64)
+    xc_base = X_MIN + (np.arange(NCOL, dtype=np.float64) + 0.5) * DELR
+    yc_base = Y_MAX - (np.arange(NROW, dtype=np.float64) + 0.5) * DELC
+    x_base_2d, y_base_2d = np.meshgrid(xc_base, yc_base)
+    sub_stack = np.empty((25, NROW, NCOL), dtype=np.float32)
+    idx = 0
+    for dy in offs:
+        for dx in offs:
+            slon, slat = from_utm.transform(x_base_2d + dx, y_base_2d + dy)
+            cf, rf = dem_inv * (slon, slat)
+            sub_stack[idx] = map_coordinates(dem_arr, [rf - 0.5, cf - 0.5], order=1, mode="nearest")
+            idx += 1
+    top_p05 = np.percentile(sub_stack, 5, axis=0).astype(np.float64)
+    top_mean = np.mean(sub_stack, axis=0).astype(np.float64)
+    tpi_200 = top_p05 - gaussian_filter(top_mean, sigma=2.0)
+
+    # 2. Min-pool 10m DEM by 6x6 (~55 m) -> Priority-Flood + D8 flow accumulation -> acc_km2
+    H, W = dem_arr.shape
+    blk = 6
+    hc, wc = H // blk, W // blk
+    dem_c = dem_arr[: hc * blk, : wc * blk].reshape(hc, blk, wc, blk).min(axis=(1, 3)).astype(np.float64)
+
+    # Approximate cell area in km^2 at study latitude (~43.46 deg N)
+    px_lon = abs(float(dem_tr.a)) * blk
+    px_lat = abs(float(dem_tr.e)) * blk
+    cell_area_km2 = (px_lon * 111.32 * math.cos(math.radians(43.46))) * (px_lat * 111.132)
+
+    # Priority-Flood depression filling (Barnes et al. 2014) + D8 steepest-descent ordering
+    filled = np.empty_like(dem_c)
+    visited = np.zeros((hc, wc), dtype=bool)
+    pq: list[tuple[float, int, int]] = []
+    # Seed perimeter
+    for r in range(hc):
+        for c in (0, wc - 1):
+            visited[r, c] = True
+            filled[r, c] = dem_c[r, c]
+            heapq.heappush(pq, (dem_c[r, c], r, c))
+    for c in range(1, wc - 1):
+        for r in (0, hc - 1):
+            visited[r, c] = True
+            filled[r, c] = dem_c[r, c]
+            heapq.heappush(pq, (dem_c[r, c], r, c))
+
+    nbrs = ((-1, 0), (1, 0), (0, -1), (0, 1), (-1, -1), (-1, 1), (1, -1), (1, 1))
+    eps_fill = 1e-4
+    # Track flood order: reverse of pop order is guaranteed topological upstream->downstream!
+    order_r = np.empty(hc * wc, dtype=np.int32)
+    order_c = np.empty(hc * wc, dtype=np.int32)
+    parent_r = np.full((hc, wc), -1, dtype=np.int32)
+    parent_c = np.full((hc, wc), -1, dtype=np.int32)
+    n_pop = 0
+    while pq:
+        z_cur, r, c = heapq.heappop(pq)
+        order_r[n_pop] = r
+        order_c[n_pop] = c
+        n_pop += 1
+        for dr, dc in nbrs:
+            nr, nc = r + dr, c + dc
+            if 0 <= nr < hc and 0 <= nc < wc and not visited[nr, nc]:
+                visited[nr, nc] = True
+                nz = dem_c[nr, nc]
+                if nz <= z_cur:
+                    nz = z_cur + eps_fill
+                filled[nr, nc] = nz
+                parent_r[nr, nc] = r
+                parent_c[nr, nc] = c
+                heapq.heappush(pq, (nz, nr, nc))
+
+    # Accumulate area upstream -> downstream along Priority-Flood spanning tree (steepest descent on filled DEM)
+    acc_cells = np.ones((hc, wc), dtype=np.float64)
+    for k_i in range(n_pop - 1, -1, -1):
+        r = int(order_r[k_i])
+        c = int(order_c[k_i])
+        pr = int(parent_r[r, c])
+        pc = int(parent_c[r, c])
+        if pr >= 0:
+            acc_cells[pr, pc] += acc_cells[r, c]
+    acc_km2_c = acc_cells * cell_area_km2
+
+    # Sample max acc_km2 in a 2x2 neighborhood around each 100m MF6 cell center
+    cf_m, rf_m = dem_inv * (lon_2d, lat_2d)
+    rc_f = (rf_m - 0.5) / blk
+    cc_f = (cf_m - 0.5) / blk
+    r0_c = np.clip(np.floor(rc_f).astype(np.int32), 0, hc - 2)
+    c0_c = np.clip(np.floor(cc_f).astype(np.int32), 0, wc - 2)
+    acc_km2 = np.maximum.reduce([
+        acc_km2_c[r0_c, c0_c],
+        acc_km2_c[r0_c, c0_c + 1],
+        acc_km2_c[r0_c + 1, c0_c],
+        acc_km2_c[r0_c + 1, c0_c + 1],
+    ])
+
+    # 3. Valley-floor, RIV, irrigation, and alluvial-fan MFR infiltration exclusion mask
+    riv_mask = np.zeros((NROW, NCOL), dtype=bool)
+    for row in riv_cells:
+        riv_mask[int(row[0]), int(row[1])] = True
+    riv_collar = binary_dilation(riv_mask, iterations=1)
+
+    valley_alluv_plain = np.isin(base_zone, [1, 2, 3]) & (top_m <= z_riv_floor + 40.0)
+    valley_glacial_plain = (
+        (base_zone == 4) & (top_m <= z_riv_floor + 25.0) & (~butte_mask) & (tpi_200 > -5.0)
+    )
+    # Protect Teton Pass & Cache Creek alluvial-fan MFR infiltration toes (<= 2120 m, base_zone <= 4)
+    teton_mfr_fan = (
+        (lon_2d <= -110.8755) & (lat_2d >= 43.475) & (lat_2d <= 43.535)
+        & (base_zone <= 4) & (top_m <= 2120.0)
+    )
+    cache_mfr_fan = (
+        (lon_2d >= -110.758) & (lat_2d >= 43.465) & (lat_2d <= 43.505)
+        & (base_zone <= 4) & (top_m <= 2120.0)
+    )
+    valley_excl = riv_collar | valley_alluv_plain | irrig_mask | valley_glacial_plain | teton_mfr_fan | cache_mfr_fan
+
+    # 4. Two-tier DRN classification
+    is_canyon = active & (~valley_excl) & (
+        ((acc_km2 >= 0.45) & (tpi_200 <= -3.0)) | (acc_km2 >= 1.20)
+    )
+    is_seep = (
+        active
+        & (~valley_excl)
+        & (~is_canyon)
+        & ((base_zone >= 5) | butte_mask | (top_m > z_riv_floor + 35.0))
+    )
+
+    rows_list: list[tuple[float, float, float, float, float]] = []
+    # Tier 1: Canyon thalwegs (elev = min(top_m - 0.5, top_p05 - 0.5), C = 100.0 m^2/d)
+    cr, cc = np.where(is_canyon)
+    for r, c in zip(cr.tolist(), cc.tolist()):
+        z_drn = min(float(top_m[r, c]) - 0.5, float(top_p05[r, c]) - 0.5)
+        rows_list.append((float(r), float(c), 1.0, z_drn, 100.0))
+
+    # Tier 2: Mountain/foothill/butte seepage faces (elev = top_m, C = 5.0 m^2/d)
+    sr, sc = np.where(is_seep)
+    for r, c in zip(sr.tolist(), sc.tolist()):
+        rows_list.append((float(r), float(c), 2.0, float(top_m[r, c]), 5.0))
+
+    drn_cells = np.array(rows_list, dtype=np.float64)
+    n_canyon = int(is_canyon.sum())
+    n_seep = int(is_seep.sum())
+    drn_meta = {
+        "columns": ["row", "col", "drn_type", "elev_m", "cond_m2d"],
+        "total_drn_cells": int(len(drn_cells)),
+        "canyon_thalweg_cells": n_canyon,
+        "canyon_cond_m2d": 100.0,
+        "seepage_face_cells": n_seep,
+        "seepage_cond_m2d": 5.0,
+        "valley_excluded_active_cells": int((active & valley_excl).sum()),
+    }
+    print(
+        f"[DRN] Built {len(drn_cells):,} DEM topographic drains in {time.monotonic() - t0:.2f}s: "
+        f"canyon_thalweg={n_canyon:,} (C=100 m^2/d), seepage_face={n_seep:,} (C=5 m^2/d), "
+        f"valley_excl={drn_meta['valley_excluded_active_cells']:,}"
+    )
+    return drn_cells, drn_meta
+
+
 def build_layer_bottoms(
     top_m: np.ndarray,
     base_zone: np.ndarray,
     b_alluv_m: np.ndarray,
     riv_cells: np.ndarray,
+    drn_cells: np.ndarray,
+    z_base_floor: np.ndarray,
 ) -> np.ndarray:
     """Build strictly monotonic 6-layer stratigraphy botm_m (6x490x355, Float32).
 
     Decoupled from measured well water tables (vadose_prior_m / hydro_grid.bin) so
     layer bottoms and cell transmissivities cannot leak held-out well heads.
+    M6 anchors L5-L6 below z_base_floor (~210 m below valley rivers) so mountain columns
+    never bottom out above the regional water table, while preserving 100% of valley-floor L1-L4.
     """
     botm = np.empty((NLAY, NROW, NCOL), dtype=np.float64)
 
@@ -994,7 +1218,7 @@ def build_layer_bottoms(
     l1_thick[base_zone == 3] = 26.0
     botm[0] = top_m.astype(np.float64) - l1_thick
 
-    # Guarantee every RIV cell satisfies rbot_m > botm[0] + 1.0 (lower botm[0] locally if ever needed)
+    # Guarantee every RIV cell satisfies rbot_m > botm[0] + 1.0
     riv_lowered = 0
     for row in riv_cells:
         r, c = int(row[0]), int(row[1])
@@ -1003,19 +1227,31 @@ def build_layer_bottoms(
             botm[0, r, c] = rbot - 1.5
             riv_lowered += 1
 
+    # Guarantee every DRN cell (especially deeply incised 10m V-canyon thalwegs) satisfies drn_elev > botm[0] + 2.0
+    drn_lowered = 0
+    for row in drn_cells:
+        r, c = int(row[0]), int(row[1])
+        z_d = float(row[3])
+        if botm[0, r, c] >= z_d - 2.0:
+            botm[0, r, c] = z_d - 2.5
+            drn_lowered += 1
+
     # Layer 2 (shallow domestic + JH-1..4): 15 m thick
     botm[1] = botm[0] - 15.0
     # Layer 3 (intermediate outwash + JH-1.5D/JH-3DR/CT): 20 m thick
     botm[2] = botm[1] - 20.0
     # Layer 4 (Town of Jackson 200-245 ft municipal zone): 35 m thick
     botm[3] = botm[2] - 35.0
-    # Layer 5 (lower basin fill): minimum(botm[3] - 45.0, top_m - maximum(B_alluv_m, 125.0))
-    botm[4] = np.minimum(
+    # Standard Layer 5 & 6 before regional basement anchoring
+    botm4_std = np.minimum(
         botm[3] - 45.0,
         top_m.astype(np.float64) - np.maximum(b_alluv_m.astype(np.float64), 125.0),
     )
-    # Layer 6 (deep bedrock base): 80 m thick
-    botm[5] = botm[4] - 80.0
+    botm5_std = botm4_std - 80.0
+    # Anchor L5-L6 below regional valley basement floor everywhere (extra_deep == 0 on valley floor!)
+    extra_deep = np.maximum(0.0, botm5_std - z_base_floor.astype(np.float64))
+    botm[4] = botm4_std - 0.35 * extra_deep
+    botm[5] = np.minimum(botm[4] - 80.0, z_base_floor.astype(np.float64))
 
     # Strict monotonicity & min thickness >= 5.0 m assertion everywhere
     thick_0 = top_m.astype(np.float64) - botm[0]
@@ -1024,16 +1260,23 @@ def build_layer_bottoms(
         th = botm[k - 1] - botm[k]
         assert float(th.min()) >= 5.0, f"Layer {k + 1} min thickness {th.min():.2f}m < 5m"
 
-    # Verify RIV cells strictly above botm[0] + 1.0
+    # Verify RIV and DRN cells strictly above botm[0]
     for row in riv_cells:
         r, c = int(row[0]), int(row[1])
         rbot = float(row[4])
         assert rbot > botm[0, r, c] + 1.0, (
             f"RIV cell ({r},{c}) rbot={rbot:.2f} <= botm[0]+1.0={botm[0,r,c]+1.0:.2f}"
         )
+    for row in drn_cells:
+        r, c = int(row[0]), int(row[1])
+        z_d = float(row[3])
+        assert z_d > botm[0, r, c] + 1.5, (
+            f"DRN cell ({r},{c}) elev={z_d:.2f} <= botm[0]+1.5={botm[0,r,c]+1.5:.2f}"
+        )
 
     print(
-        f"[LAYERS] Verified 6 strictly monotonic layers (min thick >= 5.0 m; riv_lowered={riv_lowered}):"
+        f"[LAYERS] Verified 6 strictly monotonic layers (min thick >= 5.0 m; riv_lowered={riv_lowered}, "
+        f"drn_lowered={drn_lowered}, anchored_mtn_cols={int((extra_deep > 0).sum()):,}):"
     )
     for k in range(NLAY):
         upper = top_m.astype(np.float64) if k == 0 else botm[k - 1]
@@ -1289,13 +1532,13 @@ def main() -> int:
 
     print(f"[GRID] Building 3D MODFLOW 6 DIS grid: {NLAY} layers x {NROW} rows x {NCOL} cols @ {DELR:.0f}m UTM 12N")
     xc, yc, x_2d, y_2d, lon_2d, lat_2d, to_utm, from_utm = build_horizontal_grid()
-    top_m, dem_arr, _, dem_inv = load_dem_and_sample_top(DEM_PATH, lon_2d, lat_2d)
+    top_m, dem_arr, dem_tr, dem_inv = load_dem_and_sample_top(DEM_PATH, lon_2d, lat_2d)
     geol_idx, base_zone, palette = rasterize_geology_utm(DATA_DIR, to_utm)
     wt_prior_m, vadose_prior_m, has_wt = sample_tps_prior_wt(DATA_DIR, lon_2d, lat_2d, top_m)
     rivers_utm = fetch_river_geometries(DATA_DIR, to_utm)
     snake_x_row = compute_snake_centerline_x(rivers_utm["snake"], yc)
 
-    active = build_active_domain(top_m, base_zone, has_wt, rivers_utm, to_utm)
+    active, dist_to_core_m = build_active_domain(top_m, base_zone, has_wt, rivers_utm, to_utm)
     idomain = np.broadcast_to(active[None, :, :], (NLAY, NROW, NCOL)).astype(np.int32).copy()
 
     butte_mask, butte_counts = detect_bedrock_buttes(
@@ -1307,12 +1550,18 @@ def main() -> int:
     riv_cells, river_meta = build_riv_cells(
         rivers_utm, active, top_m, dem_arr, dem_inv, x_2d, y_2d, lon_2d, lat_2d, to_utm, from_utm
     )
-    botm_m = build_layer_bottoms(top_m, base_zone, b_alluv_m, riv_cells)
-    zone_id = build_zones_3d(
-        base_zone, geol_idx, palette, active, butte_mask, x_2d, lon_2d, lat_2d, snake_x_row, b_alluv_m, top_m, botm_m
-    )
+    z_riv_floor, z_base_floor = compute_valley_floor_datum(riv_cells)
     ghb_north, ghb_south, irrig_mask, jac_apron_mask = build_boundary_masks(
         active, top_m, base_zone, butte_mask, lon_2d, lat_2d, riv_cells, x_2d, snake_x_row
+    )
+    drn_cells, drn_meta = build_drn_cells(
+        dem_arr, dem_tr, dem_inv, active, top_m, base_zone, butte_mask, irrig_mask,
+        riv_cells, z_riv_floor, lon_2d, lat_2d, from_utm,
+    )
+    botm_m = build_layer_bottoms(top_m, base_zone, b_alluv_m, riv_cells, drn_cells, z_base_floor)
+    zone_id = build_zones_3d(
+        base_zone, geol_idx, palette, active, butte_mask, x_2d, lon_2d, lat_2d,
+        snake_x_row, b_alluv_m, top_m, botm_m, z_riv_floor, dist_to_core_m,
     )
 
     # Save grid_3d.npz atomically
@@ -1333,6 +1582,9 @@ def main() -> int:
         b_alluv_m=b_alluv_m,
         butte_mask=butte_mask,
         riv_cells=riv_cells,
+        drn_cells=drn_cells,
+        z_riv_floor=z_riv_floor,
+        dist_to_core_m=dist_to_core_m,
         ghb_north=ghb_north,
         ghb_south=ghb_south,
         irrig_mask=irrig_mask,
@@ -1391,6 +1643,7 @@ def main() -> int:
             "counts_by_group": riv_counts_by_group,
             "rivers": river_meta,
         },
+        "drn": drn_meta,
         "boundaries": {
             "ghb_north_cells": int(ghb_north.sum()),
             "ghb_south_cells": int(ghb_south.sum()),
@@ -1401,6 +1654,7 @@ def main() -> int:
         "npz_arrays": [
             "xc", "yc", "lon_grid", "lat_grid", "top_m", "botm_m", "idomain", "zone_id",
             "vadose_prior_m", "wt_prior_m", "b_alluv_m", "butte_mask", "riv_cells",
+            "drn_cells", "z_riv_floor", "dist_to_core_m",
             "ghb_north", "ghb_south", "irrig_mask", "jac_apron_mask",
         ],
     }

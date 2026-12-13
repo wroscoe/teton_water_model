@@ -113,8 +113,8 @@ PARAM_SPEC: list[tuple[str, float, float, bool]] = [
     ("k2", 140.0, 320.0, True),            # Zone 2: Floodplain / Overbank Alluvium (m/d)
     ("k3", 70.0, 180.0, True),             # Zone 3: Alluvial Fan & Terrace Gravel (m/d)
     ("k4", 20.0, 90.0, True),              # Zone 4: Glacial Drift, Moraine & Loess (m/d)
-    ("k5", 3.5, 18.0, True),               # Zone 5: Colluvium / Tertiary Basin Fill (m/d)
-    ("k6", 0.30, 2.2, True),               # Zone 6: Fractured Bedrock (m/d)
+    ("k5", 1.5, 12.0, True),               # Zone 5: Colluvium / Tertiary Basin Fill (m/d)
+    ("k6", 0.01, 0.25, True),              # Zone 6: Fractured Mountain Bedrock (m/d; M6 physical range)
     ("k7", 440.0, 860.0, True),            # Zone 7: JAC Pinedale Outwash L2 (Wright 2013: 365-884 m/d)
     ("k8", 180.0, 440.0, True),            # Zone 8: West Bank / Fish Creek Alluvium (m/d)
     ("k9", 0.15, 0.60, True),              # Zone 9: Bedrock Buttes (STRICT <= 1.0 m/d)
@@ -195,6 +195,9 @@ def load_static_context() -> dict[str, Any]:
     wt_prior = z["wt_prior_m"].astype(np.float64)
     vad_prior = z["vadose_prior_m"].astype(np.float64)
     riv_cells = z["riv_cells"].astype(np.float64)
+    drn_cells = z["drn_cells"].astype(np.float64) if "drn_cells" in z.files else np.empty((0, 5), dtype=np.float64)
+    z_riv_floor = z["z_riv_floor"].astype(np.float64) if "z_riv_floor" in z.files else np.full_like(top, 1880.0)
+    dist_to_core_m = z["dist_to_core_m"].astype(np.float64) if "dist_to_core_m" in z.files else np.zeros_like(top)
     ghb_north = z["ghb_north"].astype(bool)
     ghb_south = z["ghb_south"].astype(bool)
     irrig_mask = z["irrig_mask"].astype(bool)
@@ -208,7 +211,19 @@ def load_static_context() -> dict[str, Any]:
     act2d = idomain[0] == 1
 
     # Continuous Newton initial guess purely from topography (decoupled from well heads)
-    wt_init = np.clip(top - 8.0, botm[0] + 1.0, top)
+    wt_init = np.clip(top - 10.0, botm[0] + 1.5, top)
+
+    # Precompute active DRN cells (M6 two-tier DEM topographic/canyon drains)
+    drn_valid = []
+    drn_spd = []
+    for row_d in drn_cells:
+        r, c, dtype_i, elev_d, cond_d = int(row_d[0]), int(row_d[1]), int(row_d[2]), float(row_d[3]), float(row_d[4])
+        if 0 <= r < nrow and 0 <= c < ncol and idomain[0, r, c] == 1:
+            drn_valid.append(row_d)
+            drn_spd.append(((0, r, c), elev_d, cond_d))
+            if dtype_i == 1:
+                wt_init[r, c] = max(float(botm[0, r, c]) + 1.5, min(float(wt_init[r, c]), elev_d - 0.5))
+    drn_valid_arr = np.asarray(drn_valid, dtype=np.float64) if drn_valid else np.empty((0, 5), dtype=np.float64)
 
     # Precompute active river cell set and reach index
     riv_valid = []
@@ -351,23 +366,30 @@ def load_static_context() -> dict[str, Any]:
         if q1 and q23:
             jac_obs_swings_ft[name] = round(float(np.median(q1) - np.median(q23)), 2)
 
-    # Bedrock / butte mask for reduced recharge
-    bedrock_rch_mask = act2d & ((zone[0] == 6) | (zone[0] == 9) | (zone[1] == 9))
+    # Bedrock / butte masks for recharge:
+    # M6 separates semi-arid valley buttes (0.25x) from mountain Zone 6 flanks (0.65x snowmelt
+    # sustaining topography-following water tables + canyon DRN baseflow).
+    butte_rch_mask = act2d & ((zone[0] == 9) | (zone[1] == 9) | butte_mask)
+    zone6_rch_mask = act2d & (zone[0] == 6) & (~butte_rch_mask)
+    bedrock_rch_mask = butte_rch_mask | zone6_rch_mask
 
     # Elevation factor for orographic mountain-front recharge (0 on valley floor <=1880 m, up to 2.0 on foothills)
     elev_norm = np.clip((top - 1880.0) / 250.0, 0.0, 2.0)
 
     # Localized mountain-front alluvial fan recharge masks (un-gaged perennial mountain streams:
     # Teton Pass / Trail Creek entering west of Wilson, and Cache Creek entering east of Town of Jackson).
-    # Anchored to the alluvial fan apex (<= 2260 m, zone <= 5) so expanding active mountain-flank bedrock
-    # uphill does not over-multiply alluvial fan point inflow.
+    # M6: strictly restricted to DRN-free alluvial fan toes below the canyon mouth (base_zone <= 4,
+    # top <= 2120 m) so canyon DRN cells never short-circuit alluvial-fan MFR or create artesian mounds.
+    drn_2d_mask = np.zeros((nrow, ncol), dtype=bool)
+    if len(drn_valid_arr) > 0:
+        drn_2d_mask[drn_valid_arr[:, 0].astype(int), drn_valid_arr[:, 1].astype(int)] = True
     teton_pass_mfr_mask = (
-        act2d & (lon_grid <= -110.8755) & (lat_grid >= 43.475) & (lat_grid <= 43.535)
-        & (top <= 2260.0) & (zone[0] <= 5)
+        act2d & (~drn_2d_mask) & (lon_grid <= -110.8755) & (lat_grid >= 43.475) & (lat_grid <= 43.535)
+        & (top <= 2120.0) & (zone[0] <= 4)
     )
     cache_creek_mfr_mask = (
-        act2d & (lon_grid >= -110.758) & (lat_grid >= 43.465) & (lat_grid <= 43.505)
-        & (top <= 2260.0) & (zone[0] <= 5)
+        act2d & (~drn_2d_mask) & (lon_grid >= -110.758) & (lat_grid >= 43.465) & (lat_grid <= 43.505)
+        & (top <= 2120.0) & (zone[0] <= 4)
     )
 
     return {
@@ -383,11 +405,17 @@ def load_static_context() -> dict[str, Any]:
         "riv_valid": riv_valid_arr,
         "riv_set": riv_set,
         "riv_grp_map": riv_grp_map,
+        "drn_valid": drn_valid_arr,
+        "drn_spd": drn_spd,
+        "z_riv_floor": z_riv_floor,
+        "dist_to_core_m": dist_to_core_m,
         "ghb_n_cells": ghb_n_cells,
         "ghb_s_cells": ghb_s_cells,
         "irrig_mask": irrig_mask,
         "butte_mask": butte_mask,
         "bedrock_rch_mask": bedrock_rch_mask,
+        "zone6_rch_mask": zone6_rch_mask,
+        "butte_rch_mask": butte_rch_mask,
         "elev_norm": elev_norm,
         "teton_pass_mfr_mask": teton_pass_mfr_mask,
         "cache_creek_mfr_mask": cache_creek_mfr_mask,
@@ -470,6 +498,15 @@ def build_kh_kv(ctx: dict[str, Any], p: dict[str, float]) -> tuple[np.ndarray, n
     kh[0] = np.where(zone[0] == 7, kh[0] * k7_l1, kh[0])
     kh[2] = np.where(zone[2] == 7, kh[2] * k7_m, np.where(np.isin(zone[2], [1, 2, 3, 8]), kh[2] * 0.90, kh[2]))
     kh[3] = np.where(zone[3] == 7, kh[3] * (0.50 * k7_m), np.where(np.isin(zone[3], [1, 2, 3, 8]), kh[3] * 0.75, kh[3]))
+
+    # M6 mountain bedrock overburden depth decay (fractured weathered upper rock -> tight deep basement)
+    # and Zone 5 mountain-slope attenuation so shallow colluvium sustains foothill water tables.
+    z6_depth_mult = (1.5, 1.5, 1.0, 1.0, 0.40, 0.15)
+    for k_i, mult_i in enumerate(z6_depth_mult):
+        kh[k_i] = np.where(zone[k_i] == 6, kh[k_i] * mult_i, kh[k_i])
+    mtn_slope = ctx["top"] > (ctx["z_riv_floor"] + 60.0)
+    for k_i in (0, 1):
+        kh[k_i] = np.where(mtn_slope & (zone[k_i] == 5), kh[k_i] * 0.25, kh[k_i])
 
     kv = kh / p["kh_kv"]
     return kh, kv
@@ -620,10 +657,12 @@ def build_rch_array(
     act2d = ctx["act2d"]
     base_field = p["rch_base"] * (1.0 + p["orog_boost"] * ctx["elev_norm"])
     rch = np.where(act2d, base_field * rch_mult, 0.0)
-    rch = np.where(ctx["bedrock_rch_mask"], rch * 0.25, rch)
-    # Mountain-front recharge on ungaged alluvial fans (scaled seasonally by snowmelt rch_mult)
-    rch = np.where(ctx["teton_pass_mfr_mask"], rch + 0.0260 * rch_mult, rch)
-    rch = np.where(ctx["cache_creek_mfr_mask"], rch + 0.0150 * rch_mult, rch)
+    rch = np.where(ctx["zone6_rch_mask"], rch * 0.65, rch)
+    rch = np.where(ctx["butte_rch_mask"], rch * 0.25, rch)
+    # Mountain-front recharge on ungaged DRN-free alluvial fan toes (volume-preserving M6 rates,
+    # scaled seasonally by snowmelt rch_mult: ~118 cfs Teton Pass/Trail Ck + ~70 cfs Cache Creek fan)
+    rch = np.where(ctx["teton_pass_mfr_mask"], rch + 0.0350 * rch_mult, rch)
+    rch = np.where(ctx["cache_creek_mfr_mask"], rch + 0.0260 * rch_mult, rch)
     if irrig_mult > 0.0:
         rch = np.where(act2d & ctx["irrig_mask"], rch + p["irrig_rate"] * irrig_mult, rch)
     return rch
@@ -894,7 +933,7 @@ def _eval_candidate_worker(args: tuple[int, np.ndarray, str]) -> dict[str, Any]:
         flopy.mf6.ModflowIms(
             sim,
             complexity="MODERATE",
-            outer_maximum=80,
+            outer_maximum=120,
             inner_maximum=100,
             outer_dvclose=1e-3,
             inner_dvclose=1e-4,
@@ -926,13 +965,15 @@ def _eval_candidate_worker(args: tuple[int, np.ndarray, str]) -> dict[str, Any]:
         flopy.mf6.ModflowGwfic(gwf, strt=strt)
         flopy.mf6.ModflowGwfnpf(
             gwf,
-            icelltype=[1, 1, 1, 0, 0, 0],
+            icelltype=[1, 1, 1, 1, 1, 0],
             k=kh,
             k33=kv,
             save_flows=True,
             save_specific_discharge=True,
         )
         flopy.mf6.ModflowGwfriv(gwf, stress_period_data={0: riv_spd}, save_flows=True)
+        if ctx["drn_spd"]:
+            flopy.mf6.ModflowGwfdrn(gwf, stress_period_data={0: ctx["drn_spd"]}, save_flows=True)
         flopy.mf6.ModflowGwfghb(gwf, stress_period_data={0: ghb_spd}, save_flows=True)
         flopy.mf6.ModflowGwfwel(gwf, stress_period_data={0: wel_spd}, auto_flow_reduce=0.1, save_flows=True)
         flopy.mf6.ModflowGwfrcha(gwf, recharge={0: rch}, save_flows=True)
@@ -1012,32 +1053,32 @@ def run_parallel_calibration(
     # Seeded Latin Hypercube Design + 4 expert-informed physical anchors
     anchors = [
         {
-            "k1": 340.0, "k2": 195.0, "k3": 115.0, "k4": 45.0, "k5": 8.0, "k6": 0.80,
+            "k1": 340.0, "k2": 195.0, "k3": 115.0, "k4": 45.0, "k5": 6.0, "k6": 0.05,
             "k7": 560.0, "k8": 280.0, "k9": 0.25, "kh_kv": 12.0, "k7_l1_mult": 0.10, "k7_deep_mult": 0.018,
-            "c_snake_upper": 0.35, "c_snake_lower": 2.4, "c_fish_creek": 2.0,
-            "c_flat_creek": 2.5, "c_gros_ventre": 0.85, "c_hoback": 1.6, "rch_base": 0.00032,
-            "orog_boost": 0.15, "irrig_rate": 0.0026, "depth0_su": 1.05, "depth0_fl": -0.45,
+            "c_snake_upper": 0.35, "c_snake_lower": 1.6, "c_fish_creek": 0.55,
+            "c_flat_creek": 0.80, "c_gros_ventre": 0.85, "c_hoback": 1.2, "rch_base": 0.00032,
+            "orog_boost": 0.25, "irrig_rate": 0.0026, "depth0_su": 1.05, "depth0_fl": -0.45,
         },
         {
-            "k1": 390.0, "k2": 215.0, "k3": 110.0, "k4": 55.0, "k5": 8.0, "k6": 0.80,
+            "k1": 390.0, "k2": 215.0, "k3": 110.0, "k4": 55.0, "k5": 5.0, "k6": 0.03,
             "k7": 660.0, "k8": 320.0, "k9": 0.25, "kh_kv": 12.0, "k7_l1_mult": 0.08, "k7_deep_mult": 0.015,
-            "c_snake_upper": 0.45, "c_snake_lower": 2.5, "c_fish_creek": 2.2,
-            "c_flat_creek": 2.8, "c_gros_ventre": 0.75, "c_hoback": 1.6, "rch_base": 0.00028,
-            "orog_boost": 0.05, "irrig_rate": 0.0025, "depth0_su": 1.15, "depth0_fl": -0.48,
+            "c_snake_upper": 0.45, "c_snake_lower": 1.8, "c_fish_creek": 0.75,
+            "c_flat_creek": 1.10, "c_gros_ventre": 0.75, "c_hoback": 1.4, "rch_base": 0.00028,
+            "orog_boost": 0.15, "irrig_rate": 0.0025, "depth0_su": 1.15, "depth0_fl": -0.48,
         },
         {
-            "k1": 300.0, "k2": 180.0, "k3": 120.0, "k4": 38.0, "k5": 8.5, "k6": 0.90,
+            "k1": 300.0, "k2": 180.0, "k3": 120.0, "k4": 38.0, "k5": 7.5, "k6": 0.08,
             "k7": 520.0, "k8": 250.0, "k9": 0.30, "kh_kv": 10.0, "k7_l1_mult": 0.12, "k7_deep_mult": 0.020,
-            "c_snake_upper": 0.50, "c_snake_lower": 2.2, "c_fish_creek": 1.8,
-            "c_flat_creek": 2.4, "c_gros_ventre": 0.65, "c_hoback": 1.5, "rch_base": 0.00035,
-            "orog_boost": 0.0, "irrig_rate": 0.0028, "depth0_su": 0.95, "depth0_fl": -0.42,
+            "c_snake_upper": 0.50, "c_snake_lower": 1.4, "c_fish_creek": 0.45,
+            "c_flat_creek": 0.65, "c_gros_ventre": 0.65, "c_hoback": 1.1, "rch_base": 0.00035,
+            "orog_boost": 0.35, "irrig_rate": 0.0028, "depth0_su": 0.95, "depth0_fl": -0.42,
         },
         {
-            "k1": 440.0, "k2": 230.0, "k3": 105.0, "k4": 60.0, "k5": 7.5, "k6": 0.75,
+            "k1": 440.0, "k2": 230.0, "k3": 105.0, "k4": 60.0, "k5": 4.0, "k6": 0.02,
             "k7": 740.0, "k8": 350.0, "k9": 0.22, "kh_kv": 14.0, "k7_l1_mult": 0.06, "k7_deep_mult": 0.012,
-            "c_snake_upper": 0.30, "c_snake_lower": 2.8, "c_fish_creek": 2.4,
-            "c_flat_creek": 3.0, "c_gros_ventre": 0.95, "c_hoback": 1.8, "rch_base": 0.00025,
-            "orog_boost": 0.10, "irrig_rate": 0.0022, "depth0_su": 1.25, "depth0_fl": -0.52,
+            "c_snake_upper": 0.30, "c_snake_lower": 2.0, "c_fish_creek": 0.90,
+            "c_flat_creek": 1.30, "c_gros_ventre": 0.95, "c_hoback": 1.6, "rch_base": 0.00025,
+            "orog_boost": 0.20, "irrig_rate": 0.0022, "depth0_su": 1.25, "depth0_fl": -0.52,
         },
     ]
 
@@ -1258,7 +1299,7 @@ def run_full_transient_gwf(ctx: dict[str, Any], params: dict[str, float]) -> dic
     flopy.mf6.ModflowGwfic(gwf, strt=strt)
     flopy.mf6.ModflowGwfnpf(
         gwf,
-        icelltype=[1, 1, 1, 0, 0, 0],
+        icelltype=[1, 1, 1, 1, 1, 0],
         k=kh,
         k33=kv,
         save_flows=True,
@@ -1266,7 +1307,7 @@ def run_full_transient_gwf(ctx: dict[str, Any], params: dict[str, float]) -> dic
     )
     flopy.mf6.ModflowGwfsto(
         gwf,
-        iconvert=[1, 1, 1, 0, 0, 0],
+        iconvert=[1, 1, 1, 1, 1, 0],
         ss=1e-5,
         sy=ctx["sy_3d"],
         steady_state={0: True},
@@ -1274,6 +1315,8 @@ def run_full_transient_gwf(ctx: dict[str, Any], params: dict[str, float]) -> dic
         save_flows=True,
     )
     flopy.mf6.ModflowGwfriv(gwf, stress_period_data=riv_spd, save_flows=True)
+    if ctx["drn_spd"]:
+        flopy.mf6.ModflowGwfdrn(gwf, stress_period_data={0: ctx["drn_spd"]}, save_flows=True)
     flopy.mf6.ModflowGwfghb(gwf, stress_period_data=ghb_spd, save_flows=True)
     flopy.mf6.ModflowGwfwel(gwf, stress_period_data=wel_spd, auto_flow_reduce=0.1, save_flows=True)
     flopy.mf6.ModflowGwfrcha(gwf, recharge=rch_spd, save_flows=True)

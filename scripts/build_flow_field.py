@@ -530,6 +530,15 @@ STREAM_REGIMES: dict[str, dict[str, Any]] = {
         "d_cap_ft": 0.0,
         "base_prob": 0.0,
     },
+    "9": {
+        "code": 9,
+        "key": "mountain_creek_drain",
+        "stream_id": "mountain_creek",
+        "label": "Mountain Canyon Creek (gaining drain)",
+        "gaining": True,
+        "d_cap_ft": 35.0,
+        "base_prob": 0.85,
+    },
 }
 
 MODEL_CAVEATS = (
@@ -1188,7 +1197,7 @@ def build_stream_capture_layer(
     # Mask outside active aquifer domain
     sc[~active] = 0
 
-    counts = {str(code): int((sc == code).sum()) for code in range(9)}
+    counts = {str(code): int((sc == code).sum()) for code in sorted(int(k) for k in STREAM_REGIMES)}
     gaining_cells = sum(
         counts[str(code)] for code, reg in STREAM_REGIMES.items() if reg["gaining"]
     )

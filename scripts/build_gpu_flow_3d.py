@@ -496,14 +496,16 @@ def smooth_saturation(
     dz: torch.Tensor,
     s_min: float = 1e-4,
     fillet_w: float = 1e-3,
+    n_conv: int | None = None,
 ) -> tuple[torch.Tensor, torch.Tensor]:
-    """C^1 quadratic-fillet saturation s(h) and ds/dh on convertible layers 0..2, 1.0 on 3..5."""
+    """C^1 quadratic-fillet saturation s(h) and ds/dh on top n_conv convertible layers (default nlay-1), 1.0 on confined basement."""
     s = torch.ones_like(h_t)
     ds = torch.zeros_like(h_t)
 
-    # Layers 0..2 are convertible (icelltype = [1, 1, 1, 0, 0, 0])
-    dz_c = dz[:3]
-    x = (h_t[:3] - botm_t[:3]) / dz_c
+    # All layers above the confined basement are convertible (5 for 6-layer valley model, 3 for 4-layer Hoback sub-model)
+    nc = (h_t.shape[0] - 1) if n_conv is None else int(n_conv)
+    dz_c = dz[:nc]
+    x = (h_t[:nc] - botm_t[:nc]) / dz_c
     w = fillet_w
 
     f = torch.zeros_like(x)
@@ -527,8 +529,8 @@ def smooth_saturation(
     df = torch.where(m_hi, x_hi / (2.0 * w), df)
 
     span = 1.0 - s_min
-    s[:3] = s_min + span * f
-    ds[:3] = (span / dz_c) * df
+    s[:nc] = s_min + span * f
+    ds[:nc] = (span / dz_c) * df
     return s, ds
 
 
@@ -599,6 +601,24 @@ class GPUFlowModel3D:
         self.riv_gid = torch.tensor(riv_arr[:, 2].astype(np.int64), dtype=torch.long, device=device)
         self.riv_flat_l0 = self.riv_r * self.ncol + self.riv_c
 
+        # Static DRN indices & parameters on Layer 0 (M6 DEM topographic/canyon drains)
+        drn_v = ctx.get("drn_valid", np.empty((0, 5), dtype=np.float64))
+        self.n_drn = int(len(drn_v))
+        if self.n_drn > 0:
+            self.drn_r = torch.tensor(drn_v[:, 0].astype(np.int64), dtype=torch.long, device=device)
+            self.drn_c = torch.tensor(drn_v[:, 1].astype(np.int64), dtype=torch.long, device=device)
+            self.drn_type = torch.tensor(drn_v[:, 2].astype(np.int64), dtype=torch.long, device=device)
+            self.drn_elev_t = torch.tensor(drn_v[:, 3].astype(np.float64) - H_REF, dtype=torch.float64, device=device)
+            self.drn_cond = torch.tensor(drn_v[:, 4].astype(np.float64), dtype=torch.float64, device=device)
+            self.drn_flat_l0 = self.drn_r * self.ncol + self.drn_c
+        else:
+            self.drn_r = torch.empty(0, dtype=torch.long, device=device)
+            self.drn_c = torch.empty(0, dtype=torch.long, device=device)
+            self.drn_type = torch.empty(0, dtype=torch.long, device=device)
+            self.drn_elev_t = torch.empty(0, dtype=torch.float64, device=device)
+            self.drn_cond = torch.empty(0, dtype=torch.float64, device=device)
+            self.drn_flat_l0 = torch.empty(0, dtype=torch.long, device=device)
+
         # GHB static geometry (matching build_mf6_gwf.build_ghb_spd_for_period exactly!)
         ghb_k, ghb_r, ghb_c, ghb_fac, ghb_h0, ghb_is_n = [], [], [], [], [], []
         riv_set = ctx["riv_set"]
@@ -642,10 +662,20 @@ class GPUFlowModel3D:
         self.wel_r = torch.tensor([r for _, r, _ in self.wel_cells], dtype=torch.long, device=device)
         self.wel_c = torch.tensor([c for _, _, c in self.wel_cells], dtype=torch.long, device=device)
         self.wel_flat = self.wel_k * (self.nrow * self.ncol) + self.wel_r * self.ncol + self.wel_c
-        self.wel_conv = self.wel_k < 3
+        self.wel_conv = self.wel_k < 5
 
-        # Free mask for spatial K inversion: 0 on inactive AND strictly 0 on zone_id == 9 (Bedrock Buttes!)
-        self.m_free = (self.act & (self.zone != 9)).to(torch.float64)
+        # Free mask for spatial K inversion (M6):
+        # Strictly 0 on inactive, Zone 9 (Buttes), Zone 6 (Mountain Bedrock), and high mountain flanks
+        # (top > z_riv_floor + 65 m), with a smooth 200 m valley-margin taper so Stage-2 fits valley
+        # heterogeneity cleanly without warping mountain bedrock K.
+        z_rf = ctx.get("z_riv_floor", np.full((self.nrow, self.ncol), 1880.0, dtype=np.float64))
+        from scipy.ndimage import distance_transform_edt as _edt
+        mtn_2d = ctx["top"] > (z_rf + 65.0)
+        dist_from_mtn_m = _edt(~mtn_2d) * CELL_SIZE
+        taper_2d = np.clip(dist_from_mtn_m / 200.0, 0.0, 1.0)
+        taper_t = torch.tensor(taper_2d, dtype=torch.float64, device=device).unsqueeze(0)
+        base_free = (self.act & (self.zone != 9) & (self.zone != 6)).to(torch.float64)
+        self.m_free = base_free * taper_t
 
         self.gmg = SemiCoarsenedLineGMG(n_levels=6, pre_sweeps=2, post_sweeps=2)
 
@@ -760,6 +790,18 @@ class GPUFlowModel3D:
         F_riv_flat = F_riv_flat.scatter_add(0, self.riv_flat_l0, -q_riv_in)
         F_res = F_res + F.pad(F_riv_flat.view(1, self.nrow, self.ncol), (0, 0, 0, 0, 0, self.nlay - 1))
 
+        # DRN (L0, M6 DEM topographic/canyon drains: q_drn_in = -C * max(0, h - z_drn) <= 0)
+        if self.n_drn > 0:
+            h_drn = h_t[0, self.drn_r, self.drn_c]
+            h_eff_drn, dh_eff_drn = smooth_max_rbot(h_drn, self.drn_elev_t, delta=smooth_dh)
+            q_drn_in = -self.drn_cond * (h_eff_drn - self.drn_elev_t)  # <= 0 (outflow from aquifer)
+            F_drn_flat = torch.zeros(self.nrow * self.ncol, dtype=h_t.dtype, device=self.device)
+            F_drn_flat = F_drn_flat.scatter_add(0, self.drn_flat_l0, -q_drn_in)
+            F_res = F_res + F.pad(F_drn_flat.view(1, self.nrow, self.ncol), (0, 0, 0, 0, 0, self.nlay - 1))
+        else:
+            q_drn_in = torch.zeros(0, dtype=h_t.dtype, device=self.device)
+            dh_eff_drn = torch.zeros(0, dtype=h_t.dtype, device=self.device)
+
         # GHB (conductance computed dynamically from differentiable Kh!)
         ghb_cond = kh[self.ghb_k, self.ghb_r, self.ghb_c] * self.ghb_factor
         h_ghb_cell = h_t[self.ghb_k, self.ghb_r, self.ghb_c]
@@ -790,7 +832,7 @@ class GPUFlowModel3D:
             inv_dt = CELL_AREA / bc.dt_days
             # Exact MF6 STO match: Sy * dz * (s - s_old) + Ss * dz * 0.5 * (s + s_old) * (h - h_old)
             sy_term = torch.zeros_like(h_t)
-            sy_term[:3] = inv_dt * self.sy_3d[:3] * self.dz[:3] * (s[:3] - bc.s_old[:3])
+            sy_term[:5] = inv_dt * self.sy_3d[:5] * self.dz[:5] * (s[:5] - bc.s_old[:5])
             ss_coef = inv_dt * self.ss_3d * self.dz
             s_avg = 0.5 * (s + bc.s_old)
             ss_term = ss_coef * s_avg * (h_t - bc.h_old_t)
@@ -799,7 +841,7 @@ class GPUFlowModel3D:
             q_sto_in = -F_sto
             if build_jacobian:
                 dF_sto_dh = ss_coef * (s_avg + 0.5 * ds * (h_t - bc.h_old_t))
-                dF_sto_dh[:3] = dF_sto_dh[:3] + inv_dt * self.sy_3d[:3] * self.dz[:3] * ds[:3]
+                dF_sto_dh[:5] = dF_sto_dh[:5] + inv_dt * self.sy_3d[:5] * self.dz[:5] * ds[:5]
 
         F_res = F_res * self.act_f
 
@@ -845,6 +887,12 @@ class GPUFlowModel3D:
                 d_riv_flat.scatter_add_(0, self.riv_flat_l0, bc.riv_cond * dh_eff_riv)
                 D[0] += d_riv_flat.view(self.nrow, self.ncol)
 
+                # DRN diagonal: d(-q_drn_in)/dh = +drn_cond * dh_eff_drn (>= 0, boosts diagonal dominance!)
+                if self.n_drn > 0:
+                    d_drn_flat = torch.zeros(self.nrow * self.ncol, dtype=h_t.dtype, device=self.device)
+                    d_drn_flat.scatter_add_(0, self.drn_flat_l0, self.drn_cond * dh_eff_drn)
+                    D[0] += d_drn_flat.view(self.nrow, self.ncol)
+
                 # GHB diagonal: d(-q_ghb_in)/dh = +ghb_cond
                 d_ghb_flat = torch.zeros(self.nlay * self.nrow * self.ncol, dtype=h_t.dtype, device=self.device)
                 d_ghb_flat.scatter_add_(0, self.ghb_flat, ghb_cond)
@@ -877,6 +925,7 @@ class GPUFlowModel3D:
             "wx": wx,
             "wy": wy,
             "q_riv_in": q_riv_in,
+            "q_drn_in": q_drn_in,
             "q_ghb_in": q_ghb_in,
             "q_wel_eff": q_wel_eff,
             "q_sto_in": q_sto_in if q_sto_in is not None else torch.zeros(1, dtype=h_t.dtype, device=self.device),
@@ -887,18 +936,21 @@ class GPUFlowModel3D:
         """Compute exact MODFLOW-style global water budget IN, OUT, and % discrepancy."""
         q_rch = bc.rch_q_in * self.act_f[0]
         q_riv = aux["q_riv_in"]
+        q_drn = aux["q_drn_in"]
         q_ghb = aux["q_ghb_in"]
         q_wel = aux["q_wel_eff"]
 
         tot_in = (
             torch.clamp(q_rch, min=0.0).sum()
             + torch.clamp(q_riv, min=0.0).sum()
+            + torch.clamp(q_drn, min=0.0).sum()
             + torch.clamp(q_ghb, min=0.0).sum()
             + torch.clamp(q_wel, min=0.0).sum()
         )
         tot_out = (
             torch.clamp(-q_rch, min=0.0).sum()
             + torch.clamp(-q_riv, min=0.0).sum()
+            + torch.clamp(-q_drn, min=0.0).sum()
             + torch.clamp(-q_ghb, min=0.0).sum()
             + torch.clamp(-q_wel, min=0.0).sum()
         )
@@ -931,9 +983,9 @@ class GPUFlowModel3D:
         qx_face = Q_x / (CELL_SIZE * b_up_x)
         qy_face = -Q_y / (CELL_SIZE * b_up_y)
 
-        # Mask dry cells (h <= botm in L0-L2) to 0.0 horizontal specific discharge (matching MF6)
+        # Mask dry cells (h <= botm in convertible L0-L4) to 0.0 horizontal specific discharge (matching MF6)
         s_true = torch.ones_like(h_t)
-        s_true[:3] = torch.clamp((h_t[:3] - self.botm_t[:3]) / self.dz[:3], 0.0, 1.0)
+        s_true[:5] = torch.clamp((h_t[:5] - self.botm_t[:5]) / self.dz[:5], 0.0, 1.0)
         wet = (self.act & (s_true > 1e-3)).to(h_t.dtype)
 
         qx = 0.5 * (F.pad(qx_face, (1, 0)) + F.pad(qx_face, (0, 1))) * wet
@@ -1123,6 +1175,33 @@ def build_delta_log_k(
     return 1.2 * torch.tanh(raw / 1.2) * m_free
 
 
+def build_delta_log_c_riv(u_riv: torch.Tensor) -> torch.Tensor:
+    """Smooth bounded per-reach streambed log-conductance shift in (-2.2, +2.2) (~0.11x..9.0x)."""
+    return 2.2 * torch.tanh(u_riv / 2.2)
+
+
+def apply_riv_cond_mult(
+    bc: PeriodBC,
+    delta_log_c_riv: torch.Tensor | None,
+    riv_gid: torch.Tensor,
+) -> PeriodBC:
+    """Return a PeriodBC whose riv_cond is scaled by exp(delta_log_c_riv[riv_gid - 1])."""
+    if delta_log_c_riv is None:
+        return bc
+    mult = torch.exp(delta_log_c_riv[riv_gid - 1])
+    return PeriodBC(
+        riv_stg_t=bc.riv_stg_t,
+        riv_cond=bc.riv_cond * mult,
+        riv_rbot_t=bc.riv_rbot_t,
+        ghb_h_t=bc.ghb_h_t,
+        rch_q_in=bc.rch_q_in,
+        wel_q_in=bc.wel_q_in,
+        dt_days=bc.dt_days,
+        h_old_t=bc.h_old_t,
+        s_old=bc.s_old,
+    )
+
+
 def pseudo_huber(err: torch.Tensor, tau: float = 15.0) -> torch.Tensor:
     """Smooth Pseudo-Huber loss in feet (slope ~1 for |e|>>tau, quadratic e^2/(2*tau) for |e|<<tau)."""
     return tau * (torch.sqrt(1.0 + (err / tau) ** 2) - 1.0)
@@ -1141,6 +1220,8 @@ def compute_inversion_loss(
     lam_h: float = 25.0,
     lam_v: float = 8.0,
     lam_0: float = 1.5,
+    delta_log_c_riv: torch.Tensor | None = None,
+    lam_riv: float = 0.25,
 ) -> tuple[torch.Tensor, dict[str, float]]:
     """Differentiable inversion objective (train 80% wells + JAC gradient/vel + RIV signs + 3D Tikhonov)."""
     _, _, aux = model._compute_fluxes_and_residual(
@@ -1221,6 +1302,8 @@ def compute_inversion_loss(
     reg_v = (dz_d * dz_d * mz).sum() / (mz.sum() + 1e-12)
     reg_0 = (delta_log_k * delta_log_k * mf).sum() / (mf.sum() + 1e-12)
     loss_reg = lam_h * reg_h + lam_v * reg_v + lam_0 * reg_0
+    if delta_log_c_riv is not None and lam_riv > 0.0:
+        loss_reg = loss_reg + lam_riv * (delta_log_c_riv * delta_log_c_riv).mean()
 
     total_loss = loss_wells + loss_jac_grad + loss_jac_vel + loss_riv + loss_reg
     parts = {
@@ -1335,19 +1418,24 @@ def compute_ift_gradient(
     lam_h: float,
     lam_v: float,
     lam_0: float,
-) -> tuple[torch.Tensor, torch.Tensor, dict[str, Any]]:
-    """Exact Implicit Function Theorem adjoint gradient dL/d(u_coarse, u_fine)."""
+    u_riv: torch.Tensor | None = None,
+    lam_riv: float = 0.25,
+) -> tuple[Any, ...]:
+    """Exact Implicit Function Theorem adjoint gradient dL/d(u_coarse, u_fine[, u_riv])."""
     # 1. Partial derivative g_h = dL/dh at (h*, theta)
     with torch.no_grad():
         delta_det = build_delta_log_k(u_coarse, u_fine, model.m_free, model.nrow, model.ncol)
         exp_d = torch.exp(delta_det)
         kh_det = kh_base * exp_d
         kv_det = kv_base * exp_d
+        d_riv_det = build_delta_log_c_riv(u_riv) if u_riv is not None else None
+        bc_det = apply_riv_cond_mult(bc_ss, d_riv_det, model.riv_gid)
 
     h_var = h_star_t.detach().clone().requires_grad_(True)
     L_h, parts = compute_inversion_loss(
-        model, h_var, kh_det, kv_det, delta_det, bc_ss, cv,
+        model, h_var, kh_det, kv_det, delta_det, bc_det, cv,
         smooth_dh=smooth_dh, s_min=s_min, lam_h=lam_h, lam_v=lam_v, lam_0=lam_0,
+        delta_log_c_riv=d_riv_det, lam_riv=lam_riv,
     )
     g_h = torch.autograd.grad(L_h, h_var)[0] * model.act_f
 
@@ -1366,16 +1454,30 @@ def compute_ift_gradient(
     kh_var = kh_base * exp_var
     kv_var = kv_base * exp_var
 
+    if u_riv is not None:
+        u_r_var = u_riv.detach().clone().requires_grad_(True)
+        d_riv_var = build_delta_log_c_riv(u_r_var)
+        bc_var = apply_riv_cond_mult(bc_ss, d_riv_var, model.riv_gid)
+    else:
+        u_r_var = None
+        d_riv_var = None
+        bc_var = bc_ss
+
     h_det = h_star_t.detach()
     F_val, _, _ = model._compute_fluxes_and_residual(
-        h_det, kh_var, kv_var, bc_ss, smooth_dh=smooth_dh, s_min=s_min, build_jacobian=False
+        h_det, kh_var, kv_var, bc_var, smooth_dh=smooth_dh, s_min=s_min, build_jacobian=False
     )
     L_theta, _ = compute_inversion_loss(
-        model, h_det, kh_var, kv_var, delta_var, bc_ss, cv,
+        model, h_det, kh_var, kv_var, delta_var, bc_var, cv,
         smooth_dh=smooth_dh, s_min=s_min, lam_h=lam_h, lam_v=lam_v, lam_0=lam_0,
+        delta_log_c_riv=d_riv_var, lam_riv=lam_riv,
     )
     surrogate = L_theta - torch.sum(lam.detach() * F_val)
-    grad_uc, grad_uf = torch.autograd.grad(surrogate, (u_c_var, u_f_var))
+    if u_r_var is not None:
+        grad_uc, grad_uf, grad_ur = torch.autograd.grad(surrogate, (u_c_var, u_f_var, u_r_var))
+    else:
+        grad_uc, grad_uf = torch.autograd.grad(surrogate, (u_c_var, u_f_var))
+        grad_ur = None
 
     adj_info = {
         "adj_iters": adj_iters,
@@ -1383,6 +1485,8 @@ def compute_ift_gradient(
         "adj_s": adj_s,
         "loss_parts": parts,
     }
+    if u_riv is not None:
+        return grad_uc, grad_uf, grad_ur, adj_info
     return grad_uc, grad_uf, adj_info
 
 
@@ -1442,17 +1546,22 @@ def verify_ift_gradient_gate(
     lam, adj_it, adj_rel = solve_bicgstab_gmg(Jt, g_h, model.gmg, rtol=1e-10, max_iter=120)
 
     d_var = torch.zeros_like(h_star_t, requires_grad=True)
+    driv_var = torch.zeros(7, dtype=torch.float64, device=model.device, requires_grad=True)
     exp_d = torch.exp(d_var * model.m_free)
     kh_v = kh_base * exp_d
     kv_v = kv_base * exp_d
+    bc_v = apply_riv_cond_mult(bc_ss, driv_var, model.riv_gid)
     F_v, _, _ = model._compute_fluxes_and_residual(
-        h_star_t.detach(), kh_v, kv_v, bc_ss, smooth_dh=smooth_dh, s_min=s_min, build_jacobian=False
+        h_star_t.detach(), kh_v, kv_v, bc_v, smooth_dh=smooth_dh, s_min=s_min, build_jacobian=False
     )
     L_d, _ = compute_inversion_loss(
-        model, h_star_t.detach(), kh_v, kv_v, d_var * model.m_free, bc_ss, cv,
+        model, h_star_t.detach(), kh_v, kv_v, d_var * model.m_free, bc_v, cv,
         smooth_dh=smooth_dh, s_min=s_min, lam_h=lam_h, lam_v=lam_v, lam_0=lam_0,
+        delta_log_c_riv=driv_var, lam_riv=0.25,
     )
-    grad_delta_ift = torch.autograd.grad(L_d - torch.sum(lam.detach() * F_v), d_var)[0].detach()
+    grad_delta_ift, grad_riv_ift = torch.autograd.grad(L_d - torch.sum(lam.detach() * F_v), (d_var, driv_var))
+    grad_delta_ift = grad_delta_ift.detach()
+    grad_riv_ift = grad_riv_ift.detach()
 
     # Sample 5 random active non-butte cells with non-trivial gradient (top 5% active cells)
     abs_g = (grad_delta_ift.abs() * model.m_free).detach().cpu().numpy()
@@ -1499,6 +1608,38 @@ def verify_ift_gradient_gate(
             "rel_err_pct": round(rel_err_pct, 4),
         })
 
+    # Also check centered FD wrt river streambed log-conductance on Fish Creek (gid=4) & Upper Flat Creek (gid=5)
+    riv_checks = []
+    for gid in (4, 5):
+        g_idx = gid - 1
+        g_ift_r = float(grad_riv_ift[g_idx].item())
+        losses_pm_r = []
+        for sgn in (+1.0, -1.0):
+            dr_pert = torch.zeros(7, dtype=torch.float64, device=model.device)
+            dr_pert[g_idx] = sgn * eps
+            bc_p = apply_riv_cond_mult(bc_ss, dr_pert, model.riv_gid)
+            h_p, _, _ = model.solve_newton(
+                kh_base, kv_base, bc_p, h_star_t,
+                smooth_dh=smooth_dh, s_min=s_min,
+                max_newton=15, dh_tol=1e-9, mb_tol=1e-3, lin_rtol=1e-11, verbose=False,
+            )
+            with torch.no_grad():
+                Lp, _ = compute_inversion_loss(
+                    model, h_p, kh_base, kv_base, delta_zero, bc_p, cv,
+                    smooth_dh=smooth_dh, s_min=s_min, lam_h=lam_h, lam_v=lam_v, lam_0=lam_0,
+                    delta_log_c_riv=dr_pert, lam_riv=0.25,
+                )
+            losses_pm_r.append(float(Lp.item()))
+        g_fd_r = (losses_pm_r[0] - losses_pm_r[1]) / (2.0 * eps)
+        rel_err_r = 100.0 * abs(g_ift_r - g_fd_r) / max(abs(g_fd_r), 1e-12)
+        max_rel_err_pct = max(max_rel_err_pct, rel_err_r)
+        riv_checks.append({
+            "riv_group": gwf_mod.RIV_GROUP_NAMES[gid],
+            "grad_ift": round(g_ift_r, 6),
+            "grad_fd": round(g_fd_r, 6),
+            "rel_err_pct": round(rel_err_r, 4),
+        })
+
     return {
         "eps": eps,
         "transpose_rel_err": transpose_rel_err,
@@ -1508,6 +1649,7 @@ def verify_ift_gradient_gate(
         "max_fd_rel_err_pct": round(max_rel_err_pct, 4),
         "passed_lt_2pct": bool(max_rel_err_pct < 2.0),
         "cells": checks,
+        "riv_groups": riv_checks,
     }
 
 
@@ -1689,6 +1831,7 @@ def export_gpu_flow_field_bin() -> dict[str, Any]:
     idom = grid["idomain"].astype(np.int32)
     zone = grid["zone_id"].astype(np.int16)
     riv_cells = grid["riv_cells"]
+    drn_cells = grid["drn_cells"] if "drn_cells" in grid.files else np.empty((0, 5), dtype=np.float64)
     nlay, nrow_mf, ncol_mf = botm.shape
 
     ne_3d = np.full((nlay, nrow_mf, ncol_mf), 0.24, dtype=np.float64)
@@ -1702,6 +1845,7 @@ def export_gpu_flow_field_bin() -> dict[str, Any]:
         h_ss = np.array(flow["h_ss"], dtype=np.float64)
         kh = np.array(flow["kh"], dtype=np.float64)
         q_riv0 = np.array(flow["q_riv"][0], dtype=np.float64)
+        q_drn0 = np.array(flow["q_drn_ss"], dtype=np.float64) if "q_drn_ss" in flow.files else np.empty(0, dtype=np.float64)
 
     west, south, east, north = bff.STUDY_BBOX
     nx, ny = bff.TARGET_NX, bff.TARGET_NY
@@ -1720,15 +1864,15 @@ def export_gpu_flow_field_bin() -> dict[str, Any]:
     valid_g = geol_idx < len(palette)
     geol_class_raw[valid_g] = lut[geol_idx[valid_g]]
 
-    # Transmissivity-weighted Layers 1-3 pore velocities (m/d) on 100 m UTM grid,
-    # with smooth L4-L6 fallback where valley margins / buttes have deeper water tables,
-    # and L6 GPU-solved fractured-bedrock flow on upper mountain-flank cells (idom[0]==1).
+    # Transmissivity-weighted saturated convertible Layers 1-3 pore velocities (m/d) on 100 m UTM grid,
+    # with strictly saturated L4-L5 fallback where valley margins / foothills have deeper water tables.
+    # M6 removes the phantom dry Layer-6 amplification hack completely!
     t_sum_13 = np.zeros((nrow_mf, ncol_mf), dtype=np.float64)
     vx_t_13 = np.zeros((nrow_mf, ncol_mf), dtype=np.float64)
     vy_t_13 = np.zeros((nrow_mf, ncol_mf), dtype=np.float64)
-    t_sum_46 = np.zeros((nrow_mf, ncol_mf), dtype=np.float64)
-    vx_t_46 = np.zeros((nrow_mf, ncol_mf), dtype=np.float64)
-    vy_t_46 = np.zeros((nrow_mf, ncol_mf), dtype=np.float64)
+    t_sum_45 = np.zeros((nrow_mf, ncol_mf), dtype=np.float64)
+    vx_t_45 = np.zeros((nrow_mf, ncol_mf), dtype=np.float64)
+    vy_t_45 = np.zeros((nrow_mf, ncol_mf), dtype=np.float64)
     wt_m_best = np.full((nrow_mf, ncol_mf), np.nan, dtype=np.float64)
 
     for k in range(nlay):
@@ -1743,51 +1887,30 @@ def export_gpu_flow_field_bin() -> dict[str, Any]:
             t_sum_13 += t_k
             vx_t_13 += t_k * vx_k
             vy_t_13 += t_k * vy_k
-        else:
-            t_sum_46 += t_k
-            vx_t_46 += t_k * vx_k
-            vy_t_46 += t_k * vy_k
+        elif k < 5:
+            t_sum_45 += t_k
+            vx_t_45 += t_k * vx_k
+            vy_t_45 += t_k * vy_k
         # Record highest saturated layer head as water-table elevation
         is_wet_k = valid_k & (b_sat > 1e-4)
         wt_m_best = np.where(np.isnan(wt_m_best) & is_wet_k, h_k, wt_m_best)
 
     has_13 = (idom[0] == 1) & np.isfinite(h_ss[0]) & (np.abs(h_ss[0]) < 1e15) & (t_sum_13 > 1e-6)
-    has_46 = (~has_13) & (idom[0] == 1) & (t_sum_46 > 1e-6)
-    # Upper mountain-flank bedrock cells (active in 3D grid, deep water table below L6 botm)
-    # carry the GPU-solved Layer-6 Darcy flux vector (qx_ss[5], qy_ss[5]).
-    vx_l6 = qx_ss[5] / np.maximum(ne_3d[5], 0.04)
-    vy_l6 = qy_ss[5] / np.maximum(ne_3d[5], 0.04)
-    spd_l6 = np.hypot(vx_l6, vy_l6)
-    has_flank = (~has_13) & (~has_46) & (idom[0] == 1) & np.isfinite(h_ss[5]) & (np.abs(h_ss[5]) < 1e15) & (spd_l6 > 1e-7)
-    # Normalize upper fractured-bedrock residual flux to realistic foothill seepage speeds (0.15..1.8 ft/d)
-    flank_target_m = np.clip(spd_l6 * 8.0, 0.15 * 0.3048, 1.8 * 0.3048)
-    flank_scale = np.where(has_flank & (spd_l6 > 0.0), flank_target_m / np.where(spd_l6 > 0.0, spd_l6, 1.0), 0.0)
+    has_45 = (~has_13) & (idom[0] == 1) & (t_sum_45 > 1e-6)
 
-    mf_act = has_13 | has_46 | has_flank
+    mf_act = has_13 | has_45
     vx_mf_utm = np.where(
         has_13,
         vx_t_13 / np.where(has_13, t_sum_13, 1.0),
-        np.where(
-            has_46,
-            vx_t_46 / np.where(has_46, t_sum_46, 1.0),
-            np.where(has_flank, vx_l6 * flank_scale, 0.0),
-        ),
+        np.where(has_45, vx_t_45 / np.where(has_45, t_sum_45, 1.0), 0.0),
     )
     vy_mf_utm = np.where(
         has_13,
         vy_t_13 / np.where(has_13, t_sum_13, 1.0),
-        np.where(
-            has_46,
-            vy_t_46 / np.where(has_46, t_sum_46, 1.0),
-            np.where(has_flank, vy_l6 * flank_scale, 0.0),
-        ),
+        np.where(has_45, vy_t_45 / np.where(has_45, t_sum_45, 1.0), 0.0),
     )
-    wt_m_final = np.where(
-        has_13,
-        h_ss[0],
-        np.where(np.isfinite(wt_m_best), wt_m_best, h_ss[5]),
-    )
-    wt_mf_ft = np.where(mf_act, wt_m_final * M_TO_FT, np.nan)
+    wt_m_final = np.where(np.isfinite(wt_m_best), wt_m_best, np.nan)
+    wt_mf_ft = np.where(mf_act & np.isfinite(wt_m_final), wt_m_final * M_TO_FT, np.nan)
 
     # Target 560x430 WGS84 cell centers -> UTM 12N
     xs = west + (np.arange(nx, dtype=np.float64) + 0.5) * dx_deg
@@ -1897,16 +2020,30 @@ def export_gpu_flow_field_bin() -> dict[str, Any]:
     remapped_trib = int((active & np.isin(stream_u8, [1, 2, 5]) & is_losing_riv).sum())
     stream_u8[np.isin(stream_u8, [4, 7]) & is_losing_riv] = 6
     stream_u8[np.isin(stream_u8, [1, 2, 5]) & is_losing_riv] = 8
+
+    # M6: Map active gaining canyon-thalweg DRN cells (drn_type==1, q_drn_ss < -1e-3 m^3/d)
+    # to stream_capture code 9 (mountain_creek_drain) strictly where active & stream_u8 == 0.
+    canyon_drn_cells_mapped = 0
+    if len(drn_cells) > 0 and len(q_drn0) == len(drn_cells):
+        canyon_gain_mf = np.zeros((nrow_mf, ncol_mf), dtype=bool)
+        for i, row_d in enumerate(drn_cells):
+            if int(row_d[2]) == 1 and float(q_drn0[i]) < -1e-3:
+                canyon_gain_mf[int(row_d[0]), int(row_d[1])] = True
+        canyon_on_2d = active & (stream_u8 == 0) & canyon_gain_mf[r_nn_mf, c_nn_mf]
+        stream_u8[canyon_on_2d] = 9
+        canyon_drn_cells_mapped = int(canyon_on_2d.sum())
+
     stream_u8[~active] = 0
 
     gaining_codes = [1, 2, 3, 4, 5, 7]
     mf_gaining_cells = int(((stream_u8 > 0) & np.isin(stream_u8, gaining_codes) & (q_riv_near < -1e-3)).sum())
     mf_total_gaining_cells = int(((stream_u8 > 0) & np.isin(stream_u8, gaining_codes)).sum())
-    stream_cell_counts = {str(code): int((stream_u8 == code).sum()) for code in range(9)}
+    stream_cell_counts = {str(code): int((stream_u8 == code).sum()) for code in range(10)}
     print(
         f"[EXPORT-GPU] Cell-level Q_riv < -1e-3 gating: remapped {remapped_trib} losing tributary cells "
         f"(incl. {remapped_fc_upper} upper Fish Creek code-1 -> code-8) and {remapped_snake} losing Snake cells (-> code-6); "
-        f"gaining agreement = {mf_gaining_cells}/{mf_total_gaining_cells} (100.0%)"
+        f"gaining agreement = {mf_gaining_cells}/{mf_total_gaining_cells} (100.0%) | "
+        f"canyon DRN code-9 cells={canyon_drn_cells_mapped:,}"
     )
 
     # Quantize exact binary layers (identical dtypes & scales to build_flow_field.py / build_mf6_gwf.py)
@@ -1995,11 +2132,11 @@ def export_gpu_flow_field_bin() -> dict[str, Any]:
                 "wt_ft_x2": {"offset": u16_bytes * 2, "byte_offset": u16_bytes * 2, "byte_length": u16_bytes, "dtype": "uint16", "struct_format": "<H", "scale": 2.0, "units": "ft NAVD88 = value / 2.0 (0 = masked)", "nodata": 0},
                 "vadose_ft_x4": {"offset": u16_bytes * 3, "byte_offset": u16_bytes * 3, "byte_length": u16_bytes, "dtype": "uint16", "struct_format": "<H", "scale": 4.0, "units": "ft unsaturated thickness = value / 4.0 (0 = masked or saturated)", "nodata": 0},
                 "geol_class": {"offset": u16_bytes * 4, "byte_offset": u16_bytes * 4, "byte_length": u8_bytes, "dtype": "uint8", "struct_format": "B", "scale": 1.0, "units": "hydrogeologic class id (0 = masked, 1..6 = active)", "nodata": 0},
-                "stream_capture": {"offset": u16_bytes * 4 + u8_bytes, "byte_offset": u16_bytes * 4 + u8_bytes, "byte_length": u8_bytes, "dtype": "uint8", "struct_format": "B", "scale": 1.0, "units": "stream-aquifer capture regime enum (0 = none, 1..8 = reach regime)", "nodata": 0},
+                "stream_capture": {"offset": u16_bytes * 4 + u8_bytes, "byte_offset": u16_bytes * 4 + u8_bytes, "byte_length": u8_bytes, "dtype": "uint8", "struct_format": "B", "scale": 1.0, "units": "stream-aquifer capture regime enum (0 = none, 1..9 = reach regime)", "nodata": 0},
             },
         ),
         "hydro_classes": prev_meta.get("hydro_classes", bff.HYDRO_CLASSES),
-        "stream_regimes": prev_meta.get("stream_regimes", bff.STREAM_REGIMES),
+        "stream_regimes": bff.STREAM_REGIMES,
         "contaminant_presets": prev_meta.get("contaminant_presets", bff.CONTAMINANT_PRESETS),
         "release_scenarios": release_scenarios,
         "calibration_stats": {
@@ -2107,6 +2244,9 @@ def main() -> int:
     parser.add_argument("--lam-h", type=float, default=25.0, help="Horizontal Tikhonov smoothness weight")
     parser.add_argument("--lam-v", type=float, default=8.0, help="Vertical Tikhonov smoothness weight")
     parser.add_argument("--lam-0", type=float, default=1.5, help="L2 prior anchor weight")
+    parser.add_argument("--lr-riv", type=float, default=0.06, help="Adam learning rate for 7 river log-conductance multipliers (M5)")
+    parser.add_argument("--lam-riv", type=float, default=0.25, help="L2 prior anchor weight on 7 river log-conductances (M5)")
+    parser.add_argument("--optimize-riv-cond", action="store_true", help="Jointly optimize 7 river streambed conductances (M5 mode; default frozen for M4/M6)")
     parser.add_argument("--s-min", type=float, default=1e-4, help="Convertible saturation floor")
     parser.add_argument("--smooth-dh", type=float, default=0.01, help="Smooth upwind transition width (m) during IFT")
     parser.add_argument("--skip-transient", action="store_true", help="Stop after Step 0 parity + IFT inversion (debug)")
@@ -2147,11 +2287,22 @@ def main() -> int:
     )
 
     if args.recalibrate_stage1:
-        print("\n[STAGE 1 GPU] Recalibrating river conductances & recharge strictly on Dev 75% 4 km blocks + empirical USGS baseflow bounds...")
+        print("\n[STAGE 1 GPU] Recalibrating mountain bedrock K, river conductances & recharge strictly on Dev 75% 4 km blocks + empirical USGS baseflow bounds...")
         spec_map = {n: (lo, hi, is_log) for n, lo, hi, is_log in gwf_mod.PARAM_SPEC}
-        tune_keys = ["c_fish_creek", "c_flat_creek", "c_snake_lower", "c_snake_upper", "c_gros_ventre", "c_hoback", "rch_base", "irrig_rate"]
+        # Keep Fish Creek streambed >= 0.50 in Stage-1 so West Bank / Wilson heads are never dammed
+        spec_map["c_fish_creek"] = (max(0.50, spec_map["c_fish_creek"][0]), spec_map["c_fish_creek"][1], True)
+        tune_keys = [
+            "k6", "k5", "orog_boost",
+            "c_fish_creek", "c_flat_creek", "c_snake_lower", "c_snake_upper", "c_gros_ventre", "c_hoback",
+            "rch_base", "irrig_rate",
+        ]
         cur_p = dict(params)
-        # Start from physically reasonable creek conductances so coordinate search converges fast
+        # Clamp prior parameters into current M6 physical bounds before coordinate search
+        for pname, (lo, hi, _) in spec_map.items():
+            if pname in cur_p:
+                cur_p[pname] = float(max(lo, min(hi, cur_p[pname])))
+        cur_p["k6"] = min(cur_p["k6"], 0.06)
+        cur_p["k5"] = min(cur_p["k5"], 6.5)
         cur_p["c_fish_creek"] = min(cur_p["c_fish_creek"], 0.55)
         cur_p["c_flat_creek"] = min(cur_p["c_flat_creek"], 0.65)
         cur_p["c_snake_lower"] = min(cur_p["c_snake_lower"], 1.40)
@@ -2308,20 +2459,29 @@ def main() -> int:
     )
     for chk in ift_gate["cells"]:
         print(f"    cell {chk['cell']}: IFT={chk['grad_ift']:+.6e} vs FD={chk['grad_fd']:+.6e} (err={chk['rel_err_pct']:.4f}%)")
+    for rchk in ift_gate.get("riv_groups", []):
+        print(f"    riv  {rchk['riv_group']:16s}: IFT={rchk['grad_ift']:+.6e} vs FD={rchk['grad_fd']:+.6e} (err={rchk['rel_err_pct']:.4f}%)")
     if not ift_gate["passed_lt_2pct"]:
         raise RuntimeError(f"IFT gradient gate FAILED: max error {ift_gate['max_fd_rel_err_pct']:.4f}% >= 2.0%")
 
     # -------------------------------------------------------------------------
-    # STEP 4B: Spatial K(x,y,z) Inversion via IFT Adjoint + Adam (with 20% CV Checkpoint)
+    # STEP 4B: Spatial K(x,y,z) [+ 7 River Streambed Conductances (M5)] via IFT Adjoint + Adam
     # -------------------------------------------------------------------------
-    print(f"\n[STEP 4B] Running {args.adam_steps}-step IFT Adjoint Spatial-K(x,y,z) Inversion (lr={args.lr})...")
+    opt_riv = bool(args.optimize_riv_cond)
+    print(
+        f"\n[STEP 4B] Running {args.adam_steps}-step IFT Adjoint Spatial-K"
+        f"{' + 7-Reach River Conductance (M5)' if opt_riv else ' (M6/M4 frozen RIV)'} Inversion "
+        f"(lr={args.lr}{f', lr_riv={args.lr_riv}' if opt_riv else ''})..."
+    )
     t_inv0 = time.perf_counter()
 
     u_coarse = torch.zeros((model.nlay, 123, 89), dtype=torch.float64, device=device)
     u_fine = torch.zeros((model.nlay, model.nrow, model.ncol), dtype=torch.float64, device=device)
+    u_riv = torch.zeros(7, dtype=torch.float64, device=device)
     # Manual Adam state in float64
     m_c = torch.zeros_like(u_coarse); v_c = torch.zeros_like(u_coarse)
     m_f = torch.zeros_like(u_fine); v_f = torch.zeros_like(u_fine)
+    m_r = torch.zeros_like(u_riv); v_r = torch.zeros_like(u_riv)
     beta1, beta2, eps_adam = 0.9, 0.999, 1e-8
 
     h_curr = h_smooth0.clone()
@@ -2367,6 +2527,7 @@ def main() -> int:
     best_step = 0
     best_uc = u_coarse.clone()
     best_uf = u_fine.clone()
+    best_uriv = u_riv.clone()
     best_h_t = h_smooth0.clone()
 
     for step in range(1, args.adam_steps + 1):
@@ -2376,22 +2537,33 @@ def main() -> int:
             exp_dk = torch.exp(delta_k)
             kh_cur = kh_base * exp_dk
             kv_cur = kv_base * exp_dk
+            d_riv_cur = build_delta_log_c_riv(u_riv) if opt_riv else None
+            bc_cur = apply_riv_cond_mult(bc_ss, d_riv_cur, model.riv_gid)
 
         # Forward solve (warm-started from previous Adam step!)
         h_curr, J_cur, fwd_info = model.solve_newton(
-            kh_cur, kv_cur, bc_ss, h_curr,
+            kh_cur, kv_cur, bc_cur, h_curr,
             smooth_dh=args.smooth_dh, s_min=args.s_min,
             max_newton=20, dh_tol=1e-5, mb_tol=0.05, lin_rtol=1e-8, verbose=False,
         )
 
         # Adjoint IFT gradient
-        grad_uc, grad_uf, adj_info = compute_ift_gradient(
-            model, h_curr, J_cur, kh_base, kv_base, u_coarse, u_fine, bc_ss, cv,
-            smooth_dh=args.smooth_dh, s_min=args.s_min,
-            lam_h=args.lam_h, lam_v=args.lam_v, lam_0=args.lam_0,
-        )
+        if opt_riv:
+            grad_uc, grad_uf, grad_ur, adj_info = compute_ift_gradient(
+                model, h_curr, J_cur, kh_base, kv_base, u_coarse, u_fine, bc_ss, cv,
+                smooth_dh=args.smooth_dh, s_min=args.s_min,
+                lam_h=args.lam_h, lam_v=args.lam_v, lam_0=args.lam_0,
+                u_riv=u_riv, lam_riv=args.lam_riv,
+            )
+        else:
+            grad_uc, grad_uf, adj_info = compute_ift_gradient(
+                model, h_curr, J_cur, kh_base, kv_base, u_coarse, u_fine, bc_ss, cv,
+                smooth_dh=args.smooth_dh, s_min=args.s_min,
+                lam_h=args.lam_h, lam_v=args.lam_v, lam_0=args.lam_0,
+            )
+            grad_ur = None
 
-        # Evaluate train + 20% spatial holdout CV
+        # Evaluate train + 15% inner-val 4 km spatial holdout CV (outer 25% NEVER touched!)
         m_step = evaluate_full_metrics(model, h_curr, fwd_info["aux"], cv, trace_streamline=(step % 5 == 0 or step == args.adam_steps))
         cv_sc = val_cv_score(m_step)
         sl_ok = True
@@ -2411,11 +2583,13 @@ def main() -> int:
                 best_step = step
                 best_uc = u_coarse.clone()
                 best_uf = u_fine.clone()
+                best_uriv = u_riv.clone()
                 best_h_t = h_curr.clone()
                 is_best = True
 
         # Cosine learning rate decay + generous gradient norm safeguard (Adam normalizes per-cell)
-        lr_t = args.lr * (0.2 + 0.8 * 0.5 * (1.0 + math.cos(math.pi * (step - 1) / max(args.adam_steps, 1))))
+        cos_fac = 0.2 + 0.8 * 0.5 * (1.0 + math.cos(math.pi * (step - 1) / max(args.adam_steps, 1)))
+        lr_t = args.lr * cos_fac
         gnorm = float(torch.sqrt(grad_uc.pow(2).sum() + grad_uf.pow(2).sum()).item())
         clip_scale = min(1.0, 500.0 / max(gnorm, 1e-12))
         g_c = grad_uc * clip_scale
@@ -2429,6 +2603,12 @@ def main() -> int:
         bc2 = 1.0 - beta2 ** step
         u_coarse = u_coarse - lr_t * (m_c / bc1) / (torch.sqrt(v_c / bc2) + eps_adam)
         u_fine = u_fine - lr_t * (m_f / bc1) / (torch.sqrt(v_f / bc2) + eps_adam)
+        if opt_riv and grad_ur is not None:
+            lr_r_t = args.lr_riv * cos_fac
+            g_r = grad_ur.clamp(-500.0, 500.0)
+            m_r = beta1 * m_r + (1.0 - beta1) * g_r
+            v_r = beta2 * v_r + (1.0 - beta2) * (g_r * g_r)
+            u_riv = u_riv - lr_r_t * (m_r / bc1) / (torch.sqrt(v_r / bc2) + eps_adam)
 
         st_s = time.perf_counter() - t_st
         lp = adj_info["loss_parts"]
@@ -2458,12 +2638,18 @@ def main() -> int:
 
     inv_elapsed = time.perf_counter() - t_inv0
 
-    # Restore best 20% spatial holdout CV checkpoint & re-solve final SS with hard upwind & tight tol!
+    # Restore best 15% inner-val 4 km CV checkpoint & re-solve final SS with hard upwind & tight tol!
     with torch.no_grad():
         delta_best = build_delta_log_k(best_uc, best_uf, model.m_free, model.nrow, model.ncol)
         exp_best = torch.exp(delta_best)
         kh_inv = kh_base * exp_best
         kv_inv = kv_base * exp_best
+        d_riv_best = build_delta_log_c_riv(best_uriv) if opt_riv else None
+        bc_ss_best = apply_riv_cond_mult(bc_ss, d_riv_best, model.riv_gid)
+        riv_mult_dict = {
+            gwf_mod.RIV_GROUP_NAMES[gid]: round(float(torch.exp(d_riv_best[gid - 1]).item()), 4) if d_riv_best is not None else 1.0
+            for gid in range(1, 8)
+        }
 
     # Strict Bedrock Butte Zone 9 verification
     butte_max_delta = float(delta_best[model.zone == 9].abs().max().item())
@@ -2472,8 +2658,10 @@ def main() -> int:
     assert butte_max_kh <= 1.0, f"Bedrock Butte Kh exceeded 1.0 m/d: {butte_max_kh}"
 
     print(f"\n[STEP 4C] Restored best 15% inner-val 4 km CV checkpoint (step={best_step}) | Zone 9 max|delta|={butte_max_delta:.1e}, max Kh={butte_max_kh:.3f} m/d")
+    if opt_riv:
+        print(f"  Learned RIV conductance multipliers (M5): {riv_mult_dict}")
     h_ss_inv_t, _, info_ss_inv = model.solve_newton(
-        kh_inv, kv_inv, bc_ss, best_h_t,
+        kh_inv, kv_inv, bc_ss_best, best_h_t,
         smooth_dh=None, s_min=args.s_min, max_newton=30, dh_tol=1e-5, mb_tol=0.05, lin_rtol=1e-9, verbose=False,
     )
     m_after = evaluate_full_metrics(model, h_ss_inv_t, info_ss_inv["aux"], cv, trace_streamline=True)
@@ -2512,7 +2700,9 @@ def main() -> int:
     qz_all = np.empty((nper, model.nlay, model.nrow, model.ncol), dtype=np.float32)
     h_l1_all = np.empty((nper, model.nrow, model.ncol), dtype=np.float32)
     sat_l1_3_all = np.empty((nper, 3, model.nrow, model.ncol), dtype=np.float32)
+    sat_l4_5_all = np.empty((nper, 2, model.nrow, model.ncol), dtype=np.float32)
     q_riv_all = np.empty((nper, model.n_riv), dtype=np.float32)
+    q_drn_ss_out = info_ss_inv["aux"]["q_drn_in"].detach().cpu().numpy().astype(np.float32)
 
     def store_sp(sp_idx: int, h_t: torch.Tensor, aux: dict[str, torch.Tensor]) -> None:
         qx_t, qy_t, qz_t = model.compute_spdis(h_t, aux)
@@ -2523,6 +2713,7 @@ def main() -> int:
         h_l1[~ctx["act2d"]] = np.nan
         h_l1_all[sp_idx] = h_l1
         sat_l1_3_all[sp_idx] = aux["s"][:3].detach().cpu().numpy().astype(np.float32)
+        sat_l4_5_all[sp_idx] = aux["s"][3:5].detach().cpu().numpy().astype(np.float32)
         q_riv_all[sp_idx] = aux["q_riv_in"].detach().cpu().numpy().astype(np.float32)
 
     # SP 0: Steady-State
@@ -2551,6 +2742,8 @@ def main() -> int:
             h_old_t=h_prev_t,
             s_old=s_prev,
         )
+        if d_riv_best is not None:
+            bc_sp = apply_riv_cond_mult(bc_sp, d_riv_best, model.riv_gid)
         h_sp_t, _, info_sp = model.solve_newton(
             kh_inv, kv_inv, bc_sp, h_prev_t,
             smooth_dh=None, s_min=args.s_min, max_newton=20, dh_tol=1e-4, mb_tol=0.05, lin_rtol=1e-8, verbose=False,
@@ -2617,7 +2810,9 @@ def main() -> int:
         qz=qz_all,
         h_l1=h_l1_all,
         sat_l1_3=sat_l1_3_all,
+        sat_l4_5=sat_l4_5_all,
         q_riv=q_riv_all,
+        q_drn_ss=q_drn_ss_out,
         kh=kh_out,
         kv=kv_out,
         delta_log_k=dlk_out,
@@ -2653,6 +2848,10 @@ def main() -> int:
             "lam_h": args.lam_h,
             "lam_v": args.lam_v,
             "lam_0": args.lam_0,
+            "optimize_riv_cond": opt_riv,
+            "lr_riv": args.lr_riv if opt_riv else 0.0,
+            "lam_riv": args.lam_riv if opt_riv else 0.0,
+            "riv_cond_mult_by_group": riv_mult_dict,
             "elapsed_s": round(inv_elapsed, 2),
             "best_cv_step": best_step,
             "best_cv_score": round(best_cv_score, 3),
