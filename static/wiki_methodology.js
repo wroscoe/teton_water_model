@@ -959,6 +959,76 @@ export function renderWikiMethodologyPage(
         </p>
       </section>
 
+      <!-- Section 6: Short Model Version Timeline -->
+      <section class="briefing-section">
+        <h2 class="briefing-h2">6. Model Version Timeline (What Changed &amp; Why)</h2>
+        <p class="briefing-p">
+          Short log of every major modeling iteration (including approaches tested and rejected), keyed to git version tags.
+        </p>
+        <div class="table-scroll">
+          <table class="briefing-table">
+            <thead>
+              <tr>
+                <th style="width:96px">Date</th>
+                <th style="width:92px">Version</th>
+                <th>What We Tried / Changed</th>
+                <th>Why / Measured Outcome</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td class="num">2026-12-09</td>
+                <td><code>m1</code></td>
+                <td>Launched 6-layer 3D GPU MODFLOW-6 flow field (100 m) &amp; 112-yr valley plume atlas.</td>
+                <td>Replaced 2D proxy with physics-based 3D heads, river exchange, and multi-contaminant transport.</td>
+              </tr>
+              <tr>
+                <td class="num">2026-12-09</td>
+                <td><code>m2</code></td>
+                <td>Overhauled South Park 50 m N, Hoback 25 m shale N, 10 m site benzene, and fixed 22 source pins.</td>
+                <td>Eliminated coarse-grid dilution and aligned corridor plumes with SDWIS, WDEQ CSM, and LUST logs.</td>
+              </tr>
+              <tr>
+                <td class="num">2026-12-10</td>
+                <td><code>m3</code></td>
+                <td>Expanded active 3D domain up mountain flanks (to 2,750 m) and added capture-zone tracking.</td>
+                <td>Resolved foothill neighborhoods (Teton Village, Wilson, Hoback) instead of clipping at valley edges.</td>
+              </tr>
+              <tr>
+                <td class="num">2026-12-11</td>
+                <td><code>m4</code></td>
+                <td>Removed well-head prior leakage, swapped in 2018 county septic inventory, added sealed 4 km CV holdouts.</td>
+                <td>Made blind out-of-sample testing honest (WSEO outer 6.41 ft) and grounded septic locations in parcel data.</td>
+              </tr>
+              <tr>
+                <td class="num">2026-12-12</td>
+                <td><em>m5 (rejected)</em></td>
+                <td>Tried jointly optimizing river conductances with 3D K during adjoint inversion.</td>
+                <td>Over-drained Fish &amp; Flat Creeks 3–5× above winter baseflow; reverted to frozen empirical rivers.</td>
+              </tr>
+              <tr>
+                <td class="num">2026-12-13</td>
+                <td><code>m6b</code></td>
+                <td>Added depth-decaying mountain bedrock K, 92,417 DEM canyon drains (Code 9), and USGS river bounds.</td>
+                <td>Stopped edge tracks from crossing canyons and cut mountain-edge head errors (Fall Creek −419 → −51 ft).</td>
+              </tr>
+              <tr>
+                <td class="num">2026-12-13</td>
+                <td><code>m6c-data</code></td>
+                <td>Switched USGS training heads to monthly medians and filtered 28 perched shallow MON wells.</td>
+                <td>Removed seasonal aliasing and Airport perched-well bias (JAC bias cut 31%).</td>
+              </tr>
+              <tr>
+                <td class="num">2026-12-13</td>
+                <td><code>m7</code></td>
+                <td>Added 16 NHD L6 creeks (4,368 RIV cells), valley seepage cap, GHB anchors, Qs butte fix, &amp; sub-loess terrace gravel.</td>
+                <td>Eliminated B3/C3 flooded flats (469/990 → 0/0), fixed Hoback Snake gain, and set new blind records (WSEO outer 5.63 ft, JAC live 1.10 ft).</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
       <!-- Footer link to Public Records -->
       <aside class="meth-cta-box">
         <div class="meth-cta-copy">
