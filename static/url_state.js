@@ -61,6 +61,14 @@ export const VALID_WELLS3D_REGIONS = Object.freeze([
   "all_valley",
 ]);
 export const VALID_WELLS3D_FILTERS = Object.freeze(["all", "depth_swl", "domestic", "deep"]);
+export const VALID_TESTING_ENTITIES = Object.freeze([
+  "residential",
+  "small_business",
+  "pws",
+  "school_childcare",
+  "nonresident_idaho",
+]);
+export const VALID_TESTING_SOURCES = Object.freeze(["well", "tap"]);
 
 export const CAPTURE_PRESET_COORDS = Object.freeze({
   wilson: Object.freeze({ lat: 43.4855, lon: -110.8695 }),
@@ -310,6 +318,15 @@ export function parseUrlHash(rawHash = "") {
     base = { view: "explore", focusView: null, openTransect: true };
   } else if (lower === "wells-3d" || lower === "3d-wells" || lower === "wells3d" || lower === "3d") {
     base = { view: "wells3d", focusView: null };
+  } else if (
+    lower === "well-testing" ||
+    lower === "water-testing" ||
+    lower === "test-well" ||
+    lower === "free-testing" ||
+    lower === "qualify" ||
+    lower === "testing"
+  ) {
+    base = { view: "testing", focusView: null };
   } else if (lower === "posts" || lower.startsWith("posts/")) {
     const slug = lower.startsWith("posts/") ? decodeURIComponent(routeRaw.slice(6)).trim().toLowerCase() : "";
     if (slug === "pfas") base = { view: "explore", focusView: "pfas" };
@@ -564,6 +581,25 @@ export function parseUrlHash(rawHash = "") {
     }
     const wellId = String(sp.get("well") || "").trim();
     if (wellId) params.well = wellId;
+  } else if (base.view === "testing") {
+    const entityRaw = String(sp.get("entity") || "").trim().toLowerCase();
+    const entity = VALID_TESTING_ENTITIES.includes(entityRaw) ? entityRaw : "residential";
+    const srcRaw = String(sp.get("src") || "").trim().toLowerCase();
+    const src = VALID_TESTING_SOURCES.includes(srcRaw) ? srcRaw : "well";
+    const area = String(sp.get("area") || "").trim().toLowerCase();
+    const coord = parseCoord(sp.get("lat"), sp.get("lon"));
+    const q = String(sp.get("q") || "").trim();
+
+    const testing = {
+      entity,
+      src,
+      area: area || "",
+      lat: coord ? coord.lat : null,
+      lon: coord ? coord.lon : null,
+      q,
+    };
+    base.testing = testing;
+    Object.assign(params, testing);
   }
 
   return {
@@ -588,6 +624,37 @@ export function serializeUrlState(state = {}) {
   }
 
   const sp = new URLSearchParams();
+
+  if (view === "testing") {
+    const t = state.testing || {};
+    const entity = String(t.entity || "residential").trim().toLowerCase();
+    if (VALID_TESTING_ENTITIES.includes(entity) && entity !== "residential") {
+      sp.set("entity", entity);
+    }
+    const src = String(t.src || "well").trim().toLowerCase();
+    if (VALID_TESTING_SOURCES.includes(src) && src !== "well") {
+      sp.set("src", src);
+    }
+    const area = String(t.area || "").trim().toLowerCase();
+    if (area) sp.set("area", area);
+    const lat = parseFinite(t.lat);
+    const lon = parseFinite(t.lon);
+    if (
+      lat !== null &&
+      lon !== null &&
+      lat >= BOUNDS.minLat &&
+      lat <= BOUNDS.maxLat &&
+      lon >= BOUNDS.minLon &&
+      lon <= BOUNDS.maxLon
+    ) {
+      sp.set("lat", lat.toFixed(5));
+      sp.set("lon", lon.toFixed(5));
+    }
+    const q = String(t.q || "").trim();
+    if (q) sp.set("q", q);
+    const qs = sp.toString();
+    return qs ? `#well-testing?${qs}` : "#well-testing";
+  }
 
   if (view === "wells3d") {
     const w3 = state.wells3d || {};

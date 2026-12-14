@@ -26,6 +26,7 @@ import { createWaterMap } from "./map.js";
 import { createInspector } from "./inspector.js";
 import { renderHomePage } from "./home.js";
 import { createWikiView } from "./wiki.js";
+import { createWellTestingView } from "./well_testing.js";
 import {
   AMMONIA_HAZARD_BAND_TIERS,
   HAZARD_BAND_TIERS,
@@ -53,7 +54,7 @@ import {
 const $ = (id) => document.getElementById(id);
 
 const PHONE_MEDIA_QUERY = "(max-width: 759px)";
-const VALID_VIEWS = ["home", "explore", "wells3d", "wiki"];
+const VALID_VIEWS = ["home", "explore", "wells3d", "wiki", "testing"];
 const PLUME_IDS = ["nitrate", "pfas", "ammonia", "benzene", "pesticides", "ecoli"];
 
 const SCENARIO_EXPLORE_PRESETS = {
@@ -1111,6 +1112,10 @@ function init() {
       wells3d:
         currentView === "wells3d"
           ? wells3DToolView?.getState?.() || pendingWells3dState || {}
+          : null,
+      testing:
+        currentView === "testing"
+          ? wellTestingView?.getState?.() || {}
           : null,
       focusView: currentView === "explore" ? focusedView : null,
     };
@@ -2474,7 +2479,14 @@ function init() {
               </details>
             `;
           }
-          capReportEl.innerHTML = `${statsHtml}${listHtml}${mitHtml}`;
+          const testingCtaHtml = `
+            <div class="fsc-cap-testing-cta">
+              <button type="button" class="btn-link fsc-cap-testing-btn" data-cap-open-testing="true">
+                Check well testing eligibility at this spot →
+              </button>
+            </div>
+          `;
+          capReportEl.innerHTML = `${statsHtml}${listHtml}${mitHtml}${testingCtaHtml}`;
         }
       }
 
@@ -4598,6 +4610,7 @@ function init() {
       onOpenFocusView: (fv) => setActiveView("explore", { focusView: fv, updateHash: true }),
       onOpenWells3D: () => setActiveView("wells3d", { updateHash: true }),
       onOpenWiki: (sec) => setActiveView("wiki", { wikiSection: sec || "how-it-works", updateHash: true }),
+      onOpenWellTesting: () => setActiveView("testing", { updateHash: true }),
     });
   }
   function ensureHomeRendered() {
@@ -4638,6 +4651,22 @@ function init() {
     },
   });
 
+  const wellTestingView = createWellTestingView($("testing-root"), {
+    onStateChange: () => {
+      if (currentView === "testing" && !isHydrating) {
+        scheduleUrlSync(160);
+      }
+    },
+    onOpenExplorerAt: ({ lat, lon, contaminants } = {}) => {
+      const hasPt = Number.isFinite(Number(lat)) && Number.isFinite(Number(lon));
+      openExplore({
+        contaminants: Array.isArray(contaminants) && contaminants.length ? contaminants : ["nitrate", "pfas"],
+        center: hasPt ? [Number(lon), Number(lat)] : null,
+        zoom: hasPt ? 13 : 11,
+      });
+    },
+  });
+
   // ---- View Switching & Hash Sync ----
 
   function setActiveView(
@@ -4646,6 +4675,7 @@ function init() {
       updateHash = true,
       postSlug = null,
       wikiSection = null,
+      testingState = null,
       openTransect = false,
       open3d = false,
       exploreMode: requestedExploreMode = null,
@@ -4663,6 +4693,7 @@ function init() {
     const isExplore = targetView === "explore";
     const isWells3D = targetView === "wells3d";
     const isWiki = targetView === "wiki";
+    const isTesting = targetView === "testing";
     const isHome = targetView === "home";
 
     for (const key of VALID_VIEWS) {
@@ -4707,10 +4738,16 @@ function init() {
       wells3DToolView?.setActive?.(false);
     }
 
+    if (isTesting && testingState) {
+      wellTestingView.applyState(testingState);
+    }
+
     if (updateHash && !isHydrating) {
       let nextHash = `#${targetView}`;
       if (isWells3D) {
         nextHash = "#wells-3d";
+      } else if (isTesting) {
+        nextHash = serializeUrlState({ view: "testing", testing: wellTestingView.getState() });
       } else if (isExplore && nextFocusView) {
         nextHash = FOCUS_VIEW_META[nextFocusView].hash;
       } else if (isWiki) {
@@ -4727,6 +4764,8 @@ function init() {
       ensureHomeRendered();
     } else if (isWells3D) {
       ensureWells3DToolActive(hydratedParams);
+    } else if (isTesting) {
+      wellTestingView.activate();
     } else if (isExplore) {
       ensureExplorerInitialized();
       applyFocusedView(nextFocusView, { skipFly: skipFocusFly, hydratedParams });
@@ -4771,6 +4810,7 @@ function init() {
         updateHash: false,
         postSlug: parsed.postSlug || null,
         wikiSection: parsed.wikiSection || null,
+        testingState: parsed.testing || null,
         openTransect: Boolean(parsed.openTransect),
         open3d: Boolean(parsed.open3d),
         exploreMode: parsed.exploreMode || null,
@@ -5139,6 +5179,20 @@ function init() {
       .catch(() => null);
   });
   $("fsc-capture-report")?.addEventListener("click", (e) => {
+    const testBtn = e.target.closest("button[data-cap-open-testing]");
+    if (testBtn) {
+      setActiveView("testing", {
+        updateHash: true,
+        testingState: {
+          entity: "residential",
+          src: "well",
+          lat: captureLat,
+          lon: captureLon,
+          label: captureLocationLabel || "Selected capture point",
+        },
+      });
+      return;
+    }
     const btn = e.target.closest("button[data-cap-src-idx], button[data-cap-mit-idx]");
     if (!btn || !captureUpgradient) return;
     const isMit = btn.hasAttribute("data-cap-mit-idx");

@@ -763,6 +763,9 @@ class DataSchemaAndPrivacyTests(unittest.TestCase):
                 "transect_modal.js",
                 "records.js",
                 "deploy.js",
+                "well_testing_data.js",
+                "well_testing_logic.js",
+                "well_testing.js",
             ):
                 self.assertTrue((out_dir / js_name).is_file(), f"Missing exported JS: {js_name}")
             self.assertTrue((out_dir / "data" / "public_records_guide.json").is_file())
@@ -1592,11 +1595,13 @@ class ServerHttpSmokeTests(unittest.TestCase):
             "site-title-link",
             "tab-explore",
             "tab-point-source-lab",
+            "tab-testing",
             "tab-wiki",
             "view-home",
             "view-explore",
             "view-wells3d",
             "view-wiki",
+            "view-testing",
             "focus-story-card",
         ):
             self.assertIn(needle, text)
@@ -1876,11 +1881,13 @@ class ServerHttpSmokeTests(unittest.TestCase):
             "site-title-link",
             "tab-explore",
             "tab-point-source-lab",
+            "tab-testing",
             "tab-wiki",
             "view-home",
             "view-explore",
             "view-wells3d",
             "view-wiki",
+            "view-testing",
             "focus-story-card",
         ):
             self.assertIn(needle, text)
@@ -1896,6 +1903,9 @@ class ServerHttpSmokeTests(unittest.TestCase):
             "/transect_modal.js",
             "/records.js",
             "/deploy.js",
+            "/well_testing_data.js",
+            "/well_testing_logic.js",
+            "/well_testing.js",
         ):
             st, hdrs, body = self._get(js_path, accept_gzip=True)
             self.assertEqual(st, 200, f"Expected 200 for {js_path}")

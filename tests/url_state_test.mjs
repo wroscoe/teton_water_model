@@ -301,3 +301,44 @@ test("buildShareUrl preserves GitHub Pages and reverse-proxy subpaths", () => {
     "http://homegpu:8140/water/#pubplace-story?step=4"
   );
 });
+
+test("well-testing route aliases and query state round-trip cleanly", () => {
+  for (const alias of ["#well-testing", "#water-testing", "#test-well", "#free-testing", "#qualify", "#testing"]) {
+    const parsed = parseUrlHash(alias);
+    assert.equal(parsed.view, "testing", `Alias failed: ${alias}`);
+    assert.equal(parsed.focusView, null);
+    assert.equal(parsed.testing.entity, "residential");
+    assert.equal(parsed.testing.src, "well");
+  }
+
+  // Defaults omitted on serialize
+  assert.equal(
+    serializeUrlState({
+      view: "testing",
+      testing: { entity: "residential", src: "well", area: "", lat: null, lon: null, q: "" },
+    }),
+    "#well-testing"
+  );
+
+  // Full state round-trip
+  const hash = serializeUrlState({
+    view: "testing",
+    testing: {
+      entity: "pws",
+      src: "tap",
+      area: "moulton_loop",
+      lat: 43.574,
+      lon: -110.761,
+      q: "eurofins",
+    },
+  });
+  assert.ok(hash.startsWith("#well-testing?"));
+  const round = parseUrlHash(hash);
+  assert.equal(round.view, "testing");
+  assert.equal(round.testing.entity, "pws");
+  assert.equal(round.testing.src, "tap");
+  assert.equal(round.testing.area, "moulton_loop");
+  assert.equal(round.testing.lat, 43.574);
+  assert.equal(round.testing.lon, -110.761);
+  assert.equal(round.testing.q, "eurofins");
+});

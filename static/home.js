@@ -699,6 +699,7 @@ export function renderHomePage(
     onOpenFocusView = null,
     onOpenWells3D = null,
     onOpenWiki = null,
+    onOpenWellTesting = null,
   } = {}
 ) {
   if (!rootEl) return;
@@ -720,6 +721,9 @@ export function renderHomePage(
         <div class="home-cta-row">
           <button type="button" class="home-btn-primary" data-home-action="explore-all">
             Open Full Explorer →
+          </button>
+          <button type="button" class="home-btn-secondary" data-home-action="well-testing">
+            Check Free Well Testing →
           </button>
           <button type="button" class="home-btn-secondary" data-home-wiki="how-it-works">
             How the Model Works
@@ -750,6 +754,50 @@ export function renderHomePage(
           <p class="home-section-sub">Interactive maps for exploring local groundwater flow and testing scenarios</p>
         </div>
         <div class="home-card-shelf" role="list" aria-label="Groundwater tools">
+          <article class="home-do-card" role="listitem">
+            <button type="button" class="home-do-thumb-btn" data-home-action="well-testing" aria-label="Open Well Water Testing Eligibility and Costs tool">
+              <svg class="home-do-thumb-img" viewBox="0 0 320 200" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Diagram comparing free agency water testing, subsidized Teton Conservation District kits, and EPA-certified lab panels">
+                <rect width="320" height="200" fill="#f7f6f2"/>
+                <rect x="0" y="0" width="320" height="32" fill="#f0eee7"/>
+                <line x1="0" y1="32" x2="320" y2="32" stroke="#d8d5cd" stroke-width="1"/>
+                <text x="16" y="20" fill="#2c5d7c" font-family="ui-sans-serif, system-ui, sans-serif" font-size="9.5" font-weight="700" letter-spacing="0.8">ELIGIBILITY &amp; COST SCREENING</text>
+                <text x="304" y="20" text-anchor="end" fill="#5a625e" font-family="ui-sans-serif, system-ui, sans-serif" font-size="9.5" font-weight="600">WY &amp; ID</text>
+                <rect x="16" y="44" width="136" height="44" rx="3" fill="#ffffff" stroke="#4a6b53" stroke-width="1.2"/>
+                <rect x="16" y="44" width="4" height="44" rx="1" fill="#4a6b53"/>
+                <text x="28" y="61" fill="#4a6b53" font-family="ui-sans-serif, system-ui, sans-serif" font-size="9" font-weight="700">$0 AGENCY / GRANT</text>
+                <text x="28" y="75" fill="#1d2320" font-family="ui-sans-serif, system-ui, sans-serif" font-size="10.5" font-weight="600">JAC PFAS · WDEQ · POWJH</text>
+                <rect x="168" y="44" width="136" height="44" rx="3" fill="#ffffff" stroke="#2c5d7c" stroke-width="1.2"/>
+                <rect x="168" y="44" width="4" height="44" rx="1" fill="#2c5d7c"/>
+                <text x="180" y="61" fill="#2c5d7c" font-family="ui-sans-serif, system-ui, sans-serif" font-size="9" font-weight="700">$20–$50 LOCAL SUBSIDY</text>
+                <text x="180" y="75" fill="#1d2320" font-family="ui-sans-serif, system-ui, sans-serif" font-size="10.5" font-weight="600">TCD Kits · TCHD · H2-KNOW</text>
+                <rect x="16" y="100" width="288" height="84" rx="3" fill="#ffffff" stroke="#d8d5cd" stroke-width="1"/>
+                <text x="28" y="118" fill="#434a46" font-family="ui-sans-serif, system-ui, sans-serif" font-size="9.5" font-weight="700">COVERAGE BY CONTAMINANT</text>
+                <line x1="28" y1="124" x2="292" y2="124" stroke="#ebe8df" stroke-width="1"/>
+                <text x="28" y="139" fill="#5a625e" font-family="ui-sans-serif, system-ui, sans-serif" font-size="9.2">TCD Comprehensive ($50)</text>
+                <rect x="158" y="131" width="38" height="10" rx="2" fill="#4a6b53"/>
+                <rect x="200" y="131" width="38" height="10" rx="2" fill="#4a6b53"/>
+                <rect x="242" y="131" width="38" height="10" rx="2" fill="#4a6b53"/>
+                <text x="28" y="156" fill="#5a625e" font-family="ui-sans-serif, system-ui, sans-serif" font-size="9.2">JAC / WDEQ PFAS ($0)</text>
+                <rect x="158" y="148" width="122" height="10" rx="2" fill="#2c5d7c"/>
+                <text x="28" y="173" fill="#5a625e" font-family="ui-sans-serif, system-ui, sans-serif" font-size="9.2">WDEQ LUST / EPA 524.2</text>
+                <rect x="158" y="165" width="90" height="10" rx="2" fill="#a84a28"/>
+                <text x="286" y="139" text-anchor="end" fill="#4a6b53" font-family="ui-sans-serif, system-ui, sans-serif" font-size="8.5" font-weight="700">3/5</text>
+                <text x="286" y="156" text-anchor="end" fill="#2c5d7c" font-family="ui-sans-serif, system-ui, sans-serif" font-size="8.5" font-weight="700">PFAS</text>
+                <text x="286" y="173" text-anchor="end" fill="#a84a28" font-family="ui-sans-serif, system-ui, sans-serif" font-size="8.5" font-weight="700">VOC</text>
+              </svg>
+            </button>
+            <div class="home-do-body">
+              <span class="home-do-step">FREE &amp; LOCAL CHECK</span>
+              <h3 class="home-do-title">Well Water Testing Eligibility &amp; Costs</h3>
+              <p class="home-do-text">
+                Screen your home well, municipal tap, business, PWS, or school for free JAC PFAS, POWJH vouchers, WDEQ grants, subsidized TCD kits, and EPA-certified labs.
+              </p>
+              <div class="home-do-foot">
+                <button type="button" class="btn-link" data-home-action="well-testing">Check Well Testing Options →</button>
+              </div>
+            </div>
+          </article>
+
           <article class="home-do-card" role="listitem">
             <button type="button" class="home-do-thumb-btn" data-home-focus="capture" aria-label="Open Where Does My Water Come From lab">
               <img class="home-do-thumb-img" src="./media/card_capture.png" alt="Upgradient 1-year, 5-year, and 15-year groundwater capture zones showing where local drinking water comes from" loading="lazy">
@@ -903,6 +951,9 @@ export function renderHomePage(
           <a class="home-btn-primary" href="mailto:will@cornsnow.com?subject=Teton%20County%20Well%20Test%20Data" style="text-decoration:none;">
             Email Well Data →
           </a>
+          <button type="button" class="btn-link" data-home-action="well-testing">
+            Need to test your well first? Check free &amp; local options →
+          </button>
         </div>
       </section>
 
@@ -1083,6 +1134,10 @@ export function renderHomePage(
     }
     if (action === "browse-wiki") {
       if (typeof onOpenWiki === "function") onOpenWiki("how-it-works");
+      return;
+    }
+    if (action === "well-testing") {
+      if (typeof onOpenWellTesting === "function") onOpenWellTesting();
       return;
     }
 
