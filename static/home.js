@@ -277,6 +277,9 @@ function ensureHomeStyles() {
       scrollbar-width: thin;
       scrollbar-color: var(--border-strong) transparent;
     }
+    :where(.home-card-shelf.is-autoscrolling) {
+      scroll-snap-type: none;
+    }
     :where(.home-card-shelf > .home-do-card) {
       flex: 0 0 calc((100% - 28px) / 3);
       min-width: 280px;
@@ -963,6 +966,106 @@ export function renderHomePage(
       wrap.appendChild(note);
     });
   });
+
+  // Slow, gentle auto-scroll for horizontal card shelves (pauses on hover/touch/wheel/focus & respects reduced motion)
+  if (typeof rootEl._cleanupShelfAutoScroll === "function") {
+    rootEl._cleanupShelfAutoScroll();
+    rootEl._cleanupShelfAutoScroll = null;
+  }
+  const prefersReducedMotion =
+    typeof window !== "undefined" &&
+    typeof window.matchMedia === "function" &&
+    window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+  if (!prefersReducedMotion && typeof window !== "undefined" && typeof window.requestAnimationFrame === "function") {
+    const shelves = Array.from(rootEl.querySelectorAll(".home-card-shelf"));
+    const cleanups = [];
+    const states = shelves.map((el, idx) => {
+      const state = {
+        el,
+        speedPxSec: idx % 2 === 0 ? 18 : 22,
+        dir: 1,
+        pos: el.scrollLeft || 0,
+        hovered: false,
+        focused: false,
+        pauseUntil: performance.now() + 1400 + idx * 900,
+      };
+      const pauseFor = (ms) => {
+        state.pauseUntil = Math.max(state.pauseUntil, performance.now() + ms);
+        el.classList.remove("is-autoscrolling");
+      };
+      const onEnter = () => { state.hovered = true; el.classList.remove("is-autoscrolling"); };
+      const onLeave = () => { state.hovered = false; state.pos = el.scrollLeft; pauseFor(600); };
+      const onFocusIn = () => { state.focused = true; el.classList.remove("is-autoscrolling"); };
+      const onFocusOut = () => { state.focused = false; state.pos = el.scrollLeft; pauseFor(800); };
+      const onUserScroll = () => { state.pos = el.scrollLeft; pauseFor(4000); };
+
+      el.addEventListener("pointerenter", onEnter);
+      el.addEventListener("pointerleave", onLeave);
+      el.addEventListener("focusin", onFocusIn);
+      el.addEventListener("focusout", onFocusOut);
+      el.addEventListener("touchstart", onUserScroll, { passive: true });
+      el.addEventListener("pointerdown", onUserScroll, { passive: true });
+      el.addEventListener("wheel", onUserScroll, { passive: true });
+      cleanups.push(() => {
+        el.removeEventListener("pointerenter", onEnter);
+        el.removeEventListener("pointerleave", onLeave);
+        el.removeEventListener("focusin", onFocusIn);
+        el.removeEventListener("focusout", onFocusOut);
+        el.removeEventListener("touchstart", onUserScroll);
+        el.removeEventListener("pointerdown", onUserScroll);
+        el.removeEventListener("wheel", onUserScroll);
+        el.classList.remove("is-autoscrolling");
+      });
+      return state;
+    });
+
+    let rafId = 0;
+    let lastTs = 0;
+    const tick = (now) => {
+      rafId = window.requestAnimationFrame(tick);
+      if (!lastTs) {
+        lastTs = now;
+        return;
+      }
+      const dt = Math.min((now - lastTs) / 1000, 0.1);
+      lastTs = now;
+      if (document.hidden || rootEl.offsetParent === null) return;
+
+      for (const st of states) {
+        const maxScroll = st.el.scrollWidth - st.el.clientWidth;
+        if (maxScroll <= 2) {
+          st.el.classList.remove("is-autoscrolling");
+          continue;
+        }
+        if (st.hovered || st.focused || now < st.pauseUntil) {
+          st.pos = st.el.scrollLeft;
+          continue;
+        }
+        st.el.classList.add("is-autoscrolling");
+        // Sync if external scrollbar drag moved scrollLeft
+        if (Math.abs(st.el.scrollLeft - st.pos) > 3) {
+          st.pos = st.el.scrollLeft;
+        }
+        st.pos += st.dir * st.speedPxSec * dt;
+        if (st.pos >= maxScroll) {
+          st.pos = maxScroll;
+          st.dir = -1;
+          st.pauseUntil = now + 2600;
+        } else if (st.pos <= 0) {
+          st.pos = 0;
+          st.dir = 1;
+          st.pauseUntil = now + 2600;
+        }
+        st.el.scrollLeft = st.pos;
+      }
+    };
+    rafId = window.requestAnimationFrame(tick);
+    rootEl._cleanupShelfAutoScroll = () => {
+      if (rafId) window.cancelAnimationFrame(rafId);
+      for (const fn of cleanups) fn();
+    };
+  }
 
   // Event delegation
   rootEl.onclick = (ev) => {
