@@ -54,6 +54,7 @@ DATA_DIR = ROOT_DIR / "data"
 DEM_PATH = Path("/hd2/cache/powjh-water-map/dem/jh_3dep_10m.tif")
 MF6_DIR = Path("/hd2/cache/powjh-water-map/mf6")
 NHD_CACHE_FALLBACK = Path("/hd2/cache/powjh-water-map/nhd_streams_cache.json")
+NHD_TRIB_CACHE = Path("/hd2/cache/powjh-water-map/nhd_l6_tributaries.json")
 NHD_L6_URL = "https://hydro.nationalmap.gov/arcgis/rest/services/nhd/MapServer/6/query"
 
 # Import exact 287-unit geology hydro-class mapping & GeologyStack from sibling scripts
@@ -113,6 +114,8 @@ RIV_GROUPS: dict[int, dict[str, Any]] = {
     5: {"id": 5, "name": "flat_creek_upper", "gage": "13018350", "bed_depth_m": 0.8, "width_m": 10.0},
     6: {"id": 6, "name": "flat_creek_lower", "gage": "13018350", "bed_depth_m": 0.8, "width_m": 10.0},
     7: {"id": 7, "name": "hoback", "gage": "13019500", "bed_depth_m": 1.0, "width_m": 22.0},
+    8: {"id": 8, "name": "spring_creek", "gage": "NHD_L6", "bed_depth_m": 0.70, "width_m": 5.5},
+    9: {"id": 9, "name": "mountain_tributaries", "gage": "NHD_L6", "bed_depth_m": 0.55, "width_m": 4.5},
 }
 
 # Reference USGS stream gage coordinates (WGS84 lon, lat, from usgs_live_snapshot.json / NWIS)
@@ -495,15 +498,22 @@ def detect_bedrock_buttes(
     y_2d: np.ndarray,
     lon_2d: np.ndarray,
     lat_2d: np.ndarray,
+    geol_idx: np.ndarray | None = None,
+    palette: list[dict[str, str]] | None = None,
 ) -> tuple[np.ndarray, dict[str, int]]:
     """Detect West GV Butte, East GV Butte, Blacktail Butte, and Snow King flank.
 
-    CRITICAL FIX: Detect cells inside mapped bedrock/Tertiary butte polygons OR
-    where top_m > local_valley_floor_m + 10.0 inside each valley butte box,
-    even if mantled by thin Ql loess or Qg2 glacial drift.
+    CRITICAL FIX: Exclude Qs swamp deposits from valley-floor plane fit so Elk Refuge
+    alluvial fans (base_zone == 3) are never misclassified into Zone 9 tight bedrock.
     """
     butte_mask = np.zeros((NROW, NCOL), dtype=bool)
     counts: dict[str, int] = {}
+    qs_idxs = {i for i, pe in enumerate(palette or []) if pe.get("symbol") == "Qs"}
+    is_qs = (
+        np.isin(geol_idx, list(qs_idxs))
+        if (geol_idx is not None and qs_idxs)
+        else np.zeros((NROW, NCOL), dtype=bool)
+    )
 
     for bname, (lon_w, lat_s, lon_e, lat_n) in BUTTE_BOXES.items():
         box_m = (
@@ -521,9 +531,9 @@ def detect_bedrock_buttes(
             & (lat_2d >= lat_s - 0.010)
             & (lat_2d <= lat_n + 0.010)
         )
-        floor_cands = pad_box & np.isin(base_zone, [1, 2])
+        floor_cands = pad_box & np.isin(base_zone, [1, 2]) & (~is_qs)
         if int(floor_cands.sum()) < 25:
-            floor_cands = pad_box & np.isin(base_zone, [1, 2, 3])
+            floor_cands = pad_box & np.isin(base_zone, [1, 2, 3]) & (~is_qs)
 
         # Filter out high alluvial fans from valley-floor plane fit using lower 45th percentile
         z_cut = float(np.percentile(top_m[floor_cands], 45))
@@ -539,12 +549,11 @@ def detect_bedrock_buttes(
             + coef[2] * ((y_2d - Y_MIN) / 1000.0)
         )
 
-        # Butte bedrock criteria:
-        # 1. Topographically elevated > 10.0 m above local valley floor (catches Ql-mantled buttes!)
-        # 2. OR mapped bedrock/Tertiary outcrop (base_zone in {5, 6}) above valley floor + 3 m
+        # Butte bedrock criteria (M7 Tier-2: forbid base_zone<=2, require >25 m for Zone 3 fans):
         elev_above = top_m - local_floor
         is_butte = box_m & (
-            (elev_above > 10.0)
+            ((base_zone >= 4) & (elev_above > 10.0))
+            | ((base_zone == 3) & (elev_above > 25.0))
             | (np.isin(base_zone, [5, 6]) & (elev_above > 3.0))
         )
         # Keep coherent connected components >= 4 cells (removes isolated 1-2 cell road/levee noise)
@@ -678,9 +687,14 @@ def build_zones_3d(
     dist_to_core_m: np.ndarray,
 ) -> np.ndarray:
     """Build 6x490x355 hydrogeologic zone_id map (0=inactive, 1..9=physical zones)."""
-    # Identify exact Qtg symbols for JAC terrace detection
+    # Identify exact Qtg symbols for JAC terrace detection & Ql windblown loess cap
     qtg_idxs = {i for i, p in enumerate(palette) if p["symbol"] in ("Qtg", "Qt")}
     is_qtg = np.isin(geol_idx, list(qtg_idxs))
+    ql_idxs = {i for i, p in enumerate(palette) if p["symbol"] == "Ql"}
+    is_ql = np.isin(geol_idx, list(ql_idxs)) if ql_idxs else np.zeros((NROW, NCOL), dtype=bool)
+    # Valley-bench Ql loess (1-5 m surficial silt over Pinedale outwash/terrace gravel; WSEO yields 25-650 gpm):
+    # keep L1 as Zone 4 (surficial loess cap / vadose lag), transition L2-L5 to Zone 3 terrace gravel.
+    sub_loess_terrace = active & is_ql & (~butte_mask) & (top_m < z_riv_floor + 60.0)
 
     surf_zone = base_zone.copy()
 
@@ -723,6 +737,8 @@ def build_zones_3d(
             z_k[butte_mask] = 5
         elif k in (1, 2, 3):
             z_k = surf_zone.copy()
+            # Valley-bench Ql loess is a thin surficial veneer over coarse Pinedale terrace gravel (Zone 3)
+            z_k[sub_loess_terrace] = 3
             # Where shallow valley margin / Hoback narrows has thin alluvium, transition below B_alluv_m
             below_alluv = alluvial_surf & (layer_mid_depth > b_alluv_m)
             z_k[below_alluv] = 5
@@ -736,8 +752,12 @@ def build_zones_3d(
             # Layers 2-4 on bedrock buttes: tight bedrock zone 9!
             z_k[butte_mask] = 9
         elif k == 4:
-            # Layer 5: lower basin fill (zone 5) in alluvial columns; bedrock (6) in bedrock/mtn columns; zone 9 in buttes
+            # Layer 5 (M7): inherit coarse valley alluvium where layer_mid_depth <= b_alluv_m;
+            # transition to Zone 5 (basin fill) below b_alluv_m and Zone 6 > b_alluv_m + 45 m.
+            # Keep Zone 7 (JAC L2 outwash) as Zone 5 below its pre-Pinedale L3-L4 till floor.
             z_k = np.where(base_zone == 6, 6, 5).astype(np.int16)
+            inherit_l5 = alluvial_surf & (surf_zone != 7) & (layer_mid_depth <= b_alluv_m)
+            z_k[inherit_l5] = np.where(sub_loess_terrace[inherit_l5], 3, surf_zone[inherit_l5])
             z_k[alluvial_surf & (layer_mid_depth > b_alluv_m + 45.0)] = 6
             z_k[is_mtn_flank] = 6
             z_k[butte_mask] = 9
@@ -925,7 +945,9 @@ def build_riv_cells(
             elif rkey == "fish_creek":
                 gid = 4
             elif rkey == "flat_creek":
-                gid = 5 if lat > 43.486 else 6
+                lon = float(lon_2d[r, c])
+                # M7: Split at National Elk Refuge perennial spring head (lat 43.542); keep east upland canyon in gid=5
+                gid = 5 if (lat > 43.542 or lon > -110.680) else 6
             else:
                 gid = 7
 
@@ -974,6 +996,248 @@ def build_riv_cells(
             "gage_anchors": gage_anchors,
         }
 
+    # -------------------------------------------------------------------------
+    # M7 Tier-2: NHD Layer 6 perennial & valley-floor tributaries (gid 8 & 9)
+    # Mouth-rooted spanning tree prevents cross-branch thalweg burial on forks.
+    # -------------------------------------------------------------------------
+    def _tree_downstream_thalweg(
+        cells: list[tuple[int, int]],
+        lines_u: Any,
+        occupied_dict: dict[tuple[int, int], float],
+        mouth_score_fn,
+    ) -> tuple[list[tuple[int, int]], dict[tuple[int, int], float], dict[tuple[int, int], float], dict[tuple[int, int], float]]:
+        cell_set = set(cells)
+        adj_occ = [
+            rc for rc in cells
+            if any((rc[0] + dr, rc[1] + dc) in occupied_dict for dr in (-1, 0, 1) for dc in (-1, 0, 1))
+        ]
+        root = min(adj_occ if adj_occ else cells, key=mouth_score_fn)
+        d_mouth: dict[tuple[int, int], float] = {root: 0.0}
+        parent: dict[tuple[int, int], tuple[int, int] | None] = {root: None}
+        pq: list[tuple[float, tuple[int, int]]] = [(0.0, root)]
+        unvis = set(cell_set)
+        while unvis:
+            while pq:
+                d, cur = heapq.heappop(pq)
+                if cur not in unvis:
+                    continue
+                unvis.remove(cur)
+                r, c = cur
+                for dr in (-1, 0, 1):
+                    for dc in (-1, 0, 1):
+                        if dr == 0 and dc == 0:
+                            continue
+                        nb = (r + dr, c + dc)
+                        if nb in unvis:
+                            nd = d + math.hypot(dr * DELC, dc * DELR)
+                            if nd < d_mouth.get(nb, float("inf")):
+                                d_mouth[nb] = nd
+                                parent[nb] = cur
+                                heapq.heappush(pq, (nd, nb))
+            if unvis:
+                vis = [p for p in cell_set if p not in unvis]
+                u, v = min(
+                    ((u, v) for u in unvis for v in vis),
+                    key=lambda uv: math.hypot((uv[0][0] - uv[1][0]) * DELC, (uv[0][1] - uv[1][1]) * DELR),
+                )
+                d_mouth[u] = d_mouth[v] + math.hypot((u[0] - v[0]) * DELC, (u[1] - v[1]) * DELR)
+                parent[u] = v
+                heapq.heappush(pq, (d_mouth[u], u))
+
+        raw_tw, clens = {}, {}
+        for r, c in cells:
+            raw_tw[(r, c)], clens[(r, c)] = _cell_min_dem_m(r, c, lines_u)
+        tw = dict(raw_tw)
+        for rc in sorted(cells, key=lambda rc: -d_mouth[rc]):
+            par = parent[rc]
+            if par is not None:
+                tw[par] = min(tw[par], tw[rc])
+        conf_elev = None
+        for dr in (-1, 0, 1):
+            for dc in (-1, 0, 1):
+                nb = (root[0] + dr, root[1] + dc)
+                if nb in occupied_dict:
+                    conf_elev = occupied_dict[nb] if conf_elev is None else min(conf_elev, occupied_dict[nb])
+        if conf_elev is not None:
+            for rc in cells:
+                tw[rc] = max(tw[rc], conf_elev)
+        max_d = max(d_mouth.values()) if d_mouth else 1.0
+        ordered = sorted(cells, key=lambda rc: -d_mouth[rc])
+        ch_map = {rc: 1.0 - d_mouth[rc] / max(max_d, 1.0) for rc in cells}
+        return ordered, tw, clens, ch_map
+
+    def _extract_trib_lines(geom: Any) -> list[LineString]:
+        if geom is None or geom.is_empty:
+            return []
+        gt = geom.geom_type
+        if gt == "LineString":
+            return [geom] if geom.length > 1.0 else []
+        if gt in ("MultiLineString", "GeometryCollection"):
+            out_l: list[LineString] = []
+            for sub in geom.geoms:
+                out_l.extend(_extract_trib_lines(sub))
+            return out_l
+        return []
+
+    trib_payload = None
+    if NHD_TRIB_CACHE.is_file():
+        trib_payload = json.loads(NHD_TRIB_CACHE.read_text(encoding="utf-8"))
+    else:
+        trib_names = (
+            "'Cache Creek','Cottonwood Creek','Ditch Creek','Fall Creek','Game Creek',"
+            "'Granite Creek','Horse Creek','Lake Creek','Mosquito Creek','Nowlin Creek',"
+            "'Porcupine Creek','Spring Creek','Trail Creek'"
+        )
+        for attempt in range(1, 4):
+            try:
+                resp = requests.get(
+                    NHD_L6_URL,
+                    params={
+                        "geometry": "-110.96,43.24,-110.50,43.69",
+                        "geometryType": "esriGeometryEnvelope",
+                        "inSR": "4326",
+                        "outSR": "4326",
+                        "spatialRel": "esriSpatialRelIntersects",
+                        "where": f"gnis_name IN ({trib_names})",
+                        "outFields": "gnis_name,gnis_id,fcode,ftype,lengthkm",
+                        "f": "geojson",
+                    },
+                    timeout=45,
+                    headers={"User-Agent": "powjh-water-map/1.0"},
+                )
+                resp.raise_for_status()
+                trib_payload = resp.json()
+                if isinstance(trib_payload, dict) and trib_payload.get("features"):
+                    NHD_TRIB_CACHE.parent.mkdir(parents=True, exist_ok=True)
+                    NHD_TRIB_CACHE.write_text(json.dumps(trib_payload), encoding="utf-8")
+                    break
+            except Exception as exc:
+                print(f"[RIV] WARNING: NHD L6 tributary fetch attempt {attempt}/3 failed ({exc})", file=sys.stderr)
+                if attempt < 3:
+                    time.sleep(2.0 * attempt)
+
+    trib_meta: dict[str, Any] = {}
+    if trib_payload and trib_payload.get("features"):
+        clip_utm = shapely_box(X_MIN, Y_MIN, X_MAX, Y_MAX)
+        connector_fcodes: dict[tuple[str, str], set[int]] = {
+            ("Lake Creek", "01600788"): {46003, 33400},
+            ("Ditch Creek", "01599265"): {46003, 33600},
+            ("Fall Creek", "01599663"): {46003},
+            ("Nowlin Creek", "01601878"): {46003, 42807},
+        }
+        trib_per: dict[tuple[str, str], list[LineString]] = {}
+        trib_int: dict[tuple[str, str], list[LineString]] = {}
+        for feat in trib_payload["features"]:
+            props = feat.get("properties") or {}
+            gname = str(props.get("gnis_name") or "").strip()
+            gnid = str(props.get("gnis_id") or "").strip()
+            fcode = int(props.get("fcode") or 0)
+            if gname in ("", "Fish Creek", "Flat Creek") or not feat.get("geometry"):
+                continue
+            key = (gname, gnid)
+            is_per = fcode in (46006, 55800)
+            is_conn = fcode in connector_fcodes.get(key, set())
+            if not (is_per or is_conn):
+                continue
+            g_utm = project_geom(shapely_shape(feat["geometry"]), to_utm).intersection(clip_utm)
+            lns = _extract_trib_lines(g_utm)
+            if not lns:
+                continue
+            if is_per:
+                trib_per.setdefault(key, []).extend(lns)
+            else:
+                trib_int.setdefault(key, []).extend(lns)
+
+        all_trib_keys = sorted(
+            set(trib_per) | set(trib_int),
+            key=lambda kv: (
+                0 if kv == ("Spring Creek", "01603266") else (1 if kv == ("Nowlin Creek", "01601878") else 2),
+                kv[0],
+                kv[1],
+            ),
+        )
+        for key in all_trib_keys:
+            gname, gnid = key
+            per_lns = trib_per.get(key, [])
+            int_lns = trib_int.get(key, [])
+            all_lns = per_lns + int_lns
+            if not all_lns:
+                continue
+            rmask_all = rasterize_river_mask(all_lns) & active
+            perm_mask = (rasterize_river_mask(per_lns) & active) if per_lns else np.zeros((NROW, NCOL), dtype=bool)
+            # Keep largest connected component and any component with >= 5 cells
+            lbl_t, ncomp_t = label(rmask_all, structure=np.ones((3, 3), dtype=int))
+            if ncomp_t == 0:
+                continue
+            comp_sizes = {cid: int((lbl_t == cid).sum()) for cid in range(1, ncomp_t + 1)}
+            max_sz = max(comp_sizes.values())
+            keep_mask = np.zeros_like(rmask_all)
+            for cid, sz in comp_sizes.items():
+                if sz == max_sz or sz >= 5:
+                    keep_mask |= (lbl_t == cid)
+            rr, cc = np.nonzero(keep_mask)
+            raw_cells = [(int(r), int(c)) for r, c in zip(rr, cc)]
+            if not raw_cells:
+                continue
+
+            lines_u = unary_union(all_lns)
+            ordered, tw_map, clen_map, ch_map = _tree_downstream_thalweg(
+                raw_cells, lines_u, occupied, lambda rc: float(top_m[rc[0], rc[1]])
+            )
+
+            emitted = 0
+            emitted_per = 0
+            emitted_int = 0
+            emitted_tw = []
+            for r, c in ordered:
+                if (r, c) in occupied:
+                    continue
+                is_spring_gid8 = (
+                    key == ("Spring Creek", "01603266")
+                    or (key == ("Nowlin Creek", "01601878") and float(lon_2d[r, c]) < -110.700)
+                )
+                if is_spring_gid8:
+                    gid = 8
+                    bed_d = 0.70
+                    wid = 5.5
+                else:
+                    gid = 9
+                    if bool(perm_mask[r, c]):
+                        bed_d = 0.55
+                        wid = 4.5
+                        emitted_per += 1
+                    else:
+                        bed_d = 0.45
+                        wid = 2.0
+                        emitted_int += 1
+                tw = float(tw_map[(r, c)])
+                rbot = tw - bed_d
+                occupied[(r, c)] = tw
+                emitted += 1
+                emitted_tw.append(tw)
+                rows_out.append([
+                    float(r),
+                    float(c),
+                    float(gid),
+                    round(tw, 3),
+                    round(rbot, 3),
+                    round(float(ch_map[(r, c)]), 5),
+                    round(float(clen_map[(r, c)]), 2),
+                    float(wid),
+                ])
+
+            if emitted > 0:
+                trib_meta[f"{gname} ({gnid})"] = {
+                    "gnis_name": gname,
+                    "gnis_id": gnid,
+                    "emitted_cells": emitted,
+                    "perennial_cells_gid9": emitted_per,
+                    "intermittent_cells_gid9": emitted_int,
+                    "upstream_thalweg_m": round(float(max(emitted_tw)), 2),
+                    "downstream_thalweg_m": round(float(min(emitted_tw)), 2),
+                }
+        river_meta["tributaries"] = trib_meta
+
     riv_cells = np.asarray(rows_out, dtype=np.float64)
     # Verify uniqueness of (row, col)
     rc_pairs = [(int(row[0]), int(row[1])) for row in riv_cells]
@@ -993,10 +1257,12 @@ def build_riv_cells(
 
 def compute_valley_floor_datum(riv_cells: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
     """Compute leak-free smooth valley-floor river datum z_riv_floor and deep basement
-    ceiling z_base_floor (both 490x355 Float32, meters NAVD88) strictly from RIV thalwegs."""
+    ceiling z_base_floor (both 490x355 Float32, meters NAVD88) strictly from mainstem RIV thalwegs (gid <= 7)."""
     riv_mask = np.zeros((NROW, NCOL), dtype=bool)
     riv_z = np.zeros((NROW, NCOL), dtype=np.float64)
     for row in riv_cells:
+        if int(row[2]) > 7:
+            continue
         r, c = int(row[0]), int(row[1])
         riv_mask[r, c] = True
         riv_z[r, c] = float(row[3])
@@ -1025,11 +1291,14 @@ def build_drn_cells(
     lon_2d: np.ndarray,
     lat_2d: np.ndarray,
     from_utm: pyproj.Transformer,
+    geol_idx: np.ndarray,
+    palette: list[dict[str, Any]],
 ) -> tuple[np.ndarray, dict[str, Any]]:
-    """Build two-tier DEM-only topographic drains (DRN) strictly from 10m 3DEP DEM + geology
+    """Build three-tier DEM-only topographic drains (DRN) strictly from 10m 3DEP DEM + geology
     (zero well-head leakage, zero external API calls):
       Tier 1 (drn_type=1, C=100 m^2/d): Incised mountain canyon thalwegs (Priority-Flood D8 acc + TPI_200)
       Tier 2 (drn_type=2, C=  5 m^2/d): Mountain/foothill/butte seepage faces (elev = top_m)
+      Tier 3 (drn_type=3, C=15/50 m^2/d): Valley-floor wetland (Qs) & floodplain land-surface seepage cap (elev = top_m)
     Strictly excludes RIV collar, alluvial valley plains, irrigation, and alluvial-fan MFR toes (<=2120 m).
     Returns drn_cells (N_drn, 5) float64: [row, col, drn_type, elev_m, cond_m2d].
     """
@@ -1172,9 +1441,27 @@ def build_drn_cells(
     for r, c in zip(sr.tolist(), sc.tolist()):
         rows_list.append((float(r), float(c), 2.0, float(top_m[r, c]), 5.0))
 
+    # Tier 3 (M7): Valley-floor wetland (Qs) & floodplain land-surface seepage cap (elev = top_m)
+    # Strictly one-way (q <= 0 only when h > top_m), excludes riv_collar so it never cannibalizes RIV.
+    qs_idxs = [i for i, pe in enumerate(palette) if pe.get("symbol") == "Qs"]
+    is_swamp_qs = np.isin(geol_idx, qs_idxs) if qs_idxs else np.zeros((NROW, NCOL), dtype=bool)
+    is_valley_seep = (
+        active
+        & (~riv_collar)
+        & (~is_canyon)
+        & (~is_seep)
+        & (valley_excl | ((~butte_mask) & (base_zone <= 4) & (top_m <= z_riv_floor + 40.0)))
+    )
+    vr, vc = np.where(is_valley_seep)
+    for r, c in zip(vr.tolist(), vc.tolist()):
+        cond_v = 50.0 if bool(is_swamp_qs[r, c]) else 15.0
+        rows_list.append((float(r), float(c), 3.0, float(top_m[r, c]), cond_v))
+
     drn_cells = np.array(rows_list, dtype=np.float64)
     n_canyon = int(is_canyon.sum())
     n_seep = int(is_seep.sum())
+    n_vseep = int(is_valley_seep.sum())
+    n_qs_seep = int((is_valley_seep & is_swamp_qs).sum())
     drn_meta = {
         "columns": ["row", "col", "drn_type", "elev_m", "cond_m2d"],
         "total_drn_cells": int(len(drn_cells)),
@@ -1182,12 +1469,16 @@ def build_drn_cells(
         "canyon_cond_m2d": 100.0,
         "seepage_face_cells": n_seep,
         "seepage_cond_m2d": 5.0,
+        "valley_seep_cells": n_vseep,
+        "valley_qs_seep_cells": n_qs_seep,
+        "valley_seep_cond_m2d": 15.0,
+        "valley_qs_cond_m2d": 50.0,
         "valley_excluded_active_cells": int((active & valley_excl).sum()),
     }
     print(
         f"[DRN] Built {len(drn_cells):,} DEM topographic drains in {time.monotonic() - t0:.2f}s: "
-        f"canyon_thalweg={n_canyon:,} (C=100 m^2/d), seepage_face={n_seep:,} (C=5 m^2/d), "
-        f"valley_excl={drn_meta['valley_excluded_active_cells']:,}"
+        f"canyon_thalweg={n_canyon:,} (C=100), seepage_face={n_seep:,} (C=5), "
+        f"valley_seep={n_vseep:,} (Qs={n_qs_seep:,} @ C=50, other @ C=15)"
     )
     return drn_cells, drn_meta
 
@@ -1295,15 +1586,24 @@ def build_boundary_masks(
     riv_cells: np.ndarray,
     x_2d: np.ndarray,
     snake_x_row: np.ndarray,
+    z_riv_floor: np.ndarray,
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
     """Build ghb_north, ghb_south, irrig_mask, and jac_apron_mask (all 490x355 bool)."""
-    # GHB North: active alluvial/valley-floor cells along northern boundary (Moose throat, row=0)
+    # GHB North (M7): active low alluvial throat at Moose (row=0, <= z_riv_floor + 40 m)
     ghb_north = np.zeros((NROW, NCOL), dtype=bool)
-    ghb_north[0, :] = active[0, :] & (top_m[0, :] <= 2120.0) & (base_zone[0, :] <= 4)
+    ghb_north[0, :] = (
+        active[0, :]
+        & (base_zone[0, :] <= 4)
+        & (top_m[0, :] <= z_riv_floor[0, :] + 40.0)
+    )
 
-    # GHB South: active valley-floor / canyon cells along southern boundary (Hoback outflow, row=489)
+    # GHB South (M7): active Snake Canyon alluvial floor at Hoback narrows (row=489, Qal floor only)
     ghb_south = np.zeros((NROW, NCOL), dtype=bool)
-    ghb_south[-1, :] = active[-1, :] & (top_m[-1, :] <= 1980.0)
+    ghb_south[-1, :] = (
+        active[-1, :]
+        & (base_zone[-1, :] <= 4)
+        & (top_m[-1, :] <= z_riv_floor[-1, :] + 25.0)
+    )
 
     # Irrigation mask: West Bank / Lake Creek / Snake River floodplain & South Park irrigated meadows
     riv_mask = np.zeros((NROW, NCOL), dtype=bool)
@@ -1406,6 +1706,8 @@ def render_qa_map(
         5: "#ff6b6b",  # flat_creek_upper
         6: "#c1121f",  # flat_creek_lower
         7: "#7209b7",  # hoback
+        8: "#2a9d8f",  # spring_creek
+        9: "#e76f51",  # mountain_tributaries
     }
     for gid, rcol in riv_colors.items():
         sub = riv_cells[riv_cells[:, 2] == gid]
@@ -1542,7 +1844,10 @@ def main() -> int:
     idomain = np.broadcast_to(active[None, :, :], (NLAY, NROW, NCOL)).astype(np.int32).copy()
 
     butte_mask, butte_counts = detect_bedrock_buttes(
-        top_m, base_zone, active, x_2d, y_2d, lon_2d, lat_2d
+        top_m, base_zone, active, x_2d, y_2d, lon_2d, lat_2d, geol_idx=geol_idx, palette=palette
+    )
+    assert not butte_mask[222, 161] and not butte_mask[226, 161], (
+        "Elk Refuge municipal wellfield was erroneously masked into Zone 9 bedrock buttes!"
     )
     b_alluv_m = build_alluvial_thickness(
         DATA_DIR, top_m, base_zone, butte_mask, active, x_2d, y_2d, to_utm
@@ -1552,11 +1857,11 @@ def main() -> int:
     )
     z_riv_floor, z_base_floor = compute_valley_floor_datum(riv_cells)
     ghb_north, ghb_south, irrig_mask, jac_apron_mask = build_boundary_masks(
-        active, top_m, base_zone, butte_mask, lon_2d, lat_2d, riv_cells, x_2d, snake_x_row
+        active, top_m, base_zone, butte_mask, lon_2d, lat_2d, riv_cells, x_2d, snake_x_row, z_riv_floor
     )
     drn_cells, drn_meta = build_drn_cells(
         dem_arr, dem_tr, dem_inv, active, top_m, base_zone, butte_mask, irrig_mask,
-        riv_cells, z_riv_floor, lon_2d, lat_2d, from_utm,
+        riv_cells, z_riv_floor, lon_2d, lat_2d, from_utm, geol_idx, palette,
     )
     botm_m = build_layer_bottoms(top_m, base_zone, b_alluv_m, riv_cells, drn_cells, z_base_floor)
     zone_id = build_zones_3d(

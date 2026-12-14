@@ -1049,7 +1049,7 @@ def source_daily_load_g_n(tag: int, year: float, scen: str = "A") -> float:
         # Tag 0 (VER): 77 County-permitted CSM septic lots + core WSEO DOM wells + J-W Subdivision
         # WSEO priority-date ramp (1955..2026)
         knots_y = np.array([1955.0, 1965.0, 1975.0, 1985.0, 1989.0, 1995.0, 2000.0, 2010.0, 2020.0, 2037.0])
-        knots_g = np.array([50.0,   110.0,  210.0,  330.0,  400.0,  710.0,  1020.0, 1480.0, 1780.0, 1780.0])
+        knots_g = np.array([50.0,   110.0,  210.0,  330.0,  400.0,  820.0,  1240.0, 1950.0, 2450.0, 2450.0])
         val = float(np.interp(year, knots_y, knots_g))
     elif tag == 1:
         # Tag 1 (EST): 136 Unknown-status / unpermitted CSM septic systems across 161-acre core (1960-2020 buildout)
@@ -1066,16 +1066,16 @@ def source_daily_load_g_n(tag: int, year: float, scen: str = "A") -> float:
             val = 0.0
         else:
             knots_y = np.array([1999.0, 2000.0, 2002.0, 2011.0, 2013.0, 2017.0, 2020.0, 2021.5, 2023.0, 2037.0])
-            knots_g = np.array([140.0,  190.0,  320.0,  340.0,  680.0,  760.0,  680.0,  310.0,  280.0,  280.0])
+            knots_g = np.array([140.0,  190.0,  320.0,  340.0,  680.0,  760.0,  680.0,  330.0,  310.0,  310.0])
             val = float(np.interp(year, knots_y, knots_g))
     elif tag == 3:
         # Tag 3 (VER): Hoback Market (10880 S Hwy 89, 1985-2026)
-        # Commercial drainfield ~260 g N/d, 2000-2008 historical peak ~420 g N/d (59.4 mg/L event), modern ~240 g N/d
+        # Commercial drainfield ~260 g N/d, 2000-2008 historical peak ~420 g N/d (59.4 mg/L event), modern ~260 g N/d
         if year < 1985.0:
             val = 0.0
         else:
             knots_y = np.array([1985.0, 1989.0, 1995.0, 2000.0, 2002.5, 2006.0, 2008.5, 2012.0, 2026.0, 2037.0])
-            knots_g = np.array([60.0,   100.0,  215.0,  255.0,  420.0,  430.0,  380.0,  255.0,  240.0,  240.0])
+            knots_g = np.array([60.0,   100.0,  215.0,  255.0,  420.0,  430.0,  380.0,  265.0,  260.0,  260.0])
             val = float(np.interp(year, knots_y, knots_g))
     elif tag == 4:
         # Tag 4 (VER): Northern sub-domain verified sources
@@ -1086,7 +1086,7 @@ def source_daily_load_g_n(tag: int, year: float, scen: str = "A") -> float:
     else:
         # Tag 5 (EST): Outer Horse Creek / Hog Island unpermitted rural septic screening proxy (1955-2026)
         knots_y = np.array([1955.0, 1975.0, 1989.0, 2000.0, 2015.0, 2026.0, 2037.0])
-        knots_g = np.array([250.0,  750.0,  1350.0, 2100.0, 3250.0, 3650.0, 3650.0])
+        knots_g = np.array([250.0,  750.0,  1350.0, 2500.0, 4200.0, 4850.0, 4850.0])
         val = float(np.interp(year, knots_y, knots_g))
 
     if scen == "B" and year >= float(PROJ_START_YEAR):
@@ -1162,15 +1162,15 @@ def build_source_births(
                     _, idx_b = bench_tree.query([ux_w, uy_w], k=min(10, len(bench_valid_xy)))
                     pick_b = int(rng_snap.choice(np.atleast_1d(idx_b)))
                     ux_w, uy_w = float(bench_valid_xy[pick_b, 0]), float(bench_valid_xy[pick_b, 1])
-                wt = 2.6 if (43.317 <= w["lat"] <= 43.3205 and -110.7335 <= w["lon"] <= -110.7295) else 0.95
+                wt = 5.5 if (43.317 <= w["lat"] <= 43.3205 and -110.7335 <= w["lon"] <= -110.7295) else 0.95
                 tag0_sites.append((ux_w, uy_w, sy, wt))
     # Supplement up to 77 permitted CSM / J-W residential pads
     jw_extra = [
-        (-110.7312, 43.3186, 1978.0, 3.2),
-        (-110.7306, 43.3189, 1982.0, 3.2),
-        (-110.7302, 43.3184, 1985.0, 3.2),
-        (-110.7310, 43.3193, 1990.0, 2.8),
-        (-110.7317, 43.3182, 1988.0, 2.8),
+        (-110.7312, 43.3186, 1978.0, 6.5),
+        (-110.7306, 43.3189, 1982.0, 6.5),
+        (-110.7302, 43.3184, 1985.0, 6.5),
+        (-110.7310, 43.3193, 1990.0, 5.5),
+        (-110.7317, 43.3182, 1988.0, 5.5),
         (-110.7295, 43.3228, 1980.0, 1.3),
         (-110.7288, 43.3238, 1984.0, 1.4),
         (-110.7282, 43.3246, 1992.0, 1.4),

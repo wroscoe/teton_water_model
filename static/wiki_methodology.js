@@ -240,37 +240,37 @@ function ensureMethodologyStyles() {
 
 const FALLBACK_CALIBRATION = [
   {
-    study: "Valley 6-Layer 3D Flow Field (M6b Canyon-Drain)",
-    metric: "USGS NWIS head residuals (nested 4 km CV, 25% sealed outer), canyon drains & USGS rivers",
-    model: "4.09 ft sealed 4 km MedAE (4.66 ft all n=163; 12.6 ft RMSE) · 0.00% SS mass error",
-    observed: "163 USGS wells (WSEO n=3,460: 6.39 ft outer / 28.5 ft RMSE); Fish −58.8 / Flat −58.1 cfs",
+    study: "Valley 6-Layer 3D Flow Field (M7 NHD Tributaries)",
+    metric: "De-seasonalized USGS/WSEO heads (nested 4 km CV, 25% sealed outer), 16 NHD L6 creeks & seepage cap",
+    model: "5.63 ft WSEO sealed 4 km MedAE (21.6 ft RMSE) · 5.94 ft USGS outer (10.5 ft RMSE) · 0.00% SS MB",
+    observed: "3,350 WSEO & 163 USGS wells · 9 stream groups (4,368 RIV cells) · 0 flooded B3/C3 flats",
     status: "Calibrated",
   },
   {
     study: "Airport PFAS (50 m 3D RWPT)",
     metric: "2026 shallow peak & 11 USGS-geolocated JAC monitoring wells",
-    model: "264.5 ppt L1 peak · 11/11 wells matched · 37.6 ft/d @ 224.8°",
-    observed: "264.5 ppt native sub-model · USGS SIR 2013-5184 (32–40 ft/d, SSW)",
+    model: "260.0 ppt L1 peak · 11/11 wells matched · 37.7 ft/d @ 226.0°",
+    observed: "260.0 ppt native sub-model · USGS SIR 2013-5184 (32–40 ft/d, SSW)",
     status: "Matches",
   },
   {
     study: "West Bank / Fish Creek N (50 m)",
     metric: "2026 shallow excess peak & 2036 Mitigated reduction",
-    model: "12.188 mg/L L1 excess peak · −41.5% Fish Creek added N · 16,884 kg/yr total GW N",
-    observed: "12.188 mg/L native sub-model · 48.4 cfs Wilson→Crescent H (76.6 cfs total gain)",
+    model: "8.415 mg/L L1 excess peak · −41.2% Fish Creek added N · 22,366 kg/yr total GW N",
+    observed: "8.414 mg/L native sub-model · 41.2 cfs Wilson→Crescent H (86.0 cfs total gain)",
     status: "Matches",
   },
   {
     study: "South Park Nitrate & NH₃ (50 m)",
     metric: "2026 shallow / well-screen NO₃-N & NH₃-N peaks (Pub Place / WWTP lagoons)",
-    model: "22.64 / 14.96 mg/L NO₃-N (L1/WS) · 2.63 / 1.67 mg/L NH₃-N (L1/WS)",
-    observed: "Pub Place 14.8 mg/L raw (mod 14.25) · O Bar B 6.1 (6.00) · Valley View 6.4 (5.98)",
+    model: "19.47 / 12.52 mg/L NO₃-N (L1/WS) · 4.87 / 3.06 mg/L NH₃-N (L1/WS)",
+    observed: "Pub Place 14.8 mg/L raw (mod 13.76) · O Bar B 6.1 (7.58) · Valley View 6.4 (7.32) · Old West 4.24 (3.50)",
     status: "Peak Preserved",
   },
   {
     study: "Hoback Junction Nitrate (25 m)",
     metric: "161-acre CSM core (shallow / well-screen excess), J-W Subdiv., Market/RV & 2036 WWTP",
-    model: "19.62 mg/L native L1 (19.62 fused) / 14.47 WS · documented 13.91 · J-W 9.38 · 2036 sewer −90%",
+    model: "20.62 mg/L native L1 (20.62 fused) / 14.41 WS · documented 16.33 · J-W 7.93 · 2036 sewer −90%",
     observed: "WDEQ Dec 2024 CSM (10.1–19.6 mg/L) · J-W 10.4 mg/L · Hoback Market 59.4 (2004)",
     status: "Peak Preserved",
   },
@@ -378,10 +378,10 @@ function normalizeCalibrationRows(summaryData) {
   if (cp && typeof cp === "object") {
     const rows = [
       {
-        study: "Valley 6-Layer 3D Flow Field (M6b Canyon-Drain)",
-        metric: "USGS NWIS head residuals (nested 4 km CV, 25% sealed outer), canyon drains & USGS rivers",
-        model: "4.09 ft sealed 4 km MedAE (4.66 ft all n=163; 12.6 ft RMSE) · 0.00% SS mass error",
-        observed: "163 USGS wells (WSEO n=3,460: 6.39 ft outer / 28.5 ft RMSE); Fish −58.8 / Flat −58.1 cfs",
+        study: "Valley 6-Layer 3D Flow Field (M7 NHD Tributaries)",
+        metric: "De-seasonalized USGS/WSEO heads (nested 4 km CV, 25% sealed outer), 16 NHD L6 creeks & seepage cap",
+        model: "5.63 ft WSEO sealed 4 km MedAE (21.6 ft RMSE) · 5.94 ft USGS outer (10.5 ft RMSE) · 0.00% SS MB",
+        observed: "3,350 WSEO & 163 USGS wells · 9 stream groups (4,368 RIV cells) · 0 flooded B3/C3 flats",
         status: "Calibrated",
       },
     ];
@@ -800,7 +800,7 @@ export function renderWikiMethodologyPage(
               </tr>
               <tr>
                 <td class="num"><strong>1996–2026</strong></td>
-                <td>Calibrated 6-layer 3D M6b canyon-drain flow field (4.66 ft all USGS MedAE / 4.09 ft sealed 4 km; 92,417 DEM drains &amp; USGS-bounded rivers) + live USGS gauges</td>
+                <td>Calibrated 6-layer 3D M7 flow field (5.63 ft WSEO / 5.94 ft USGS sealed 4 km MedAE; 4,368 mainstem + 16 NHD L6 tributary RIV cells; 117,959 DEM drains incl. valley seepage cap) + live USGS gauges</td>
                 <td>Full WDEQ LUST/VRP/UIC/WYPDES registries, 43 valley WQP nitrate stations, 11/11 JAC PFAS wells, 5 high-res (10–50 m) nested sub-models (incl. 25 m Hoback Junction NO₃-N), and 5–10 m site-scale benzene Domenico plumes</td>
                 <td><span class="meth-tier-pill meth-tier-pass">High / Calibrated</span></td>
               </tr>

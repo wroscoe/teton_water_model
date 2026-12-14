@@ -78,6 +78,8 @@ RIV_GROUP_NAMES: dict[int, str] = {
     5: "flat_creek_upper",
     6: "flat_creek_lower",
     7: "hoback",
+    8: "spring_creek",
+    9: "mountain_tributaries",
 }
 
 RIV_GROUP_GAUGE: dict[int, str] = {
@@ -88,6 +90,8 @@ RIV_GROUP_GAUGE: dict[int, str] = {
     5: "13018350",
     6: "13018350",
     7: "13019500",
+    8: "13016450",
+    9: "13015000",
 }
 
 # Snake River gage anchor chainage fractions from grid_3d_meta.json
@@ -112,7 +116,7 @@ PARAM_SPEC: list[tuple[str, float, float, bool]] = [
     ("k1", 240.0, 540.0, True),            # Zone 1: Coarse Snake River Alluvium (m/d)
     ("k2", 140.0, 320.0, True),            # Zone 2: Floodplain / Overbank Alluvium (m/d)
     ("k3", 70.0, 180.0, True),             # Zone 3: Alluvial Fan & Terrace Gravel (m/d)
-    ("k4", 20.0, 90.0, True),              # Zone 4: Glacial Drift, Moraine & Loess (m/d)
+    ("k4", 3.0, 35.0, True),               # Zone 4: Glacial Drift, Moraine & Loess (m/d; M7 true till range)
     ("k5", 1.5, 12.0, True),               # Zone 5: Colluvium / Tertiary Basin Fill (m/d)
     ("k6", 0.01, 0.25, True),              # Zone 6: Fractured Mountain Bedrock (m/d; M6 physical range)
     ("k7", 440.0, 860.0, True),            # Zone 7: JAC Pinedale Outwash L2 (Wright 2013: 365-884 m/d)
@@ -124,14 +128,17 @@ PARAM_SPEC: list[tuple[str, float, float, bool]] = [
     ("c_snake_upper", 0.12, 1.40, True),   # RIV C_mult: snake_upper (Moose -> Wilson Bridge)
     ("c_snake_lower", 0.25, 3.00, True),   # RIV C_mult: snake_lower (Wilson Bridge -> Hoback)
     ("c_fish_creek", 0.08, 2.50, True),    # RIV C_mult: fish_creek (bounded to empirical winter baseflow)
-    ("c_flat_creek", 0.08, 2.50, True),    # RIV C_mult: flat_creek_lower (upper = 0.20x)
-    ("c_gros_ventre", 0.15, 2.20, True),   # RIV C_mult: gros_ventre upper Kelly-JAC fan (ch<=0.66)
-    ("c_hoback", 0.40, 2.50, True),        # RIV C_mult: hoback
-    ("rch_base", 0.00018, 0.00070, True),  # Valley floor base recharge (m/d)
-    ("orog_boost", 0.0, 1.0, False),       # Orographic mountain-front recharge factor
-    ("irrig_rate", 0.0012, 0.0045, True),  # Peak irrigation seepage rate on irrig_mask (m/d)
-    ("depth0_su", 0.45, 2.20, False),      # Snake Upper mean water surface offset above thalweg (m)
-    ("depth0_fl", -0.58, -0.20, False),    # Flat Creek Lower incised channel offset (m)
+    ("c_flat_creek", 0.08, 2.50, True),        # RIV C_mult: flat_creek_lower (gaining Refuge -> South Park)
+    ("c_flat_creek_upper", 0.35, 1.80, True),  # RIV C_mult: flat_creek_upper (D2 losing fan)
+    ("c_gros_ventre", 0.15, 2.20, True),       # RIV C_mult: gros_ventre upper Kelly-JAC fan (ch<=0.48)
+    ("c_hoback", 0.40, 2.50, True),            # RIV C_mult: hoback
+    ("c_spring_creek", 0.25, 2.20, True),      # RIV C_mult: spring_creek + Refuge Nowlin (gid=8)
+    ("c_mountain_tribs", 0.50, 3.00, True),    # RIV C_mult: NHD L6 mountain/fan tributaries (gid=9)
+    ("rch_base", 0.00018, 0.00070, True),      # Valley floor base recharge (m/d)
+    ("orog_boost", 0.0, 1.0, False),           # Orographic mountain-front recharge factor
+    ("irrig_rate", 0.0012, 0.0045, True),      # Peak irrigation seepage rate on irrig_mask (m/d)
+    ("depth0_su", 0.65, 1.35, False),          # Snake Upper mean water surface offset above thalweg (m)
+    ("depth0_fl", -0.58, -0.20, False),        # Flat Creek Lower incised channel offset (m)
 ]
 
 # Physical pumping / injection wells (exact WSEO / TVWSD coordinates)
@@ -248,7 +255,8 @@ def load_static_context() -> dict[str, Any]:
     for r, c in zip(*np.where(ghb_north)):
         ri, ci = int(r), int(c)
         t_el = float(top[ri, ci])
-        h_n = min(t_el - 5.0, snake_n_stage + 0.12 * max(0.0, t_el - snake_n_stage))
+        # Gentle terrace rise above Moose river stage; never clamp below snake_n_stage on floodplain
+        h_n = snake_n_stage + 0.08 * max(0.0, t_el - snake_n_stage)
         h_n = max(h_n, float(botm[5, ri, ci]) + 2.0)
         ghb_n_cells.append((ri, ci, float(h_n)))
 
@@ -256,7 +264,8 @@ def load_static_context() -> dict[str, Any]:
     for r, c in zip(*np.where(ghb_south)):
         ri, ci = int(r), int(c)
         t_el = float(top[ri, ci])
-        h_s = min(t_el - 4.0, snake_s_stage + 0.12 * max(0.0, t_el - snake_s_stage))
+        # Outflow throat anchored smoothly at snake_s_stage (zero losing cliff beneath RIV)
+        h_s = snake_s_stage + 0.08 * max(0.0, t_el - snake_s_stage)
         h_s = max(h_s, float(botm[5, ri, ci]) + 2.0)
         ghb_s_cells.append((ri, ci, float(h_s)))
 
@@ -382,7 +391,10 @@ def load_static_context() -> dict[str, Any]:
     # top <= 2120 m) so canyon DRN cells never short-circuit alluvial-fan MFR or create artesian mounds.
     drn_2d_mask = np.zeros((nrow, ncol), dtype=bool)
     if len(drn_valid_arr) > 0:
-        drn_2d_mask[drn_valid_arr[:, 0].astype(int), drn_valid_arr[:, 1].astype(int)] = True
+        # Restrict MFR exclusion strictly to mountain canyon/seep drains (drn_type <= 2), NOT valley seepage cap (3)
+        mtn_drn = drn_valid_arr[drn_valid_arr[:, 2] <= 2.0]
+        if len(mtn_drn) > 0:
+            drn_2d_mask[mtn_drn[:, 0].astype(int), mtn_drn[:, 1].astype(int)] = True
     teton_pass_mfr_mask = (
         act2d & (~drn_2d_mask) & (lon_grid <= -110.8755) & (lat_grid >= 43.475) & (lat_grid <= 43.535)
         & (top <= 2120.0) & (zone[0] <= 4)
@@ -462,7 +474,8 @@ def params_dict_from_vec(vec: np.ndarray) -> dict[str, float]:
 def vec_from_params_dict(p: dict[str, float]) -> np.ndarray:
     vec = np.empty(len(PARAM_SPEC), dtype=np.float64)
     for i, (name, lo, hi, is_log) in enumerate(PARAM_SPEC):
-        v = float(np.clip(p[name], lo, hi))
+        raw_v = p.get(name, math.sqrt(lo * hi) if is_log else 0.5 * (lo + hi))
+        v = float(np.clip(raw_v, lo, hi))
         if is_log:
             vec[i] = (math.log(v) - math.log(lo)) / (math.log(hi) - math.log(lo))
         else:
@@ -498,12 +511,18 @@ def build_kh_kv(ctx: dict[str, Any], p: dict[str, float]) -> tuple[np.ndarray, n
     kh[0] = np.where(zone[0] == 7, kh[0] * k7_l1, kh[0])
     kh[2] = np.where(zone[2] == 7, kh[2] * k7_m, np.where(np.isin(zone[2], [1, 2, 3, 8]), kh[2] * 0.90, kh[2]))
     kh[3] = np.where(zone[3] == 7, kh[3] * (0.50 * k7_m), np.where(np.isin(zone[3], [1, 2, 3, 8]), kh[3] * 0.75, kh[3]))
+    # M7: L5 inherited coarse valley alluvium compaction (0.55x); belt-and-suspenders guard on Zone 7
+    kh[4] = np.where(zone[4] == 7, kh[4] * (0.25 * k7_m), np.where(np.isin(zone[4], [1, 2, 3, 4, 8]), kh[4] * 0.55, kh[4]))
 
-    # M6 mountain bedrock overburden depth decay (fractured weathered upper rock -> tight deep basement)
-    # and Zone 5 mountain-slope attenuation so shallow colluvium sustains foothill water tables.
+    # M6/M7 mountain bedrock overburden depth decay (fractured weathered upper rock -> tight deep basement),
+    # Zone 4 upland glacial-moraine slope attenuation (>60 m above floor, e.g. D3 moraines at +150..+500 m),
+    # and Zone 5 mountain-slope attenuation.
     z6_depth_mult = (1.5, 1.5, 1.0, 1.0, 0.40, 0.15)
     for k_i, mult_i in enumerate(z6_depth_mult):
         kh[k_i] = np.where(zone[k_i] == 6, kh[k_i] * mult_i, kh[k_i])
+    z4_slope = ctx["top"] > (ctx["z_riv_floor"] + 60.0)
+    for k_i in range(4):
+        kh[k_i] = np.where(z4_slope & (zone[k_i] == 4), kh[k_i] * 0.25, kh[k_i])
     mtn_slope = ctx["top"] > (ctx["z_riv_floor"] + 60.0)
     for k_i in (0, 1):
         kh[k_i] = np.where(mtn_slope & (zone[k_i] == 5), kh[k_i] * 0.25, kh[k_i])
@@ -523,18 +542,22 @@ def build_riv_spd_for_period(
         2: p["c_snake_lower"],
         3: p["c_gros_ventre"],
         4: p["c_fish_creek"],
-        5: 0.20 * p["c_flat_creek"],
+        5: p.get("c_flat_creek_upper", 1.45 * p["c_flat_creek"]),
         6: p["c_flat_creek"],
         7: p["c_hoback"],
+        8: p.get("c_spring_creek", 0.85),
+        9: p.get("c_mountain_tribs", 1.80),
     }
     depth0_map = {
         1: p["depth0_su"],  # Snake Upper raised cobble channel
         2: 0.0,             # Snake Lower
         3: 0.25,            # Gros Ventre braided fan
         4: -0.10,           # Fish Creek upper reach (Wilson reach incised to -0.45 m below lat 43.54)
-        5: 0.20,            # Flat Creek Upper (Elk Refuge losing)
-        6: p["depth0_fl"],  # Flat Creek Lower (incised 10 m spring channel)
+        5: 0.25,            # Flat Creek Upper (canyon & upper losing fan above Refuge springs lat 43.542)
+        6: p["depth0_fl"],  # Flat Creek Lower (National Elk Refuge -> Town of Jackson -> South Park gaining channel)
         7: -0.25,           # Hoback River canyon/fan
+        8: -0.35,           # Spring Creek & Elk Refuge Nowlin Creek incised spring channels
+        9: 0.25,            # NHD L6 mountain & alluvial-fan tributaries
     }
     k_bed = 1.0  # m/d baseline riverbed K / bed_thick_m (1.0 m)
 
@@ -570,8 +593,12 @@ def build_riv_spd_for_period(
             anom = a_fish
         elif gid in (5, 6):
             anom = a_flat
-        else:
+        elif gid == 7:
             anom = a_hob
+        elif gid == 8:
+            anom = 0.65 * a_fish
+        else:
+            anom = 0.55 * a_gv
 
         d0 = depth0_map[gid]
         if gid == 4 and float(ctx["lat_grid"][r, c]) < 43.540:
@@ -594,8 +621,8 @@ def build_ghb_spd_for_period(
     idom = ctx["idomain"]
     thick = ctx["thick"]
     riv_set = ctx["riv_set"]
-    dn = 0.6 * float(stage_anom["13013650"]) if stage_anom is not None else 0.0
-    ds = 0.6 * float(stage_anom["13018750"]) if stage_anom is not None else 0.0
+    dn = 0.85 * float(stage_anom["13013650"]) if stage_anom is not None else 0.0
+    ds = 0.85 * float(stage_anom["13018750"]) if stage_anom is not None else 0.0
 
     spd: list[tuple[tuple[int, int, int], float, float]] = []
     for r, c, h0 in ctx["ghb_n_cells"]:
@@ -657,12 +684,11 @@ def build_rch_array(
     act2d = ctx["act2d"]
     base_field = p["rch_base"] * (1.0 + p["orog_boost"] * ctx["elev_norm"])
     rch = np.where(act2d, base_field * rch_mult, 0.0)
-    rch = np.where(ctx["zone6_rch_mask"], rch * 0.65, rch)
+    rch = np.where(ctx["zone6_rch_mask"], rch * 0.85, rch)
     rch = np.where(ctx["butte_rch_mask"], rch * 0.25, rch)
-    # Mountain-front recharge on ungaged DRN-free alluvial fan toes (volume-preserving M6 rates,
-    # scaled seasonally by snowmelt rch_mult: ~118 cfs Teton Pass/Trail Ck + ~70 cfs Cache Creek fan)
-    rch = np.where(ctx["teton_pass_mfr_mask"], rch + 0.0350 * rch_mult, rch)
-    rch = np.where(ctx["cache_creek_mfr_mask"], rch + 0.0260 * rch_mult, rch)
+    # M7 Tier-2: Teton Pass represented directly via Trail/Mosquito NHD L6 RIV;
+    # keep modest diffuse hillside snowmelt fan runoff (~10.6 cfs) on Cache Creek fan
+    rch = np.where(ctx["cache_creek_mfr_mask"], rch + 0.0050 * rch_mult, rch)
     if irrig_mult > 0.0:
         rch = np.where(act2d & ctx["irrig_mask"], rch + p["irrig_rate"] * irrig_mult, rch)
     return rch
@@ -792,7 +818,7 @@ def evaluate_steady_state_metrics(
 
     # Per-stream RIV budgets (+ = losing into aquifer, - = gaining from aquifer)
     riv_bud = cbc.get_data(text="RIV")[0]
-    q_by_grp_m3d = {g: 0.0 for g in range(1, 8)}
+    q_by_grp_m3d = {g: 0.0 for g in sorted(RIV_GROUP_NAMES)}
     grp_map = ctx["riv_grp_map"]
     for rec in riv_bud:
         node = int(rec["node"]) - 1
@@ -801,7 +827,7 @@ def evaluate_steady_state_metrics(
         g = grp_map.get((r, c))
         if g is not None:
             q_by_grp_m3d[g] += float(rec["q"])
-    q_by_stream_cfs = {RIV_GROUP_NAMES[g]: round(q_by_grp_m3d[g] * M3D_TO_CFS, 2) for g in range(1, 8)}
+    q_by_stream_cfs = {RIV_GROUP_NAMES[g]: round(q_by_grp_m3d[g] * M3D_TO_CFS, 2) for g in sorted(RIV_GROUP_NAMES)}
 
     # Head residuals (strictly Dev 75% 4 km blocks for calibration loss; outer 25% reported only)
     usgs_err, usgs_signed, usgs_dev_err = [], [], []
@@ -873,12 +899,16 @@ def evaluate_steady_state_metrics(
         + 20.0 * max(0.0, 26.0 - jac_vel_ft_d)
         + 20.0 * max(0.0, jac_vel_ft_d - 64.0)
         + (75.0 + 0.6 * (15.0 - q_su) if q_su < 15.0 else 0.0)
+        + (0.8 * max(0.0, q_su - 45.0))
         + (50.0 + 0.4 * (q_sl + 30.0) if q_sl > -30.0 else 0.0)
         + (50.0 + 0.5 * (q_fc + 15.0) if q_fc > -15.0 else 0.0)
-        + (55.0 + 0.8 * (q_fl + 5.0) if q_fl > -5.0 else 0.0)
+        + (55.0 + 0.8 * (q_fl + 35.0) if q_fl > -35.0 else 0.0)
+        + (1.2 * max(0.0, -q_fl - 65.0))
+        + (1.2 * max(0.0, -q_fu - 8.0))
+        + (0.5 * max(0.0, q_fu - 35.0))
         # Empirical USGS winter/baseflow upper bounds (prevent 3-5x creek over-drainage)
         + (1.2 * max(0.0, -q_fc - 75.0))
-        + (1.2 * max(0.0, -q_flat_tot - 60.0))
+        + (1.2 * max(0.0, -q_flat_tot - 65.0))
         + (0.5 * max(0.0, -q_sl - 260.0))
         + (0.4 * max(0.0, 70.0 - q_gv) + 0.4 * max(0.0, q_gv - 160.0))
         + 35.0 * max(0.0, -110.794 - streamline_25yr["yr5"]["lon"]) * 100.0
@@ -1738,7 +1768,7 @@ def export_flow_field_bin(ctx: dict[str, Any], gwf_res: dict[str, Any]) -> dict[
     mf_gaining_cells = int(((stream_u8 > 0) & np.isin(stream_u8, [1, 2, 3, 4, 5, 7]) & (q_riv_near < 0)).sum())
     mf_total_gaining_cells = int(((stream_u8 > 0) & np.isin(stream_u8, [1, 2, 3, 4, 5, 7])).sum())
     stream_u8[~active] = 0
-    stream_cell_counts = {str(code): int((stream_u8 == code).sum()) for code in range(9)}
+    stream_cell_counts = {str(code): int((stream_u8 == code).sum()) for code in range(10)}
 
     # Quantize exact binary layers (identical dtypes & scales to build_flow_field.py)
     vx_i16 = np.where(active, np.clip(np.rint(vx_m * 100.0), -32767, 32767), 0).astype("<i2")

@@ -1574,7 +1574,7 @@ export function renderHowItWorksPage(
                 <td><strong>3. 2D Transmissivity-Weighted Field</strong><br><span class="micro-note">Capture zones &amp; spill lab</span></td>
                 <td>2D flow readout, Point-Source Lab, and fallback capture-zone tracking</td>
                 <td>Transmissivity-weighted average of Layers 1–3 pore velocity (falling back to Layers 4–6 where shallow terraces are dry).</td>
-                <td><strong>Explicit display cap &amp; canyon drains:</strong> Speeds above <code>65 ft/d</code> are softly capped toward <code>85 ft/d</code>; active gaining DEM canyon drains (2,255 Code 9 cells) terminate side-canyon tracks at local mountain creeks rather than letting them cross valleys.</td>
+                <td><strong>Explicit display cap &amp; tributary/canyon drains:</strong> Speeds above <code>65 ft/d</code> are softly capped toward <code>85 ft/d</code>; active gaining DEM canyon drains (3,553 cells) plus gaining NHD Layer 6 tributary cells (874 cells; 4,427 Code 9 cells total) terminate side-canyon and tributary tracks at local mountain creeks rather than letting them cross valleys.</td>
               </tr>
             </tbody>
           </table>
@@ -1583,21 +1583,23 @@ export function renderHowItWorksPage(
         <h4 style="margin:16px 0 8px 0;font-size:13.5px;color:var(--ink);">Stream-Aquifer Exchange Budget &amp; Backward Capture-Zone Tracking</h4>
         <div class="hiw-two-col">
           <div class="hiw-card">
-            <p class="hiw-card-kicker">Modeled Steady-State River Exchange (M6b USGS-Bounded Budget)</p>
-            <h4>Losing (+) vs. Gaining (&minus;) Reaches</h4>
+            <p class="hiw-card-kicker">Modeled Steady-State River &amp; Tributary Exchange (M7 USGS-Bounded Budget)</p>
+            <h4>Losing (+) vs. Gaining (&minus;) Reaches (9 Stream Groups, 4,368 RIV Cells)</h4>
             <div class="hiw-table-wrap" style="margin:6px 0 4px 0;">
               <table class="data-table num" style="font-size:11.8px;">
                 <thead>
                   <tr><th>River / Creek Reach</th><th>Net Flux (cfs)</th><th>Dominant Regime</th></tr>
                 </thead>
                 <tbody>
-                  <tr><td>Gros Ventre River</td><td>+102.5 cfs</td><td>Losing (recharges fan)</td></tr>
-                  <tr><td>Upper Snake (Moose–Wilson)</td><td>+22.6 cfs</td><td>Losing (river &rarr; gravel)</td></tr>
-                  <tr><td>Lower Snake (Wilson–Hoback)</td><td>&minus;258.0 cfs</td><td>Strongly gaining</td></tr>
-                  <tr><td>Fish Creek (West Bank)</td><td>&minus;58.8 cfs</td><td>Gaining (USGS-bounded)</td></tr>
-                  <tr><td>Upper Flat Creek</td><td>&minus;50.1 cfs</td><td>Net gaining (mixed cells)</td></tr>
+                  <tr><td>Gros Ventre River</td><td>+130.0 cfs</td><td>Losing (recharges Kelly fan)</td></tr>
+                  <tr><td>Mountain Tributaries (14 NHD L6 creeks)</td><td>+80.0 cfs</td><td>Net losing (alluvial-fan recharge)</td></tr>
+                  <tr><td>Upper Snake (Moose–Wilson)</td><td>+42.9 cfs</td><td>Losing (river &rarr; gravel)</td></tr>
+                  <tr><td>Upper Flat Creek (Elk Refuge fan)</td><td>+8.0 cfs</td><td>Losing (perched fan above springs)</td></tr>
+                  <tr><td>Lower Snake (Wilson–Hoback)</td><td>&minus;260.6 cfs</td><td>Strongly gaining</td></tr>
+                  <tr><td>Fish Creek (West Bank)</td><td>&minus;72.3 cfs</td><td>Gaining (USGS-bounded)</td></tr>
+                  <tr><td>Lower Flat Creek (Refuge–Jackson–SP)</td><td>&minus;60.3 cfs</td><td>Gaining (spring head &rarr; SP)</td></tr>
+                  <tr><td>Spring Creek &amp; Refuge Nowlin Creek</td><td>&minus;29.5 cfs</td><td>Gaining (valley spring creeks)</td></tr>
                   <tr><td>Hoback River</td><td>&minus;8.8 cfs</td><td>Gaining</td></tr>
-                  <tr><td>Lower Flat Creek (Jackson–SP)</td><td>&minus;8.0 cfs</td><td>Gaining</td></tr>
                 </tbody>
               </table>
             </div>
@@ -1978,35 +1980,35 @@ export function renderHowItWorksPage(
             <tbody>
               <tr>
                 <td><strong>USGS NWIS Wells — All (n = 163)</strong></td>
-                <td>9.55 ft</td>
-                <td><strong>4.66 ft</strong></td>
-                <td>7.61 ft</td>
-                <td>12.59 ft</td>
-                <td>&minus;2.98 ft</td>
+                <td>10.52 ft</td>
+                <td><strong>5.00 ft</strong></td>
+                <td>8.13 ft</td>
+                <td>12.57 ft</td>
+                <td>&minus;5.02 ft</td>
               </tr>
               <tr>
                 <td><strong>USGS NWIS Wells — Sealed 4 km Outer Holdout (n = 23)</strong></td>
+                <td>6.46 ft</td>
+                <td><strong>5.94 ft</strong></td>
                 <td>7.18 ft</td>
-                <td><strong>4.09 ft</strong></td>
-                <td>7.38 ft</td>
-                <td>11.69 ft</td>
-                <td>&minus;0.61 ft</td>
+                <td>10.54 ft</td>
+                <td>&minus;4.12 ft</td>
               </tr>
               <tr>
-                <td><strong>WSEO Permitted Wells — All (n = 3,460)</strong></td>
-                <td>9.35 ft</td>
-                <td><strong>6.79 ft</strong></td>
-                <td>14.84 ft</td>
-                <td>32.81 ft</td>
-                <td>&minus;4.63 ft</td>
+                <td><strong>WSEO Permitted Wells — All (n = 3,350)</strong></td>
+                <td>7.31 ft</td>
+                <td><strong>6.06 ft</strong></td>
+                <td>10.50 ft</td>
+                <td>17.98 ft</td>
+                <td>&minus;1.75 ft</td>
               </tr>
               <tr>
-                <td><strong>WSEO Permitted Wells — Sealed 4 km Outer Holdout (n = 644)</strong></td>
-                <td>7.70 ft</td>
-                <td><strong>6.39 ft</strong></td>
-                <td>13.80 ft</td>
-                <td>28.51 ft</td>
-                <td>&minus;1.88 ft</td>
+                <td><strong>WSEO Permitted Wells — Sealed 4 km Outer Holdout (n = 639)</strong></td>
+                <td>5.94 ft</td>
+                <td><strong>5.63 ft</strong></td>
+                <td>11.32 ft</td>
+                <td>21.64 ft</td>
+                <td>&minus;0.35 ft</td>
               </tr>
             </tbody>
           </table>
@@ -2033,7 +2035,7 @@ export function renderHowItWorksPage(
               <tr>
                 <td><strong>JAC Airport Gradient &amp; Velocity (JH-1 &rarr; JH-3)</strong></td>
                 <td>USGS SIR 2013-5184 (32–40 ft/d, SSW)</td>
-                <td>Grad <strong>0.00677</strong> · L2 vel <strong>37.6 ft/d</strong> · Azimuth <strong>224.8&deg;</strong></td>
+                <td>Grad <strong>0.00680</strong> · L2 vel <strong>37.7 ft/d</strong> · Azimuth <strong>226.0&deg;</strong></td>
                 <td><span class="hiw-pill hiw-pill-pass">Calibrated</span></td>
               </tr>
               <tr>
@@ -2112,21 +2114,21 @@ export function renderHowItWorksPage(
               <div class="hiw-cal-col">
                 <h5>Observed vs. Modeled Benchmarks</h5>
                 <p>
-                  <strong>Fish Creek (50 m, 7 USGS wells):</strong> A-R1D-W1 (obs med 0.32 / max 4.3 mg/L vs. mod 0.35),
-                  A-Wck-W1 (0.33 vs. 0.55), Wilson-NE (0.38 vs. 0.56), TetonPines-N (0.23 vs. 0.33), plus M6b load budget
-                  (16,884 kg/yr total; 7,299 kg/yr added; 48.4 cfs Wilson&rarr;Crescent H / 76.6 cfs total gain; 2026 excess peak 12.19 mg/L).<br>
+                  <strong>Fish Creek (50 m, 7 USGS wells):</strong> A-R1D-W1 (obs med 0.32 / max 4.3 mg/L vs. mod 0.43),
+                  A-Wck-W1 (0.33 vs. 0.45), Wilson-NE (0.38 vs. 0.38), TetonPines-N (0.23 vs. 0.22), plus M7 load budget
+                  (22,366 kg/yr total; 11,607 kg/yr added; 41.2 cfs Wilson&rarr;Crescent H / 86.0 cfs total gain; 2026 excess peak 8.41 mg/L).<br>
                   <strong>South Park (50 m):</strong> Untreated raw groundwater at <strong>Pub Place</strong> (1995: 2.45 &rarr;
-                  Mar 2024: 14.8 mg/L vs. mod 14.21 cal / 14.40 in 2026; note Pub Place installed tap treatment reducing finished
-                  water to 3.3 mg/L by Aug 2025), <strong>O Bar B</strong> (6.1 vs. 7.53 cal / 7.50 in 2026), <strong>Valley View</strong>
-                  (6.4 vs. 6.04 cal / 6.16 in 2026), <strong>Old West Cabins</strong> (4.24 vs. 2.80 — sub-grid averaging over the regional R=55 m &times; 12 m sampling cylinder at the 1.25 kg N/d parcel ceiling),
-                  <strong>USGS-432730110474601</strong> (3.5 mg/L stormwater grab vs. 0.05 mod — uncaptured urban spike),
-                  and sewered <strong>Rafter J control</strong> (0.2 vs. 0.12 mg/L). 2026 peak 20.47 L1 / 14.56 well-screen mg/L.<br>
+                  Mar 2024: 14.8 mg/L vs. mod 13.76 cal / 14.38 in 2026; note Pub Place installed tap treatment reducing finished
+                  water to 3.3 mg/L by Aug 2025), <strong>O Bar B</strong> (6.1 vs. 7.86 cal / 7.58 in 2026), <strong>Valley View</strong>
+                  (6.4 vs. 6.51 cal / 7.32 in 2026), <strong>Old West Cabins</strong> (4.24 vs. 3.50 — inside the 2.5–5.5 mg/L benchmark at the 1.25 kg N/d parcel ceiling),
+                  <strong>USGS-432730110474601</strong> (3.5 mg/L stormwater grab vs. 0.07 mod — uncaptured urban spike),
+                  and sewered <strong>Rafter J control</strong> (0.2 vs. 0.17 mg/L). 2026 peak 19.47 L1 / 12.51 well-screen mg/L.<br>
                   <strong>Hoback Junction (25 m, fractured shale):</strong> 8–12 m gravel bench over Cretaceous Aspen &amp;
-                  Bear River Shales (K = 2.2–4.6 m/d, n<sub>e</sub> = 0.055–0.070, westward 265&deg; flow). Native 25 m excess
+                  Bear River Shales (K = 2.2–4.6 m/d, n<sub>e</sub> = 0.055–0.070, westward 263&deg; flow). Native 25 m excess
                   peak <strong>${esc(hbNativeL1)} mg/L</strong> L1 (<strong>${esc(hbFusedL1)} mg/L</strong> on the 100 m valley display;
                   <strong>${esc(hbWs)} mg/L</strong> well-screen; documented sources only ${esc(hbVerL1)} mg/L) vs. WDEQ CSM 10.1–19.6 mg/L;
-                  J-W Subdiv. 7.95 vs. 10.4 mg/L; Horse Creek / Hog Island 2.3–5.7 vs. 2.3–6.9 mg/L; 2036 sewer scenario drops
-                  core peak ~90% to ~1.9 mg/L.
+                  J-W Subdiv. 7.93 vs. 10.4 mg/L; Horse Creek / Hog Island 2.1–5.5 vs. 2.3–6.9 mg/L; 2036 sewer scenario drops
+                  core peak ~90% to ~2.0 mg/L.
                 </p>
               </div>
               <div class="hiw-cal-col">

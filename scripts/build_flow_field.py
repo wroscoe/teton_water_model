@@ -165,16 +165,15 @@ CLASS1_SYMBOLS = {
     "Water", "water", "H2O",
 }
 CLASS2_SYMBOLS = {
-    "Qfp", "Qfp1", "Qfp2", "fp",
+    "Qfp", "Qfp1", "Qfp2", "fp", "Qs",
 }
 CLASS3_SYMBOLS = {
-    "Qf", "Qtg", "Qt", "Qfg",
+    "Qf", "Qtg", "Qt", "Qfg", "Qbog", "Qbrm", "Qbro", "Qjlo",
     "ta", "t", "td", "tda", "f", "fa", "fc", "fs", "fsa", "fdsa", "af", "afs", "b",
 }
 CLASS4_SYMBOLS = {
     "Qg", "Qg2", "Qg3", "Qg4", "Qg2+Qc", "Qgt", "QTg", "QTgd", "Tg1",
-    "Ql", "Qlb", "Qs", "Qwl", "Qtr",
-    "Qbog", "Qbrm", "Qbro", "Qjlo",
+    "Ql", "Qlb", "Qwl", "Qtr",
     "g", "gm", "gl", "m", "gbl", "gc", "ge", "gh", "gp",
     "gG", "gGr", "grG", "grR", "Ggsc", "Ggrc", "qrR", "erR", "Ice",
 }
@@ -1179,8 +1178,8 @@ def build_stream_capture_layer(
     sc[m_snake & (lats_2d >= 43.425) & (lats_2d < 43.498)] = 7
     sc[m_snake & (lats_2d < 43.425)] = 4
 
-    # Flat Creek
-    flat_gaining = (lats_2d <= 43.505) & (lons_2d <= -110.745)
+    # Flat Creek (gaining perennial Refuge springs -> Town of Jackson -> South Park below lat 43.542)
+    flat_gaining = (lats_2d <= 43.542) & (lons_2d <= -110.710)
     sc[m_flat & (~flat_gaining)] = 8
     sc[m_flat & flat_gaining] = 3
 

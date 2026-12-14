@@ -128,7 +128,7 @@ NO3_BETA_IST = 0.08
 NO3_K_IM_DAY = 1.0 / 365.0
 K_NIT_ANOX_DAY = 0.003   # d^-1 inside anoxic sub-lagoon / near-well buffer
 K_NIT_OXIC_DAY = 0.035   # d^-1 in oxic South Park gravels
-K_DENIT_DAY = 0.022      # d^-1 ONLY inside SE WGFD wetland/riparian chain (d_wt < 12 m)
+K_DENIT_DAY = 0.0085     # d^-1 ONLY inside SE WGFD wetland/riparian chain (d_wt < 12 m; fitted to M7 wetland flux)
 SEASON_NIT_MULT = {1: 0.40, 2: 0.85, 3: 1.25, 4: 0.75}
 D_MOL_M2D = 5.0e-5
 
@@ -557,15 +557,15 @@ TAG0_EXCLUSION_M = 250.0  # Tag 3 records this close to a Tag 0 leachfield dupli
 # the random draw is kept so particle seeds elsewhere are unchanged.
 SNAP_MIN_Q = float(os.environ.get("POWJH_SP_SNAP_MIN_Q", "0.3"))
 
-# Source-load multipliers fitted 2026-12-13 on the M6b flow field + 2018 septic inventory:
+# Source-load multipliers fitted 2026-12-13 on the M7-T2b flow field + 2018 septic inventory:
 # bounded least squares toward observed wells (Pub Place 14.8, O Bar B 6.1, Valley View 6.4 mg/L).
 # Old West is held strictly at the documented 1.25 kg N/d ceiling (see sub-grid averaging caveat on 6c).
 # POWJH_SP_LOAD_MULT='{"pub_core": 1.5}' overrides entries for trial runs.
 SP_LOAD_MULT: dict[str, float] = {
-    "pub_core": 0.83,
-    "o_bar_b_hwy89": 0.92,
+    "pub_core": 0.98,
+    "o_bar_b_hwy89": 0.26,
     "north_hwy89": 0.65,
-    "sp_village": 0.95,
+    "sp_village": 0.28,
     "south_hwy89_roice_vosika": 1.0,
     "big_trails": 1.0,
     "little_horsethief": 1.0,

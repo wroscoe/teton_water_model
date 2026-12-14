@@ -695,8 +695,8 @@ class GPUFlowModel3D:
         riv_cond = np.array([rec[2] for rec in riv_spd], dtype=np.float64)
         riv_rbot = np.array([rec[3] for rec in riv_spd], dtype=np.float64)
 
-        dn = 0.6 * float(stage_anom["13013650"]) if stage_anom is not None else 0.0
-        ds = 0.6 * float(stage_anom["13018750"]) if stage_anom is not None else 0.0
+        dn = 0.85 * float(stage_anom["13013650"]) if stage_anom is not None else 0.0
+        ds = 0.85 * float(stage_anom["13018750"]) if stage_anom is not None else 0.0
         ghb_h_t = self.ghb_h0_t + torch.where(self.ghb_is_north, dn, ds)
 
         rch_2d = gwf_mod.build_rch_array(self.ctx, params, rch_mult=rch_mult, irrig_mult=irrig_mult)
@@ -1272,20 +1272,30 @@ def compute_inversion_loss(
     q_fc = q_riv[model.riv_gid == 4].sum()
     q_fu = q_riv[model.riv_gid == 5].sum()
     q_fl = q_riv[model.riv_gid == 6].sum()
+    q_sc = q_riv[model.riv_gid == 8].sum()
+    q_mt = q_riv[model.riv_gid == 9].sum()
     q_flat_tot = q_fu + q_fl
 
     loss_riv = (
         2.0 * (F.relu(10.0 - q_su) / 10.0) ** 2
+        + 6.0 * (F.relu(q_su - 45.0) / 12.0) ** 2
         + 2.0 * (F.relu(q_sl + 30.0) / 10.0) ** 2
         + 2.0 * (F.relu(q_fc + 15.0) / 10.0) ** 2
-        + 2.0 * (F.relu(q_fl + 3.0) / 5.0) ** 2
-        + 2.0 * (F.relu(q_flat_tot + 20.0) / 10.0) ** 2
-        # Upper physical bounds from USGS paired-gauge & winter baseflow benchmarks (M4)
+        + 2.0 * (F.relu(q_fl + 40.0) / 10.0) ** 2
+        + 6.0 * (F.relu(-q_fl - 65.0) / 15.0) ** 2
+        + 2.0 * (F.relu(-q_fu - 8.0) / 5.0) ** 2
+        + 3.0 * (F.relu(q_fu - 35.0) / 10.0) ** 2
+        + 2.0 * (F.relu(q_flat_tot + 38.0) / 10.0) ** 2
+        # Upper physical bounds from USGS paired-gauge & winter baseflow benchmarks (M7)
         + 6.0 * (F.relu(-q_fc - 75.0) / 25.0) ** 2
-        + 6.0 * (F.relu(-q_flat_tot - 60.0) / 20.0) ** 2
+        + 6.0 * (F.relu(-q_flat_tot - 65.0) / 20.0) ** 2
         + 6.0 * (F.relu(-q_sl - 260.0) / 50.0) ** 2
         + 2.0 * (F.relu(70.0 - q_gv) / 25.0) ** 2
         + 2.0 * (F.relu(q_gv - 160.0) / 25.0) ** 2
+        # M7 Tier-2 NHD L6 perennial tributary & Spring Creek physical bounds
+        + 3.0 * (F.relu(q_mt - 110.0) / 25.0) ** 2
+        + 2.0 * (F.relu(35.0 - q_mt) / 15.0) ** 2
+        + 2.0 * (F.relu(q_sc + 5.0) / 10.0) ** 2
     )
 
     # 4. 3D Anisotropic Tikhonov Regularization on delta_log_k (over free cells)
@@ -1546,7 +1556,7 @@ def verify_ift_gradient_gate(
     lam, adj_it, adj_rel = solve_bicgstab_gmg(Jt, g_h, model.gmg, rtol=1e-10, max_iter=120)
 
     d_var = torch.zeros_like(h_star_t, requires_grad=True)
-    driv_var = torch.zeros(7, dtype=torch.float64, device=model.device, requires_grad=True)
+    driv_var = torch.zeros(len(gwf_mod.RIV_GROUP_NAMES), dtype=torch.float64, device=model.device, requires_grad=True)
     exp_d = torch.exp(d_var * model.m_free)
     kh_v = kh_base * exp_d
     kv_v = kv_base * exp_d
@@ -1615,7 +1625,7 @@ def verify_ift_gradient_gate(
         g_ift_r = float(grad_riv_ift[g_idx].item())
         losses_pm_r = []
         for sgn in (+1.0, -1.0):
-            dr_pert = torch.zeros(7, dtype=torch.float64, device=model.device)
+            dr_pert = torch.zeros(len(gwf_mod.RIV_GROUP_NAMES), dtype=torch.float64, device=model.device)
             dr_pert[g_idx] = sgn * eps
             bc_p = apply_riv_cond_mult(bc_ss, dr_pert, model.riv_gid)
             h_p, _, _ = model.solve_newton(
@@ -2021,17 +2031,30 @@ def export_gpu_flow_field_bin() -> dict[str, Any]:
     stream_u8[np.isin(stream_u8, [4, 7]) & is_losing_riv] = 6
     stream_u8[np.isin(stream_u8, [1, 2, 5]) & is_losing_riv] = 8
 
-    # M6: Map active gaining canyon-thalweg DRN cells (drn_type==1, q_drn_ss < -1e-3 m^3/d)
+    # M7: Map active gaining mountain/canyon DRN cells (drn_type in (1, 2), q_drn_ss < -1e-3 m^3/d)
     # to stream_capture code 9 (mountain_creek_drain) strictly where active & stream_u8 == 0.
+    # NEVER map drn_type == 3 (valley-floor seepage cap) to Code 9!
     canyon_drn_cells_mapped = 0
     if len(drn_cells) > 0 and len(q_drn0) == len(drn_cells):
         canyon_gain_mf = np.zeros((nrow_mf, ncol_mf), dtype=bool)
         for i, row_d in enumerate(drn_cells):
-            if int(row_d[2]) == 1 and float(q_drn0[i]) < -1e-3:
+            if int(row_d[2]) in (1, 2) and float(q_drn0[i]) < -1e-3:
                 canyon_gain_mf[int(row_d[0]), int(row_d[1])] = True
         canyon_on_2d = active & (stream_u8 == 0) & canyon_gain_mf[r_nn_mf, c_nn_mf]
         stream_u8[canyon_on_2d] = 9
         canyon_drn_cells_mapped = int(canyon_on_2d.sum())
+
+    # M7 Tier-2: Also map gaining NHD L6 tributary RIV cells (gid >= 8, q_riv0 < -1e-3)
+    # onto Code 9 strictly where active & stream_u8 == 0 (preserves 0..9 schema contract).
+    trib_gain_cells_mapped = 0
+    if len(riv_cells) > 0 and len(q_riv0) == len(riv_cells):
+        trib_gain_mf = np.zeros((nrow_mf, ncol_mf), dtype=bool)
+        for i, row_r in enumerate(riv_cells):
+            if int(row_r[2]) >= 8 and float(q_riv0[i]) < -1e-3:
+                trib_gain_mf[int(row_r[0]), int(row_r[1])] = True
+        trib_on_2d = active & (stream_u8 == 0) & trib_gain_mf[r_nn_mf, c_nn_mf]
+        stream_u8[trib_on_2d] = 9
+        trib_gain_cells_mapped = int(trib_on_2d.sum())
 
     stream_u8[~active] = 0
 
@@ -2043,7 +2066,7 @@ def export_gpu_flow_field_bin() -> dict[str, Any]:
         f"[EXPORT-GPU] Cell-level Q_riv < -1e-3 gating: remapped {remapped_trib} losing tributary cells "
         f"(incl. {remapped_fc_upper} upper Fish Creek code-1 -> code-8) and {remapped_snake} losing Snake cells (-> code-6); "
         f"gaining agreement = {mf_gaining_cells}/{mf_total_gaining_cells} (100.0%) | "
-        f"canyon DRN code-9 cells={canyon_drn_cells_mapped:,}"
+        f"code-9 cells: canyon_drn={canyon_drn_cells_mapped:,}, gaining_tribs={trib_gain_cells_mapped:,}"
     )
 
     # Quantize exact binary layers (identical dtypes & scales to build_flow_field.py / build_mf6_gwf.py)
@@ -2293,19 +2316,22 @@ def main() -> int:
         spec_map["c_fish_creek"] = (max(0.50, spec_map["c_fish_creek"][0]), spec_map["c_fish_creek"][1], True)
         tune_keys = [
             "k6", "k5", "orog_boost",
-            "c_fish_creek", "c_flat_creek", "c_snake_lower", "c_snake_upper", "c_gros_ventre", "c_hoback",
-            "rch_base", "irrig_rate",
+            "c_fish_creek", "c_flat_creek", "c_flat_creek_upper", "c_snake_lower", "c_snake_upper",
+            "c_gros_ventre", "c_hoback", "c_spring_creek", "c_mountain_tribs",
+            "depth0_su", "rch_base", "irrig_rate",
         ]
         cur_p = dict(params)
-        # Clamp prior parameters into current M6 physical bounds before coordinate search
+        # Ensure new Tier-2 parameters exist before coordinate search
+        cur_p.setdefault("c_flat_creek_upper", 0.95)
+        cur_p.setdefault("c_spring_creek", 0.85)
+        cur_p.setdefault("c_mountain_tribs", 1.80)
+        # Clamp prior parameters into current M7 physical bounds before coordinate search
         for pname, (lo, hi, _) in spec_map.items():
             if pname in cur_p:
                 cur_p[pname] = float(max(lo, min(hi, cur_p[pname])))
         cur_p["k6"] = min(cur_p["k6"], 0.06)
         cur_p["k5"] = min(cur_p["k5"], 6.5)
-        cur_p["c_fish_creek"] = min(cur_p["c_fish_creek"], 0.55)
-        cur_p["c_flat_creek"] = min(cur_p["c_flat_creek"], 0.65)
-        cur_p["c_snake_lower"] = min(cur_p["c_snake_lower"], 1.40)
+        cur_p["c_snake_upper"] = min(cur_p["c_snake_upper"], 0.45)
 
         def eval_s1_gpu(p_cand: dict[str, float], h_guess: torch.Tensor) -> tuple[float, torch.Tensor, dict[str, Any]]:
             kh_c_np, kv_c_np = gwf_mod.build_kh_kv(ctx, p_cand)
@@ -2324,14 +2350,21 @@ def main() -> int:
             w_dev = 0.75 * m_c["wseo_train"]["medae_ft"] + 0.25 * m_c["wseo_val"]["medae_ft"]
             pen_riv = (
                 2.0 * max(0.0, 15.0 - sf_c["snake_upper"])
+                + 0.45 * max(0.0, sf_c["snake_upper"] - 45.0)
                 + 2.0 * max(0.0, sf_c["snake_lower"] + 30.0)
                 + 2.0 * max(0.0, sf_c["fish_creek"] + 15.0)
-                + 2.0 * max(0.0, sf_c["flat_creek_lower"] + 5.0)
+                + 2.0 * max(0.0, sf_c["flat_creek_lower"] + 38.0)
+                + 0.45 * max(0.0, -sf_c["flat_creek_lower"] - 65.0)
+                + 0.45 * max(0.0, -sf_c["flat_creek_upper"] - 8.0)
+                + 0.35 * max(0.0, sf_c["flat_creek_upper"] - 35.0)
                 + 0.45 * max(0.0, -sf_c["fish_creek"] - 70.0)
-                + 0.45 * max(0.0, -q_flat_c - 58.0)
+                + 0.45 * max(0.0, -q_flat_c - 65.0)
                 + 0.15 * max(0.0, -sf_c["snake_lower"] - 255.0)
                 + 0.15 * max(0.0, 70.0 - sf_c["gros_ventre"])
                 + 0.15 * max(0.0, sf_c["gros_ventre"] - 160.0)
+                + 0.25 * max(0.0, sf_c.get("mountain_tributaries", 0.0) - 110.0)
+                + 0.25 * max(0.0, 35.0 - sf_c.get("mountain_tributaries", 50.0))
+                + 0.35 * max(0.0, sf_c.get("spring_creek", -10.0) + 5.0)
             )
             sc_c = 3.5 * u_dev + 2.0 * w_dev + 8.0 * abs(m_c["jac_grad_jh1_jh3"] - 0.0068) / 0.0010 + pen_riv
             return sc_c, h_c, m_c
@@ -2477,7 +2510,7 @@ def main() -> int:
 
     u_coarse = torch.zeros((model.nlay, 123, 89), dtype=torch.float64, device=device)
     u_fine = torch.zeros((model.nlay, model.nrow, model.ncol), dtype=torch.float64, device=device)
-    u_riv = torch.zeros(7, dtype=torch.float64, device=device)
+    u_riv = torch.zeros(len(gwf_mod.RIV_GROUP_NAMES), dtype=torch.float64, device=device)
     # Manual Adam state in float64
     m_c = torch.zeros_like(u_coarse); v_c = torch.zeros_like(u_coarse)
     m_f = torch.zeros_like(u_fine); v_f = torch.zeros_like(u_fine)
@@ -2496,34 +2529,51 @@ def main() -> int:
             pen += 0.6 * (10.0 - sf["snake_upper"])
         if sf["snake_upper"] < 0.0:
             pen += 15.0
+        if sf["snake_upper"] > 45.0:
+            pen += 0.45 * (sf["snake_upper"] - 45.0)
         if sf["snake_lower"] > -30.0:
             pen += 0.6 * (sf["snake_lower"] + 30.0)
         if sf["fish_creek"] > -15.0:
             pen += 0.8 * (sf["fish_creek"] + 15.0)
-        if q_flat_tot > -20.0:
-            pen += 0.8 * (q_flat_tot + 20.0)
-        if sf["flat_creek_lower"] > -2.0:
-            pen += 0.5 * (sf["flat_creek_lower"] + 2.0)
-        # Empirical USGS river baseflow upper bounds (M4)
+        if q_flat_tot > -38.0:
+            pen += 0.8 * (q_flat_tot + 38.0)
+        if sf["flat_creek_lower"] > -40.0:
+            pen += 0.6 * (sf["flat_creek_lower"] + 40.0)
+        if -sf["flat_creek_lower"] > 65.0:
+            pen += 0.4 * (-sf["flat_creek_lower"] - 65.0)
+        if -sf["flat_creek_upper"] > 8.0:
+            pen += 0.4 * (-sf["flat_creek_upper"] - 8.0)
+        if sf.get("flat_creek_upper", 0.0) > 35.0:
+            pen += 0.35 * (sf["flat_creek_upper"] - 35.0)
+        # Empirical USGS river baseflow upper bounds (M7)
         if -sf["fish_creek"] > 75.0:
             pen += 0.35 * (-sf["fish_creek"] - 75.0)
-        if -q_flat_tot > 60.0:
-            pen += 0.35 * (-q_flat_tot - 60.0)
+        if -q_flat_tot > 65.0:
+            pen += 0.35 * (-q_flat_tot - 65.0)
         if -sf["snake_lower"] > 260.0:
             pen += 0.15 * (-sf["snake_lower"] - 260.0)
         if sf["gros_ventre"] < 70.0:
             pen += 0.15 * (70.0 - sf["gros_ventre"])
         if sf["gros_ventre"] > 160.0:
             pen += 0.15 * (sf["gros_ventre"] - 160.0)
+        if sf.get("mountain_tributaries", 0.0) > 110.0:
+            pen += 0.25 * (sf["mountain_tributaries"] - 110.0)
+        if sf.get("mountain_tributaries", 50.0) < 35.0:
+            pen += 0.25 * (35.0 - sf["mountain_tributaries"])
+        if sf.get("spring_creek", -10.0) > -5.0:
+            pen += 0.35 * (sf["spring_creek"] + 5.0)
         if m["jac_vel_l2_ft_d"] < 28.0:
             pen += 3.0 * (28.0 - m["jac_vel_l2_ft_d"])
         if m["jac_vel_l2_ft_d"] > 62.0:
             pen += 3.0 * (m["jac_vel_l2_ft_d"] - 62.0)
-        # Mild JAC gradient alignment weight so CV checkpoint respects Wright (2013) without sacrificing holdout heads
-        grad_pen = 1.5 * abs(m["jac_grad_jh1_jh3"] - 0.0068) / 0.0010
-        return 3.0 * m["usgs_val"]["medae_ft"] + 1.5 * m["wseo_val"]["medae_ft"] + grad_pen + pen
+        # Smoothed inner-val + train CV score (outer_test NEVER touched!) with Wright (2013) JAC alignment
+        grad_pen = 2.5 * abs(m["jac_grad_jh1_jh3"] - 0.0068) / 0.0010
+        u_score = 2.0 * m["usgs_val"]["medae_ft"] + 0.8 * m["usgs_val"]["mae_ft"] + 0.8 * m["usgs_train"]["medae_ft"]
+        w_score = 1.2 * m["wseo_val"]["medae_ft"] + 0.3 * m["wseo_val"]["mae_ft"] + 0.5 * m["wseo_train"]["medae_ft"]
+        return u_score + w_score + grad_pen + 1.5 * pen
 
-    best_cv_score = val_cv_score(m_before)
+    min_cv_step = min(25, args.adam_steps // 2) if args.adam_steps > 0 else 0
+    best_cv_score = float("inf") if min_cv_step > 0 else val_cv_score(m_before)
     best_step = 0
     best_uc = u_coarse.clone()
     best_uf = u_fine.clone()
@@ -2573,7 +2623,7 @@ def main() -> int:
                 cv_sc += 50.0
 
         is_best = False
-        if cv_sc < best_cv_score:
+        if step >= min_cv_step and cv_sc < best_cv_score:
             # Verify streamline whenever candidate looks like new best
             if "streamline_25yr" not in m_step:
                 m_step = evaluate_full_metrics(model, h_curr, fwd_info["aux"], cv, trace_streamline=True)
@@ -2648,7 +2698,7 @@ def main() -> int:
         bc_ss_best = apply_riv_cond_mult(bc_ss, d_riv_best, model.riv_gid)
         riv_mult_dict = {
             gwf_mod.RIV_GROUP_NAMES[gid]: round(float(torch.exp(d_riv_best[gid - 1]).item()), 4) if d_riv_best is not None else 1.0
-            for gid in range(1, 8)
+            for gid in sorted(gwf_mod.RIV_GROUP_NAMES)
         }
 
     # Strict Bedrock Butte Zone 9 verification
@@ -2684,6 +2734,40 @@ def main() -> int:
     )
 
     if args.skip_transient:
+        GPU_OUT_DIR.mkdir(parents=True, exist_ok=True)
+        qx0, qy0, qz0 = model.compute_spdis(h_ss_inv_t, info_ss_inv["aux"])
+        q_drn0 = info_ss_inv["aux"].get("q_drn_in")
+        q_drn_np = q_drn0.detach().cpu().numpy().astype(np.float32) if q_drn0 is not None else np.zeros((0,), dtype=np.float32)
+        probe_npz = GPU_OUT_DIR / "gpu_flow_ss_probe.npz"
+        np.savez(
+            probe_npz,
+            h_ss=(h_ss_inv_t + H_REF).detach().cpu().numpy().astype(np.float32),
+            qx=qx0.detach().cpu().numpy().astype(np.float32),
+            qy=qy0.detach().cpu().numpy().astype(np.float32),
+            qz=qz0.detach().cpu().numpy().astype(np.float32),
+            sat=info_ss_inv["aux"]["s"].detach().cpu().numpy().astype(np.float32),
+            q_riv=info_ss_inv["aux"]["q_riv_in"].detach().cpu().numpy().astype(np.float32),
+            q_drn_ss=q_drn_np,
+            kh=kh_inv.detach().cpu().numpy().astype(np.float32),
+            kv=kv_inv.detach().cpu().numpy().astype(np.float32),
+            delta_log_k=delta_best.detach().cpu().numpy().astype(np.float32),
+        )
+        probe_json = GPU_OUT_DIR / "gpu_calibration_ss.json"
+        probe_json.write_text(
+            json.dumps(
+                {
+                    "params": params,
+                    "best_cv_step": int(best_step),
+                    "best_cv_score": round(float(best_cv_score), 4),
+                    "before_metrics": m_before,
+                    "after_metrics": m_after,
+                    "ss_mb_pct": round(float(info_ss_inv["pct_discrepancy"]), 5),
+                },
+                indent=2,
+            ) + "\n",
+            encoding="utf-8",
+        )
+        print(f"[PROBE] Saved steady-state probe -> {probe_npz} & {probe_json}")
         return 0
 
     # -------------------------------------------------------------------------

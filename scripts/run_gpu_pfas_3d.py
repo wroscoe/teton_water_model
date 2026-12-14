@@ -476,7 +476,7 @@ def main() -> None:
     # Quarterly particle state partition stats: mobile(3), immobile(4), vadose+awi(1|2), river(5), ghb(6)
     q_state_fracs = np.zeros((232, 5), dtype=np.float64)
     # Accumulate 2036 Q4 river-capture reach breakdown over exact same Q4 steps as quarterly_summary[-1]
-    q231_riv_group_counts = np.zeros(8, dtype=np.float64)
+    q231_riv_group_counts = np.zeros(10, dtype=np.float64)
 
     # GPU per-quarter scratch accumulators for 50m binning (flushed to CPU once per quarter!)
     ncell_50 = NY_50 * NX_50
@@ -821,7 +821,7 @@ def main() -> None:
                 q_state_fracs[q_snap, 4] += float((st == 6).sum().item()) * inv_em
 
                 if q_snap == 231:
-                    cg_hist = torch.bincount(cap_riv_group[:n_emitted].to(torch.int64), minlength=8).cpu().numpy()
+                    cg_hist = torch.bincount(cap_riv_group[:n_emitted].to(torch.int64), minlength=10).cpu().numpy()
                     q231_riv_group_counts += cg_hist.astype(np.float64) * inv_em
 
                 if mob_idx.numel() > 0:
@@ -913,6 +913,8 @@ def main() -> None:
         5: "flat_creek_upper",
         6: "flat_creek_lower",
         7: "hoback",
+        8: "spring_creek",
+        9: "mountain_tributaries",
     }
     q231_n = max(int(q_snap_counts[231]), 1)
     riv_capture_by_group = {
