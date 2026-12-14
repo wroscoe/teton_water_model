@@ -60,28 +60,20 @@ function ensureHomeStyles() {
     :where(.home-proposal-note strong) {
       color: var(--ink);
     }
-    :where(.home-open-note) {
-      margin: 0 0 16px 0;
-      padding: 10px 14px;
-      max-width: 74ch;
-      background: var(--surface);
-      border: 1px solid var(--border);
-      border-left: 3px solid var(--moss);
-      border-radius: var(--radius);
-      font-size: 13px;
-      line-height: 1.52;
-      color: var(--ink-secondary);
+    :where(.home-license-line) {
+      margin: 14px 0 0 0;
+      padding-top: 10px;
+      border-top: 1px solid var(--border);
+      font-size: 12px;
+      line-height: 1.4;
+      color: var(--ink-muted);
     }
-    :where(.home-open-note strong) {
-      color: var(--ink);
-    }
-    :where(.home-open-note a) {
+    :where(.home-license-line a) {
       color: var(--river);
-      font-weight: 500;
       text-decoration: underline;
       text-underline-offset: 2px;
     }
-    :where(.home-open-note a:hover) {
+    :where(.home-license-line a:hover) {
       color: #1f445c;
     }
     :where(.home-cta-row) {
@@ -500,12 +492,6 @@ function ensureHomeStyles() {
         line-height: 1.48;
         margin-bottom: 10px;
       }
-      :where(.home-open-note) {
-        padding: 8px 11px;
-        margin-bottom: 12px;
-        font-size: 12px;
-        line-height: 1.44;
-      }
       :where(.home-cta-row) {
         display: grid;
         grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -728,13 +714,6 @@ export function renderHomePage(
           prototype to show the features a live community tool could offer: interactive groundwater tools, guided map
           stories, a full 112-year timeline, and subsurface cross-sections.
         </p>
-        <p class="home-open-note">
-          <strong>Open source &amp; open data (MIT License):</strong> All code, model scripts, and compiled public
-          datasets are freely available to copy, download, adapt, and use under the
-          <a href="https://github.com/wroscoe/teton_water_model/blob/main/LICENSE" target="_blank" rel="noopener">MIT License</a>.
-          Browse or clone the full project on
-          <a href="https://github.com/wroscoe/teton_water_model" target="_blank" rel="noopener">github.com/wroscoe/teton_water_model</a>.
-        </p>
         <div class="home-cta-row">
           <button type="button" class="home-btn-primary" data-home-action="explore-all">
             Open Full Explorer →
@@ -745,9 +724,6 @@ export function renderHomePage(
           <button type="button" class="home-btn-secondary" data-home-wiki="records">
             Data Needed to Improve It
           </button>
-          <a class="home-btn-secondary" href="https://github.com/wroscoe/teton_water_model" target="_blank" rel="noopener" style="text-decoration:none;display:inline-flex;align-items:center;">
-            Copy Code &amp; Data (GitHub · MIT) ↗
-          </a>
         </div>
       </header>
 
@@ -966,8 +942,10 @@ export function renderHomePage(
           <button type="button" class="btn-link" data-home-wiki="methodology">Model Assumptions &amp; Calibration →</button>
           <button type="button" class="btn-link" data-home-wiki="records">Public Records &amp; Well Data Needed →</button>
           <button type="button" class="btn-link" data-home-action="browse-wiki">Research Wiki →</button>
-          <a class="btn-link" href="https://github.com/wroscoe/teton_water_model" target="_blank" rel="noopener">Code &amp; Data on GitHub (MIT License) ↗</a>
         </div>
+        <p class="home-license-line">
+          Open source &amp; open data under the <a href="https://github.com/wroscoe/teton_water_model/blob/main/LICENSE" target="_blank" rel="noopener">MIT License</a> &middot; <a href="https://github.com/wroscoe/teton_water_model" target="_blank" rel="noopener">github.com/wroscoe/teton_water_model</a>
+        </p>
       </footer>
     </div>
   `;

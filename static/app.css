@@ -9009,8 +9009,11 @@ body.is-focus-view #focus-area-select {
 
 /* ---- Universal Share Button, Global Toast & Selected Lat/Lon Pill ---- */
 
-.btn-topbar-share {
+.btn-topbar-share,
+.btn-topbar-link {
   flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
   height: 30px;
   padding: 0 11px;
   border-radius: var(--radius);
@@ -9020,11 +9023,13 @@ body.is-focus-view #focus-area-select {
   font: inherit;
   font-size: 12.2px;
   font-weight: 600;
+  text-decoration: none;
   cursor: pointer;
   transition: background 120ms ease, border-color 120ms ease, color 120ms ease;
 }
 
-.btn-topbar-share:hover {
+.btn-topbar-share:hover,
+.btn-topbar-link:hover {
   background: var(--surface-subtle);
   border-color: var(--river);
   color: var(--river);
@@ -9119,7 +9124,8 @@ body.is-focus-view #focus-area-select {
 }
 
 @media (max-width: 759px) {
-  .btn-topbar-share {
+  .btn-topbar-share,
+  .btn-topbar-link {
     order: unset;
     height: 32px;
     padding: 0 9px;
