@@ -569,6 +569,7 @@ function init() {
   let focusLabStepIdx = 0;
   let focusAnimTimer = null;
   let focusLabRaf = null;
+  let focusLabLoopPauseTimer = null;
   let focusIsAnimating = false;
   let focusLabLatestStats = null;
   let focusLabLocationLabel = "Wilson";
@@ -1068,11 +1069,35 @@ function init() {
     const pill = $("map-coords-pill");
     const labelEl = $("map-coords-label");
     const valEl = $("map-coords-val");
+    const fscCoordsRow = $("fsc-coords-row");
+    const fscCoordsVal = $("fsc-coords-val");
+
+    let fscCoordsText = "";
+    if (currentView === "explore" && focusedView === "capture" && Number.isFinite(captureLat) && Number.isFinite(captureLon)) {
+      fscCoordsText = formatLatLonDecimal(captureLat, captureLon, 4);
+    } else if (currentView === "explore" && focusedView === "lab") {
+      const st = flowStore.getState();
+      if (Number.isFinite(st.lat) && Number.isFinite(st.lon)) {
+        fscCoordsText = formatLatLonDecimal(st.lat, st.lon, 4);
+      }
+    }
+
+    if (fscCoordsRow && fscCoordsVal) {
+      if (fscCoordsText) {
+        fscCoordsVal.textContent = fscCoordsText;
+        fscCoordsRow.classList.remove("is-hidden");
+      } else {
+        fscCoordsRow.classList.add("is-hidden");
+      }
+    }
+
     if (!pill || !labelEl || !valEl) return;
 
-    if (currentView !== "explore") {
+    // Never show the floating on-map coords pill in any tool or focused view;
+    // coordinates + copy icon live directly inside the tool details card.
+    if (currentView !== "explore" || focusedView || exploreMode === "lab") {
       pill.classList.add("is-hidden");
-      activeCoordsCopyValue = "";
+      activeCoordsCopyValue = fscCoordsText || "";
       return;
     }
 
@@ -1088,24 +1113,6 @@ function init() {
       label = activeSelectionMeta.label || "Selected";
       lat = Number(activeSelectionMeta.lat);
       lon = Number(activeSelectionMeta.lon);
-    } else if (focusedView === "capture" && Number.isFinite(captureLat) && Number.isFinite(captureLon)) {
-      label = captureAnalysis && !captureAnalysis.valid ? "Outside aquifer" : "Your Location";
-      lat = captureLat;
-      lon = captureLon;
-    } else if (focusedView === "lab") {
-      const st = flowStore.getState();
-      if (Number.isFinite(st.lat) && Number.isFinite(st.lon)) {
-        label = "Source";
-        lat = st.lat;
-        lon = st.lon;
-      }
-    } else if (!focusedView && exploreMode === "lab") {
-      const st = flowStore.getState();
-      if (st.plumeEnabled && Number.isFinite(st.lat) && Number.isFinite(st.lon)) {
-        label = "Source";
-        lat = st.lat;
-        lon = st.lon;
-      }
     }
 
     if (lat === null || lon === null) {
@@ -1893,6 +1900,27 @@ function init() {
     return LAB_STORY_CATALOG[focusLabContaminant] || LAB_STORY_CATALOG.nitrate;
   }
 
+  const LAB_MAX_DAYS = 1825;
+  const LAB_PLAY_DURATION_MS = 10000;
+  const LAB_LOOP_PAUSE_MS = 1100;
+
+  function formatLabTimeframe(daysVal) {
+    const d = Math.max(0, Math.min(LAB_MAX_DAYS, Number(daysVal) || 0));
+    if (d < 1) return "Day 0";
+    if (d < 60) return `Day ${Math.round(d)}`;
+    if (d < 365) return `Month ${(d / 30.4375).toFixed(1)}`;
+    return `Year ${(d / 365).toFixed(1)}`;
+  }
+
+  function getLabStepIdxForDay(steps, daysVal) {
+    const d = Number(daysVal) || 0;
+    let idx = 0;
+    for (let i = 0; i < steps.length; i += 1) {
+      if (d + 0.5 >= Number(steps[i].day || 0)) idx = i;
+    }
+    return idx;
+  }
+
   function stopFocusAnimations() {
     if (focusAnimTimer !== null) {
       clearInterval(focusAnimTimer);
@@ -1902,7 +1930,106 @@ function init() {
       cancelAnimationFrame(focusLabRaf);
       focusLabRaf = null;
     }
+    if (focusLabLoopPauseTimer !== null) {
+      clearTimeout(focusLabLoopPauseTimer);
+      focusLabLoopPauseTimer = null;
+    }
     focusIsAnimating = false;
+  }
+
+  function syncLabTimelineControls(daysVal) {
+    if (focusedView !== "lab") return;
+    const days = Math.max(0, Math.min(LAB_MAX_DAYS, Number(daysVal) || 0));
+    const label = formatLabTimeframe(days);
+    const story = getActiveLabStory();
+    const steps = story.steps;
+    const nextIdx = getLabStepIdxForDay(steps, days);
+    const stepChanged = nextIdx !== focusLabStepIdx;
+    if (stepChanged) focusLabStepIdx = nextIdx;
+
+    const sliderEl = $("fsc-lab-day-slider");
+    if (sliderEl) sliderEl.value = String(Math.round(days));
+    const readoutEl = $("fsc-lab-day-readout");
+    if (readoutEl) readoutEl.textContent = label;
+    const badgeEl = $("fsc-time-badge");
+    if (badgeEl) badgeEl.textContent = label;
+    const playBtn = $("btn-fsc-lab-play");
+    if (playBtn) {
+      playBtn.textContent = focusIsAnimating ? "Pause" : days >= LAB_MAX_DAYS - 1 ? "Replay ↺" : "Play";
+      playBtn.setAttribute("aria-pressed", String(focusIsAnimating));
+      playBtn.classList.toggle("is-playing", focusIsAnimating);
+    }
+
+    if (stepChanged) {
+      const step = steps[focusLabStepIdx] || steps[0];
+      const titleEl = $("fsc-title");
+      const bodyEl = $("fsc-body");
+      if (titleEl) titleEl.textContent = step.title;
+      if (bodyEl) bodyEl.textContent = step.body;
+    }
+
+    const metaEl = $("fsc-meta");
+    if (metaEl) {
+      const metaParts = [];
+      if (focusLabLatestStats) {
+        if (focusLabLatestStats.travelM > 0) {
+          metaParts.push(
+            focusLabLatestStats.travelM >= 1000
+              ? `${(focusLabLatestStats.travelM / 1609.34).toFixed(2)} mi travel`
+              : `${Math.round(focusLabLatestStats.travelM)} m travel`
+          );
+        }
+        metaParts.push(`${focusLabLatestStats.wells} well${focusLabLatestStats.wells === 1 ? "" : "s"} near path`);
+      } else {
+        metaParts.push("0–5 year continuous plume playback");
+      }
+      metaEl.textContent = metaParts.join(" · ");
+    }
+  }
+
+  function startLabAutoPlay({ fromStart = false } = {}) {
+    stopFocusAnimations();
+    if (focusedView !== "lab") return;
+    const st = flowStore.getState();
+    let currentDay = fromStart || (Number(st.timeDays) || 0) >= LAB_MAX_DAYS - 1
+      ? 0
+      : Math.max(0, Math.min(LAB_MAX_DAYS, Number(st.timeDays) || 0));
+
+    focusIsAnimating = true;
+    focusLabStepIdx = getLabStepIdxForDay(getActiveLabStory().steps, currentDay);
+    flowStore.setState({ timeDays: currentDay, playing: false });
+    syncLabTimelineControls(currentDay);
+
+    const daysPerMs = LAB_MAX_DAYS / LAB_PLAY_DURATION_MS;
+    let lastTs = performance.now();
+
+    const tick = (now) => {
+      if (focusedView !== "lab" || !focusIsAnimating) {
+        stopFocusAnimations();
+        return;
+      }
+      const dtMs = Math.min(80, Math.max(0, now - lastTs));
+      lastTs = now;
+      currentDay = Math.min(LAB_MAX_DAYS, currentDay + dtMs * daysPerMs);
+      flowStore.setState({ timeDays: currentDay, playing: false });
+      syncLabTimelineControls(currentDay);
+
+      if (currentDay >= LAB_MAX_DAYS) {
+        focusLabRaf = null;
+        focusLabLoopPauseTimer = setTimeout(() => {
+          focusLabLoopPauseTimer = null;
+          if (focusedView !== "lab" || !focusIsAnimating) return;
+          currentDay = 0;
+          lastTs = performance.now();
+          flowStore.setState({ timeDays: 0, playing: false });
+          syncLabTimelineControls(0);
+          focusLabRaf = requestAnimationFrame(tick);
+        }, LAB_LOOP_PAUSE_MS);
+      } else {
+        focusLabRaf = requestAnimationFrame(tick);
+      }
+    };
+    focusLabRaf = requestAnimationFrame(tick);
   }
 
   const LAB_CONTAM_COLORS = {
@@ -2113,6 +2240,7 @@ function init() {
     const progWrap = $("fsc-progress-wrap");
     const progFill = $("fsc-progress-fill");
     const labSetupEl = $("fsc-lab-setup");
+    const labTimelineEl = $("fsc-lab-timeline");
     const labContamSel = $("fsc-lab-contaminant");
     const labQtyBar = $("fsc-lab-qty-bar");
     const labQtyNote = $("fsc-lab-qty-note");
@@ -2131,6 +2259,10 @@ function init() {
     const prevBtn = $("btn-fsc-prev");
     const nextBtn = $("btn-fsc-next");
     const hintEl = $("fsc-hint");
+
+    if (focusedView !== "lab") {
+      labTimelineEl?.classList.add("is-hidden");
+    }
 
     if (focusedView !== "capture") {
       capSetupEl?.classList.add("is-hidden");
@@ -2269,13 +2401,16 @@ function init() {
     } else if (focusedView === "lab") {
       const story = getActiveLabStory();
       const steps = story.steps;
-      const step = steps[focusLabStepIdx] || steps[0];
       const qInfo = story.quantities[focusLabQuantity] || story.quantities.medium;
       const st = flowStore.getState();
-      const days = Math.max(0, Math.round(Number(st.timeDays) || 0));
-      const pct = Math.max(0, Math.min(100, (days / 1825) * 100));
+      const days = Math.max(0, Math.min(LAB_MAX_DAYS, Number(st.timeDays) || 0));
+      focusLabStepIdx = getLabStepIdxForDay(steps, days);
+      const step = steps[focusLabStepIdx] || steps[0];
 
       labSetupEl?.classList.remove("is-hidden");
+      labTimelineEl?.classList.remove("is-hidden");
+      progWrap?.classList.add("is-hidden");
+      navEl?.classList.add("is-hidden");
       if (labContamSel && labContamSel.value !== focusLabContaminant) {
         labContamSel.value = focusLabContaminant;
       }
@@ -2299,20 +2434,6 @@ function init() {
       }
 
       if (kickerEl) kickerEl.textContent = `Point-Source Lab · ${focusLabLocationLabel}`;
-      if (badgeEl) {
-        if (focusIsAnimating) {
-          badgeEl.textContent =
-            days < 60
-              ? `Day ${days}`
-              : days < 365
-                ? `Mo ${(days / 30.4).toFixed(1)}`
-                : `Yr ${(days / 365).toFixed(1)}`;
-        } else {
-          badgeEl.textContent = step.badge;
-        }
-      }
-      progWrap?.classList.remove("is-hidden");
-      if (progFill) progFill.style.width = `${pct.toFixed(1)}%`;
       if (titleEl) titleEl.textContent = step.title;
       if (bodyEl) bodyEl.textContent = step.body;
       if (keyEl) {
@@ -2332,26 +2453,7 @@ function init() {
         );
       }
 
-      const dotsHtml = steps
-        .map((_, i) => `<span class="fsc-dot${i === focusLabStepIdx ? " is-active" : ""}"></span>`)
-        .join("");
-      const metaParts = [`Step ${focusLabStepIdx + 1} of ${steps.length}`];
-      if (focusLabLatestStats) {
-        if (focusLabLatestStats.travelM > 0) {
-          metaParts.push(
-            focusLabLatestStats.travelM >= 1000
-              ? `${(focusLabLatestStats.travelM / 1609.34).toFixed(2)} mi travel`
-              : `${Math.round(focusLabLatestStats.travelM)} m travel`
-          );
-        }
-        metaParts.push(`${focusLabLatestStats.wells} well${focusLabLatestStats.wells === 1 ? "" : "s"} near path`);
-      }
-      if (metaEl) metaEl.innerHTML = `<span class="fsc-dots">${dotsHtml}</span>${esc(metaParts.join(" · "))}`;
-      navEl?.classList.remove("is-hidden");
-      if (prevBtn) prevBtn.disabled = focusLabStepIdx === 0 || focusIsAnimating;
-      if (nextBtn) {
-        nextBtn.textContent = focusIsAnimating ? "Playing timeframe…" : step.nextLabel;
-      }
+      syncLabTimelineControls(days);
       if (hintEl) hintEl.textContent = "Click anywhere on the valley floor to move release";
     } else if (focusedView === "capture") {
       labSetupEl?.classList.add("is-hidden");
@@ -2873,8 +2975,11 @@ function init() {
           timeDays: targetLabDay,
         });
       }
-      ensureFlowField().catch(() => null);
-      loadRiskSimulations()
+      const prefersReducedMotion =
+        typeof window !== "undefined" &&
+        window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches;
+      const hasExplicitStep = hLab.step != null || (hLab.day != null && Number.isFinite(Number(hLab.day)));
+      Promise.all([ensureFlowField().catch(() => null), loadRiskSimulations().catch(() => null)])
         .then(() => {
           if (focusedView !== "lab" || seq !== labHydrationSeq) return;
           if (hasCustomCoord) {
@@ -2900,6 +3005,9 @@ function init() {
           }
           renderFocusStoryCard();
           updateMapCoordsPill();
+          if (!prefersReducedMotion) {
+            startLabAutoPlay({ fromStart: !hasExplicitStep });
+          }
         })
         .catch(() => null);
       renderFocusStoryCard();
@@ -3421,6 +3529,9 @@ function init() {
           renderFocusStoryCard();
           updateMapCoordsPill();
           scheduleUrlSync();
+          if (!window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches) {
+            startLabAutoPlay({ fromStart: true });
+          }
           return;
         }
         if (focusedView === "capture") {
@@ -3917,7 +4028,7 @@ function init() {
           wells: count,
           travelM: Number(frame?.meanDistM ?? frame?.p50DistM ?? 0),
         };
-        if (!focusIsAnimating) renderFocusStoryCard();
+        syncLabTimelineControls(st.timeDays);
       }
     }
 
@@ -5117,6 +5228,20 @@ function init() {
     }
     showToast(ok ? `Coordinates copied: ${activeCoordsCopyValue}` : `Coordinates: ${activeCoordsCopyValue}`);
   });
+  $("btn-fsc-copy-coords")?.addEventListener("click", async (e) => {
+    const text = $("fsc-coords-val")?.textContent?.trim() || activeCoordsCopyValue;
+    if (!text) return;
+    const btn = e.currentTarget;
+    const ok = await copyTextToClipboard(text);
+    if (btn) {
+      btn.classList.toggle("is-copied", ok);
+      clearTimeout(coordsCopyResetTimer);
+      coordsCopyResetTimer = setTimeout(() => {
+        btn.classList.remove("is-copied");
+      }, 1400);
+    }
+    showToast(ok ? `Coordinates copied: ${text}` : `Coordinates: ${text}`);
+  });
 
   $("site-title-link")?.addEventListener("click", (e) => {
     e.preventDefault();
@@ -5178,6 +5303,28 @@ function init() {
       }
     }
   });
+  $("btn-fsc-lab-play")?.addEventListener("click", () => {
+    if (focusedView !== "lab") return;
+    if (focusIsAnimating) {
+      stopFocusAnimations();
+      syncLabTimelineControls(flowStore.getState().timeDays);
+      scheduleUrlSync();
+    } else {
+      const curDay = Number(flowStore.getState().timeDays) || 0;
+      startLabAutoPlay({ fromStart: curDay >= LAB_MAX_DAYS - 1 });
+    }
+  });
+  $("fsc-lab-day-slider")?.addEventListener("input", (e) => {
+    if (focusedView !== "lab") return;
+    const day = Math.max(0, Math.min(LAB_MAX_DAYS, Number(e.target.value) || 0));
+    stopFocusAnimations();
+    flowStore.setState({ timeDays: day, playing: false });
+    syncLabTimelineControls(day);
+  });
+  $("fsc-lab-day-slider")?.addEventListener("change", () => {
+    if (focusedView !== "lab") return;
+    scheduleUrlSync();
+  });
   $("fsc-lab-contaminant")?.addEventListener("change", (e) => {
     const val = String(e.target.value || "nitrate").toLowerCase();
     if (!LAB_STORY_CATALOG[val]) return;
@@ -5196,6 +5343,9 @@ function init() {
     });
     renderFocusStoryCard();
     scheduleUrlSync();
+    if (!window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches) {
+      startLabAutoPlay({ fromStart: true });
+    }
   });
   $("fsc-lab-qty-bar")?.addEventListener("click", (e) => {
     const btn = e.target.closest("button[data-fsc-qty]");
@@ -5217,6 +5367,9 @@ function init() {
     });
     renderFocusStoryCard();
     scheduleUrlSync();
+    if (!window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches) {
+      startLabAutoPlay({ fromStart: true });
+    }
   });
   $("fsc-capture-preset")?.addEventListener("change", (e) => {
     const id = String(e.target.value || "wilson");

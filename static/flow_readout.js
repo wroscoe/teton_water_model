@@ -25,6 +25,17 @@ export function createFlowReadout(
 
   if (containerEl) {
     containerEl.addEventListener("click", (e) => {
+      const copyBtn = e.target.closest("button[data-copy-coords]");
+      if (copyBtn) {
+        const val = copyBtn.getAttribute("data-copy-coords") || "";
+        if (val && typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
+          navigator.clipboard.writeText(val).then(() => {
+            copyBtn.classList.add("is-copied");
+            setTimeout(() => copyBtn.classList.remove("is-copied"), 1300);
+          }).catch(() => null);
+        }
+        return;
+      }
       const btn = e.target.closest(".flow-well-item");
       if (!btn) return;
       const idx = Number(btn.getAttribute("data-well-idx"));
@@ -132,8 +143,25 @@ export function createFlowReadout(
           : `1st arrival Day ${fmtNum(imp.earliestDay, 0)}`
         : "none yet";
 
+    const coordsStr =
+      Number.isFinite(Number(st.lat)) && Number.isFinite(Number(st.lon))
+        ? `${Number(st.lat).toFixed(4)}, ${Number(st.lon).toFixed(4)}`
+        : "";
+    const coordsRowHtml = coordsStr
+      ? `<div class="fsc-coords-row num" aria-label="Release coordinates">
+           <span class="fsc-coords-val">${esc(coordsStr)}</span>
+           <button type="button" class="fsc-copy-icon-btn" data-copy-coords="${esc(coordsStr)}" title="Copy coordinates" aria-label="Copy coordinates">
+             <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+               <rect x="5.5" y="5.5" width="8.5" height="8.5" rx="1.4"></rect>
+               <path d="M10.5 5.5V3.4A1.4 1.4 0 0 0 9.1 2H3.4A1.4 1.4 0 0 0 2 3.4v5.7a1.4 1.4 0 0 0 1.4 1.4h2.1"></path>
+             </svg>
+           </button>
+         </div>`
+      : "";
+
     containerEl.innerHTML = `
       ${headerHtml}
+      ${coordsRowHtml}
       <div class="flow-metrics-grid num">
         <div class="flow-metric">
           <span class="flow-metric-k">Local Darcy flow</span>

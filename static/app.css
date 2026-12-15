@@ -7636,6 +7636,76 @@ body.is-focus-view #focus-area-select {
   transition: width 260ms linear;
 }
 
+.fsc-lab-timeline {
+  margin-bottom: 10px;
+  padding: 8px 10px 7px 10px;
+  background: var(--paper);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.fsc-lab-tl-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.fsc-lab-play-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 3px 10px;
+  min-width: 68px;
+  border-radius: var(--radius);
+  border: 1px solid var(--river);
+  background: var(--river);
+  color: #ffffff;
+  font-size: 11.4px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 120ms ease, color 120ms ease;
+}
+
+.fsc-lab-play-btn:hover {
+  background: #234b65;
+  border-color: #234b65;
+}
+
+.fsc-lab-play-btn.is-playing {
+  background: var(--surface);
+  color: var(--river);
+}
+
+.fsc-lab-play-btn.is-playing:hover {
+  background: var(--river-soft);
+}
+
+.fsc-lab-day-readout {
+  font-size: 12px;
+  font-weight: 650;
+  color: var(--ink);
+}
+
+.fsc-lab-slider {
+  width: 100%;
+  margin: 2px 0 0 0;
+  accent-color: var(--river);
+  cursor: pointer;
+}
+
+.fsc-lab-ticks {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 10.2px;
+  color: var(--ink-muted);
+  line-height: 1;
+}
+
 .fsc-lab-setup {
   margin-bottom: 10px;
   padding: 8px 10px;
@@ -8177,6 +8247,47 @@ body.is-focus-view #focus-area-select {
   border-color: #234c66;
 }
 
+.fsc-coords-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin-bottom: 6px;
+  font-size: 11.2px;
+  color: var(--ink-muted);
+}
+
+.fsc-coords-val {
+  color: var(--ink-secondary);
+  font-variant-numeric: tabular-nums;
+}
+
+.fsc-copy-icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border-radius: 4px;
+  border: 1px solid var(--border);
+  background: var(--paper);
+  color: var(--ink-muted);
+  cursor: pointer;
+  transition: border-color 120ms ease, color 120ms ease, background 120ms ease;
+}
+
+.fsc-copy-icon-btn:hover {
+  border-color: var(--river);
+  color: var(--river);
+  background: var(--surface);
+}
+
+.fsc-copy-icon-btn.is-copied {
+  border-color: var(--moss);
+  background: var(--moss);
+  color: #ffffff;
+}
+
 .fsc-foot {
   display: flex;
   align-items: center;
@@ -8455,6 +8566,10 @@ body.is-focus-view #focus-area-select {
     order: 11;
   }
 
+  .fsc-coords-row {
+    order: 11;
+  }
+
   .fsc-foot {
     order: 12;
     padding-bottom: 6px;
@@ -8478,6 +8593,7 @@ body.is-focus-view #focus-area-select {
   .focus-story-card[data-sheet-state="peek"] #fsc-lab-setup,
   .focus-story-card[data-sheet-state="peek"] #fsc-capture-setup,
   .focus-story-card[data-sheet-state="peek"] .fsc-meta,
+  .focus-story-card[data-sheet-state="peek"] .fsc-coords-row,
   .focus-story-card[data-sheet-state="peek"] .fsc-foot {
     display: none !important;
   }

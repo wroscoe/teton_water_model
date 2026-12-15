@@ -565,6 +565,30 @@
             <div id="fsc-progress-wrap" class="fsc-progress-wrap is-hidden" aria-hidden="true">
               <div id="fsc-progress-fill" class="fsc-progress-fill"></div>
             </div>
+            <div id="fsc-lab-timeline" class="fsc-lab-timeline is-hidden" aria-label="Simulation timeframe from 0 to 5 years">
+              <div class="fsc-lab-tl-head">
+                <button type="button" id="btn-fsc-lab-play" class="fsc-lab-play-btn" aria-pressed="false">Pause</button>
+                <span id="fsc-lab-day-readout" class="fsc-lab-day-readout num">Day 0</span>
+              </div>
+              <input
+                type="range"
+                id="fsc-lab-day-slider"
+                class="fsc-lab-slider"
+                min="0"
+                max="1825"
+                step="1"
+                value="0"
+                aria-label="Simulation timeframe from 0 to 5 years"
+              >
+              <div class="fsc-lab-ticks num" aria-hidden="true">
+                <span>0</span>
+                <span>1 yr</span>
+                <span>2 yr</span>
+                <span>3 yr</span>
+                <span>4 yr</span>
+                <span>5 yr</span>
+              </div>
+            </div>
             <div id="fsc-lab-setup" class="fsc-lab-setup is-hidden">
               <div class="fsc-lab-row">
                 <label class="fsc-lab-label" for="fsc-lab-contaminant">Contaminant</label>
@@ -628,6 +652,15 @@
             <div id="fsc-nav" class="fsc-nav is-hidden">
               <button type="button" id="btn-fsc-prev" class="btn-fsc-prev">← Back</button>
               <button type="button" id="btn-fsc-next" class="btn-fsc-next">Next →</button>
+            </div>
+            <div id="fsc-coords-row" class="fsc-coords-row is-hidden num" aria-label="Selected coordinates">
+              <span id="fsc-coords-val" class="fsc-coords-val"></span>
+              <button type="button" id="btn-fsc-copy-coords" class="fsc-copy-icon-btn" title="Copy coordinates" aria-label="Copy coordinates">
+                <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <rect x="5.5" y="5.5" width="8.5" height="8.5" rx="1.4"></rect>
+                  <path d="M10.5 5.5V3.4A1.4 1.4 0 0 0 9.1 2H3.4A1.4 1.4 0 0 0 2 3.4v5.7a1.4 1.4 0 0 0 1.4 1.4h2.1"></path>
+                </svg>
+              </button>
             </div>
             <div class="fsc-foot">
               <span id="fsc-hint" class="fsc-hint"></span>
