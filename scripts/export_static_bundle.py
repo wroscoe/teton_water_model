@@ -86,6 +86,8 @@ ON_DEMAND_TAB_DATA_FILES: set[str] = {
     "benzene_plumes_site.json",
     "public_records_guide.json",
     "septic_summary.json",
+    "wastewater_polygons.geojson",
+    "wastewater_gap_summary.json",
     "data_sources_catalog.json",
     "model_testing_summary.json",
     "streamflow_10yr.json",

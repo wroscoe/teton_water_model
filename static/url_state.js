@@ -71,6 +71,36 @@ export const VALID_TESTING_ENTITIES = Object.freeze([
 export const VALID_TESTING_SOURCES = Object.freeze(["well", "tap"]);
 export const VALID_STREAMFLOW_SCALES = Object.freeze(["per_stream", "log", "linear"]);
 export const VALID_STREAMFLOW_MODES = Object.freeze(["total", "gw"]);
+export const VALID_WASTEWATER_CLASSES = Object.freeze([
+  "Septic_Buried",
+  "Septic_Raised",
+  "Multiple_Types",
+  "Advanced_Treatment",
+  "Unknown",
+  "Public",
+  "VacantLot_Undeveloped",
+]);
+export const VALID_WASTEWATER_GAPS = Object.freeze([
+  "all",
+  "vacant_built",
+  "outside_survey",
+  "unknown_likely",
+  "multi_addr",
+]);
+export const VALID_WASTEWATER_SUBAREAS = Object.freeze([
+  "all",
+  "alta",
+  "moran",
+  "kelly",
+  "teton_village",
+  "wilson",
+  "south_fall_creek",
+  "jackson",
+  "south_park",
+  "hoback",
+]);
+export const VALID_WASTEWATER_OVERLAYS = Object.freeze(["outside", "shallow", "nitrate", "wells"]);
+export const DEFAULT_WASTEWATER_CAMERA = Object.freeze({ lat: 43.485, lon: -110.8, z: 11 });
 
 export const CAPTURE_PRESET_COORDS = Object.freeze({
   wilson: Object.freeze({ lat: 43.4855, lon: -110.8695 }),
@@ -369,6 +399,13 @@ export function parseUrlHash(rawHash = "") {
     lower === "rivers-cfs"
   ) {
     base = { view: "streamflow", focusView: null };
+  } else if (
+    lower === "wastewater" ||
+    lower === "septic-map" ||
+    lower === "wastewater-map" ||
+    lower === "septic-polygons"
+  ) {
+    base = { view: "wastewater", focusView: null };
   } else if (lower === "septic") {
     base = { view: "wiki", focusView: null, wikiSection: "our-data" };
   } else if (lower === "data-requests" || lower === "prr") {
@@ -632,6 +669,59 @@ export function parseUrlHash(rawHash = "") {
     const streamflow = { q, stream, scale, mode };
     base.streamflow = streamflow;
     Object.assign(params, streamflow);
+  } else if (base.view === "wastewater") {
+    const ww = {};
+    const clsRaw = sp.get("cls");
+    if (clsRaw !== null) {
+      const s = clsRaw.trim();
+      if (s) {
+        const list = s
+          .split(",")
+          .map((x) => x.trim())
+          .filter((x) => VALID_WASTEWATER_CLASSES.includes(x));
+        if (list.length) ww.cls = Array.from(new Set(list));
+      }
+    }
+    const gapRaw = String(sp.get("gap") || "").trim().toLowerCase();
+    ww.gap = VALID_WASTEWATER_GAPS.includes(gapRaw) ? gapRaw : "all";
+    const saRaw = String(sp.get("sa") || "").trim().toLowerCase();
+    ww.sa = VALID_WASTEWATER_SUBAREAS.includes(saRaw) ? saRaw : "all";
+    const ovRaw = sp.get("ov");
+    if (ovRaw !== null) {
+      const s = ovRaw.trim().toLowerCase();
+      if (s === "none" || s === "") {
+        ww.ov = [];
+      } else {
+        ww.ov = Array.from(
+          new Set(
+            s
+              .split(",")
+              .map((x) => x.trim())
+              .filter((x) => VALID_WASTEWATER_OVERLAYS.includes(x))
+          )
+        );
+      }
+    } else {
+      ww.ov = ["outside", "nitrate"];
+    }
+    const bm = normalizeBasemap(sp.get("bm"));
+    if (bm) ww.bm = bm;
+    const camCenter = parseLatLonPair(sp.get("c"));
+    const zoomNum = parseFinite(sp.get("z"));
+    if (camCenter) {
+      ww.center = camCenter;
+      params.center = camCenter;
+    }
+    if (zoomNum !== null) {
+      ww.zoom = roundNum(clamp(zoomNum, BOUNDS.minZoom, BOUNDS.maxZoom), 2);
+      params.zoom = ww.zoom;
+    }
+    const selRaw = String(sp.get("sel") || "").trim();
+    if (/^[po]:\d+$/.test(selRaw)) {
+      ww.sel = selRaw;
+    }
+    base.wastewater = ww;
+    Object.assign(params, ww);
   }
 
   return {
@@ -677,6 +767,53 @@ export function serializeUrlState(state = {}) {
     }
     const qs = sp.toString();
     return qs ? `#streamflow?${qs}` : "#streamflow";
+  }
+
+  if (view === "wastewater") {
+    const ww = state.wastewater || {};
+    if (Array.isArray(ww.cls) && ww.cls.length > 0) {
+      const cleanCls = Array.from(new Set(ww.cls.filter((c) => VALID_WASTEWATER_CLASSES.includes(c))));
+      if (cleanCls.length > 0 && cleanCls.length < VALID_WASTEWATER_CLASSES.length) {
+        sp.set("cls", cleanCls.join(","));
+      }
+    }
+    if (ww.gap && VALID_WASTEWATER_GAPS.includes(ww.gap) && ww.gap !== "all") {
+      sp.set("gap", ww.gap);
+    }
+    if (ww.sa && VALID_WASTEWATER_SUBAREAS.includes(ww.sa) && ww.sa !== "all") {
+      sp.set("sa", ww.sa);
+    }
+    if (Array.isArray(ww.ov)) {
+      const cleanOv = Array.from(new Set(ww.ov.filter((x) => VALID_WASTEWATER_OVERLAYS.includes(x))));
+      const isDefaultOv =
+        cleanOv.length === 2 && cleanOv.includes("outside") && cleanOv.includes("nitrate");
+      if (!isDefaultOv) {
+        sp.set("ov", cleanOv.length ? cleanOv.join(",") : "none");
+      }
+    }
+    const bm = normalizeBasemap(ww.bm || state.basemap);
+    if (bm && bm !== "light") sp.set("bm", bm);
+
+    const cLat = parseFinite(ww.center?.lat ?? state.center?.lat);
+    const cLon = parseFinite(ww.center?.lon ?? state.center?.lon);
+    const z = parseFinite(ww.zoom ?? state.zoom);
+    const zoomChanged = z !== null && Math.abs(z - DEFAULT_WASTEWATER_CAMERA.z) >= 0.05;
+    const centerChanged =
+      cLat !== null &&
+      cLon !== null &&
+      (Math.abs(cLat - DEFAULT_WASTEWATER_CAMERA.lat) >= 0.0002 ||
+        Math.abs(cLon - DEFAULT_WASTEWATER_CAMERA.lon) >= 0.0002);
+    if (centerChanged || (zoomChanged && cLat !== null && cLon !== null)) {
+      sp.set("c", `${cLat.toFixed(4)},${cLon.toFixed(4)}`);
+    }
+    if (zoomChanged) {
+      sp.set("z", fmtTrim(clamp(z, BOUNDS.minZoom, BOUNDS.maxZoom), 2));
+    }
+    if (typeof ww.sel === "string" && /^[po]:\d+$/.test(ww.sel)) {
+      sp.set("sel", ww.sel);
+    }
+    const qs = sp.toString();
+    return qs ? `#wastewater?${qs}` : "#wastewater";
   }
 
   if (view === "testing") {

@@ -307,6 +307,21 @@ export function createWaterMap({
   });
   map.on("mouseout movestart zoomstart", () => clearHoveredCanvasLayer(null));
 
+  // Ensure pointer cursor always restores cleanly after click-and-drag pans
+  function restoreMainMapPointer() {
+    document.body.classList.remove("leaflet-dragging");
+    document.querySelectorAll(".leaflet-drag-target").forEach((el) => {
+      el.classList.remove("leaflet-drag-target");
+    });
+    const c = map.getContainer();
+    if (c) c.style.cursor = "";
+  }
+  map.on("dragend moveend", restoreMainMapPointer);
+  window.addEventListener("mouseup", restoreMainMapPointer, { passive: true });
+  window.addEventListener("pointerup", restoreMainMapPointer, { passive: true });
+  window.addEventListener("pointercancel", restoreMainMapPointer, { passive: true });
+  window.addEventListener("blur", restoreMainMapPointer, { passive: true });
+
   // Basemap tiles
   let currentTileLayers = [];
   function setBasemap(key) {

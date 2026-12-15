@@ -320,6 +320,15 @@ test("well-testing route aliases and query state round-trip cleanly", () => {
     "#well-testing"
   );
 
+  // Turning off default nitrate overlay serializes ov=outside
+  assert.equal(
+    serializeUrlState({
+      view: "wastewater",
+      wastewater: { ov: ["outside"] },
+    }),
+    "#wastewater?ov=outside"
+  );
+
   // Full state round-trip
   const hash = serializeUrlState({
     view: "testing",
@@ -408,4 +417,92 @@ test("data-sources, model-testing, and streamflow routes, aliases, and query sta
   assert.equal(badSf.streamflow.stream, "");
   assert.equal(badSf.streamflow.scale, "per_stream");
   assert.equal(badSf.streamflow.mode, "total");
+});
+
+test("wastewater route aliases and query state round-trip cleanly while #septic remains wiki/our-data", () => {
+  for (const alias of ["#wastewater", "#septic-map", "#wastewater-map", "#septic-polygons"]) {
+    const parsed = parseUrlHash(alias);
+    assert.equal(parsed.view, "wastewater", `Alias failed: ${alias}`);
+    assert.equal(parsed.focusView, null);
+    assert.equal(parsed.wastewater.gap, "all");
+    assert.equal(parsed.wastewater.sa, "all");
+    assert.deepEqual(parsed.wastewater.ov, ["outside", "nitrate"]);
+  }
+
+  // Legacy #septic stays wiki/our-data
+  const legacySeptic = parseUrlHash("#septic");
+  assert.equal(legacySeptic.view, "wiki");
+  assert.equal(legacySeptic.wikiSection, "our-data");
+
+  // Defaults omitted on serialize
+  assert.equal(
+    serializeUrlState({
+      view: "wastewater",
+      wastewater: {
+        cls: [
+          "Septic_Buried",
+          "Septic_Raised",
+          "Multiple_Types",
+          "Advanced_Treatment",
+          "Unknown",
+          "Public",
+          "VacantLot_Undeveloped",
+        ],
+        gap: "all",
+        sa: "all",
+        ov: ["outside", "nitrate"],
+        bm: "light",
+        center: { lat: 43.485, lon: -110.8 },
+        zoom: 11,
+        sel: null,
+      },
+    }),
+    "#wastewater"
+  );
+
+  // Turning off default nitrate overlay serializes ov=outside
+  assert.equal(
+    serializeUrlState({
+      view: "wastewater",
+      wastewater: { ov: ["outside"] },
+    }),
+    "#wastewater?ov=outside"
+  );
+
+  // Full state round-trip
+  const wwHash = serializeUrlState({
+    view: "wastewater",
+    wastewater: {
+      cls: ["Septic_Buried", "Septic_Raised"],
+      gap: "vacant_built",
+      sa: "wilson",
+      ov: ["outside", "shallow", "nitrate"],
+      bm: "satellite",
+      center: { lat: 43.5031, lon: -110.8662 },
+      zoom: 13.5,
+      sel: "p:42",
+    },
+  });
+  assert.ok(wwHash.startsWith("#wastewater?"));
+  const round = parseUrlHash(wwHash);
+  assert.equal(round.view, "wastewater");
+  assert.deepEqual(round.wastewater.cls, ["Septic_Buried", "Septic_Raised"]);
+  assert.equal(round.wastewater.gap, "vacant_built");
+  assert.equal(round.wastewater.sa, "wilson");
+  assert.deepEqual(round.wastewater.ov, ["outside", "shallow", "nitrate"]);
+  assert.equal(round.wastewater.bm, "satellite");
+  assert.equal(round.wastewater.center.lat, 43.5031);
+  assert.equal(round.wastewater.center.lon, -110.8662);
+  assert.equal(round.wastewater.zoom, 13.5);
+  assert.equal(round.wastewater.sel, "p:42");
+
+  // Invalid wastewater params sanitize safely
+  const badWw = parseUrlHash("#wastewater?cls=Bogus&gap=nope&sa=mars&ov=none&sel=bad:99&z=99");
+  assert.equal(badWw.view, "wastewater");
+  assert.equal(badWw.wastewater.cls, undefined);
+  assert.equal(badWw.wastewater.gap, "all");
+  assert.equal(badWw.wastewater.sa, "all");
+  assert.deepEqual(badWw.wastewater.ov, []);
+  assert.equal(badWw.wastewater.sel, undefined);
+  assert.equal(badWw.wastewater.zoom, 18);
 });

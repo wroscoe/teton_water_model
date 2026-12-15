@@ -703,6 +703,7 @@ export function renderHomePage(
     onOpenDataSources = null,
     onOpenModelTesting = null,
     onOpenStreamflow = null,
+    onOpenWastewater = null,
   } = {}
 ) {
   if (!rootEl) return;
@@ -868,6 +869,54 @@ export function renderHomePage(
               </p>
               <div class="home-do-foot">
                 <button type="button" class="btn-link" data-home-action="streamflow">Open Streamflow Timeline →</button>
+              </div>
+            </div>
+          </article>
+
+          <article class="home-do-card" role="listitem">
+            <button type="button" class="home-do-thumb-btn" data-home-action="wastewater" aria-label="Open Wastewater and Septic Polygons tool">
+              <svg class="home-do-thumb-img" viewBox="0 0 320 200" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Parcel map showing buried septic, raised leachfields, public sewer, and unmapped homes outside the 2018 Teton County survey">
+                <rect width="320" height="200" fill="#f7f6f2"/>
+                <rect x="0" y="0" width="320" height="32" fill="#f0eee7"/>
+                <line x1="0" y1="32" x2="320" y2="32" stroke="#d8d5cd" stroke-width="1"/>
+                <text x="16" y="20" fill="#2c5d7c" font-family="ui-sans-serif, system-ui, sans-serif" font-size="9.5" font-weight="700" letter-spacing="0.8">WASTEWATER POLYGONS · 12,334 PARCELS</text>
+                <text x="304" y="20" text-anchor="end" fill="#a84a28" font-family="ui-sans-serif, system-ui, sans-serif" font-size="9" font-weight="700">GAP AUDIT</text>
+                <rect x="16" y="42" width="288" height="142" rx="3" fill="#ffffff" stroke="#d8d5cd" stroke-width="1"/>
+                <path d="M168 42 C164 78, 152 108, 146 140 C142 160, 140 172, 138 184" fill="none" stroke="#9dbbd0" stroke-width="6" stroke-linecap="round" opacity="0.55"/>
+                <polygon points="34,54 78,54 84,82 34,82" fill="#a84a28" fill-opacity="0.62" stroke="#7d3419" stroke-width="1"/>
+                <polygon points="84,54 128,54 126,82 84,82" fill="#9e6b24" fill-opacity="0.68" stroke="#6e4814" stroke-width="1"/>
+                <polygon points="34,86 78,86 74,116 34,116" fill="#9e6b24" fill-opacity="0.68" stroke="#6e4814" stroke-width="1"/>
+                <polygon points="82,86 124,86 118,116 78,116" fill="#4a6b53" fill-opacity="0.7" stroke="#2f4936" stroke-width="1"/>
+                <polygon points="34,120 82,120 78,148 34,148" fill="#a84a28" fill-opacity="0.62" stroke="#7d3419" stroke-width="1"/>
+                <polygon points="86,120 132,120 128,148 82,148" fill="#7c6d5c" fill-opacity="0.58" stroke="#4c4135" stroke-width="1"/>
+                <polygon points="184,54 234,54 234,84 180,84" fill="#2c5d7c" fill-opacity="0.38" stroke="#1d4158" stroke-width="1"/>
+                <polygon points="238,54 288,54 288,84 238,84" fill="#2c5d7c" fill-opacity="0.38" stroke="#1d4158" stroke-width="1"/>
+                <polygon points="178,88 228,88 226,118 174,118" fill="#2c5d7c" fill-opacity="0.38" stroke="#1d4158" stroke-width="1"/>
+                <polygon points="232,88 288,88 288,118 230,118" fill="#c5bfb2" fill-opacity="0.45" stroke="#8a8376" stroke-width="1" stroke-dasharray="3 2"/>
+                <polygon points="170,122 222,122 220,148 166,148" fill="#a84a28" fill-opacity="0.62" stroke="#7d3419" stroke-width="1"/>
+                <polygon points="226,122 288,122 288,148 224,148" fill="#6b5b73" fill-opacity="0.66" stroke="#483c4f" stroke-width="1"/>
+                <circle cx="250" cy="102" r="4.2" fill="#a84a28" stroke="#1d2320" stroke-width="1.2"/>
+                <circle cx="268" cy="105" r="4.2" fill="#a84a28" stroke="#1d2320" stroke-width="1.2"/>
+                <circle cx="144" cy="68" r="4" fill="#a84a28" stroke="#1d2320" stroke-width="1.2"/>
+                <rect x="24" y="156" width="272" height="22" rx="2" fill="#f7f6f2" stroke="#e2dfd7" stroke-width="1"/>
+                <rect x="32" y="164" width="8" height="7" rx="1" fill="#a84a28"/>
+                <text x="44" y="170.5" fill="#1d2320" font-family="ui-sans-serif, system-ui, sans-serif" font-size="8" font-weight="600">Buried</text>
+                <rect x="82" y="164" width="8" height="7" rx="1" fill="#9e6b24"/>
+                <text x="94" y="170.5" fill="#1d2320" font-family="ui-sans-serif, system-ui, sans-serif" font-size="8" font-weight="600">Raised</text>
+                <rect x="132" y="164" width="8" height="7" rx="1" fill="#2c5d7c" fill-opacity="0.6"/>
+                <text x="144" y="170.5" fill="#1d2320" font-family="ui-sans-serif, system-ui, sans-serif" font-size="8" font-weight="600">Sewer</text>
+                <circle cx="185" cy="167.5" r="3.5" fill="#a84a28" stroke="#1d2320" stroke-width="1"/>
+                <text x="193" y="170.5" fill="#1d2320" font-family="ui-sans-serif, system-ui, sans-serif" font-size="8" font-weight="600">1,233 Outside-Box</text>
+              </svg>
+            </button>
+            <div class="home-do-body">
+              <span class="home-do-step">12,334 Parcels · Gap Audit</span>
+              <h3 class="home-do-title">Wastewater &amp; Septic Polygons</h3>
+              <p class="home-do-text">
+                Inspect all 12,334 mapped wastewater parcels (buried, raised, sewer, unknown, vacant), M8a water-table separation, and unmapped septic gaps across 9 communities.
+              </p>
+              <div class="home-do-foot">
+                <button type="button" class="btn-link" data-home-action="wastewater">Open Wastewater Map →</button>
               </div>
             </div>
           </article>
@@ -1208,6 +1257,11 @@ export function renderHomePage(
     if (action === "streamflow") {
       if (typeof onOpenStreamflow === "function") onOpenStreamflow();
       else if (typeof window !== "undefined") window.location.hash = "#streamflow";
+      return;
+    }
+    if (action === "wastewater") {
+      if (typeof onOpenWastewater === "function") onOpenWastewater();
+      else if (typeof window !== "undefined") window.location.hash = "#wastewater";
       return;
     }
 

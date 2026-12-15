@@ -1,10 +1,10 @@
 {
   "version": 1,
-  "generated_at": "2026-12-14T23:34:12Z",
+  "generated_at": "2026-12-15T03:08:37Z",
   "totals": {
     "dataset_count": 25,
-    "app_data_bytes": 48873483,
-    "app_data_human": "46.6 MB",
+    "app_data_bytes": 52660807,
+    "app_data_human": "50.2 MB",
     "raw_cache_bytes": 10139297272,
     "raw_cache_human": "9.44 GB"
   },
@@ -247,15 +247,15 @@
       "items": [
         {
           "id": "teton_septic",
-          "name": "Teton County Septic Systems & Unsewered Parcel Inventory",
+          "name": "Teton County Septic Systems & Wastewater Polygons Inventory",
           "agency": "Teton County Engineering / Teton Conservation District",
-          "count_label": "2,271 mapped systems (2,590 modeled sources)",
-          "size_label": "675.5 KB app · 824.4 MB raw",
-          "app_bytes": 691738,
+          "count_label": "12,334 parcel polygons · 2,271 septic/unknown pts",
+          "size_label": "4.3 MB app · 824.4 MB raw",
+          "app_bytes": 4479062,
           "raw_bytes": 864471023,
-          "whats_in_it": "Small wastewater facility (SWF) permit locations, sewer-district boundaries, and unsewered residential domestic parcels across Wilson/Fish Creek, South Park, Hoback Junction, and Teton Village.",
-          "how_big": "2,271 GeoJSON records + 2,590 consolidated nitrogen/E. coli source nodes (zero owner names) (675.5 KB app · 824.4 MB raw; 2 app files, 271 raw/cache files).",
-          "how_we_use_it": "Drives 3D valley septic nitrate, ammonia, and E. coli transport simulations and sewer-conversion scenario tests.",
+          "whats_in_it": "All 12,334 parcel-level wastewater treatment polygons (2015 West Bank / 2018 Valley East; buried/raised septic, advanced treatment, public sewer, unknown, vacant) cross-checked against unmapped improved parcels, post-inventory wells, SmartGov SWF permits, and M8a depth-to-water (strictly zero PII).",
+          "how_big": "12,334 wastewater parcel polygons + 2,271 mapped septic/unknown points + countywide gap scorecard (zero owner names or street addresses) (4.3 MB app · 824.4 MB raw; 4 app files, 271 raw/cache files).",
+          "how_we_use_it": "Powers the interactive Wastewater & Septic Polygons Tool (#wastewater) and drives 3D valley septic nitrate, ammonia, and E. coli transport simulations.",
           "source_url": "https://www.tetoncountywy.gov/2522/Water-Quality-Management-Plan",
           "pii_safe": true
         },

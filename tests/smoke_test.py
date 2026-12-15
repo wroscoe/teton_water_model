@@ -1891,6 +1891,7 @@ class ServerHttpSmokeTests(unittest.TestCase):
             "view-data-sources",
             "view-model-testing",
             "view-streamflow",
+            "view-wastewater",
             "focus-story-card",
         ):
             self.assertIn(needle, text)
@@ -1913,6 +1914,7 @@ class ServerHttpSmokeTests(unittest.TestCase):
             "/data_sources.js",
             "/model_testing.js",
             "/streamflow.js",
+            "/wastewater_map.js",
         ):
             st, hdrs, body = self._get(js_path, accept_gzip=True)
             self.assertEqual(st, 200, f"Expected 200 for {js_path}")
@@ -1939,12 +1941,32 @@ class ServerHttpSmokeTests(unittest.TestCase):
             ("data_sources_catalog.json", ("totals", "groups")),
             ("model_testing_summary.json", ("ablation_models", "ensemble", "pfas_ensemble", "next20_targets")),
             ("streamflow_10yr.json", ("quarters", "streams", "model_version")),
+            ("wastewater_gap_summary.json", ("inventory", "reconciliation", "gaps", "dtw_by_class", "outside_gap_points")),
         ):
             st_j, _, body_j = self._get(f"/data/{data_name}", accept_gzip=True)
             self.assertEqual(st_j, 200, f"Expected 200 for /data/{data_name}")
             parsed_j = json.loads(body_j.decode("utf-8"))
             for rk in req_keys:
                 self.assertIn(rk, parsed_j, f"{data_name} missing {rk}")
+
+        # Wastewater & Septic Polygons endpoint + 12,334 parity + zero PII + on_demand_tab manifest budget
+        st_ww, hdrs_ww, body_ww = self._get("/data/wastewater_polygons.geojson", accept_gzip=True)
+        self.assertEqual(st_ww, 200, "Expected 200 for /data/wastewater_polygons.geojson")
+        self.assertEqual(hdrs_ww.get("content-encoding"), "gzip")
+        ww_doc = json.loads(body_ww.decode("utf-8"))
+        self.assertEqual(ww_doc.get("type"), "FeatureCollection")
+        self.assertEqual(len(ww_doc.get("features", [])), 12334)
+        ww_forbidden = FORBIDDEN_WELL_PII_KEYS | {"pidn", "address", "st_address", "street_num", "impsval", "acctval", "landval"}
+        for idx, feat in enumerate(ww_doc["features"][::100]):
+            props = feat.get("properties") or {}
+            leaked = {k.lower() for k in props} & ww_forbidden
+            self.assertFalse(leaked, f"PII key(s) {sorted(leaked)} in wastewater_polygons.geojson #{idx}")
+
+        manifest = json.loads((ROOT_DIR / "data" / "deploy_manifest.json").read_text(encoding="utf-8"))
+        self.assertLess(manifest["totals"]["initial_map_load_gzip_bytes"], 1_048_576)
+        manifest_by_path = {f["path"]: f for f in manifest.get("files", [])}
+        self.assertEqual(manifest_by_path["data/wastewater_polygons.geojson"]["load_stage"], "on_demand_tab")
+        self.assertEqual(manifest_by_path["data/wastewater_gap_summary.json"]["load_stage"], "on_demand_tab")
 
     def test_ecoli_story_json_endpoint(self) -> None:
         status, _, html = self._get("/")

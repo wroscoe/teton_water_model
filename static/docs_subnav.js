@@ -8,6 +8,7 @@ export const DOCS_SUBNAV_ITEMS = Object.freeze([
   Object.freeze({ view: "data-sources", hash: "#data-sources", label: "Data Sources" }),
   Object.freeze({ view: "model-testing", hash: "#model-testing", label: "How We Test" }),
   Object.freeze({ view: "streamflow", hash: "#streamflow", label: "Streamflow (10-Yr)" }),
+  Object.freeze({ view: "wastewater", hash: "#wastewater", label: "Wastewater Map" }),
   Object.freeze({ view: "testing", hash: "#well-testing", label: "Well Testing" }),
 ]);
 

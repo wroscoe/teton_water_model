@@ -165,6 +165,7 @@ def main() -> int:
     n_landslides = count_geojson_features(DATA_DIR / "landslides.geojson")
 
     n_septic = count_geojson_features(DATA_DIR / "septic_systems.geojson")
+    n_ww_polys = count_geojson_features(DATA_DIR / "wastewater_polygons.geojson")
     n_wq_stations = count_geojson_features(DATA_DIR / "wq_stations.geojson")
     wq_ts = json.loads((DATA_DIR / "wq_timeseries.json").read_text(encoding="utf-8"))
     n_wq_series = len(wq_ts.get("series", [])) if isinstance(wq_ts.get("series"), list) else len(wq_ts.get("series", {}))
@@ -385,14 +386,19 @@ def main() -> int:
             "items": [
                 build_item(
                     item_id="teton_septic",
-                    name="Teton County Septic Systems & Unsewered Parcel Inventory",
+                    name="Teton County Septic Systems & Wastewater Polygons Inventory",
                     agency="Teton County Engineering / Teton Conservation District",
-                    count_label=f"{n_septic:,} mapped systems (2,590 modeled sources)",
-                    app_paths=[DATA_DIR / "septic_systems.geojson", DATA_DIR / "septic_summary.json"],
+                    count_label=f"{n_ww_polys:,} parcel polygons · {n_septic:,} septic/unknown pts",
+                    app_paths=[
+                        DATA_DIR / "septic_systems.geojson",
+                        DATA_DIR / "septic_summary.json",
+                        DATA_DIR / "wastewater_polygons.geojson",
+                        DATA_DIR / "wastewater_gap_summary.json",
+                    ],
                     raw_paths=[CACHE_DIR / "septic"],
-                    whats_in_it="Small wastewater facility (SWF) permit locations, sewer-district boundaries, and unsewered residential domestic parcels across Wilson/Fish Creek, South Park, Hoback Junction, and Teton Village.",
-                    how_big_detail=f"{n_septic:,} GeoJSON records + 2,590 consolidated nitrogen/E. coli source nodes (zero owner names)",
-                    how_we_use_it="Drives 3D valley septic nitrate, ammonia, and E. coli transport simulations and sewer-conversion scenario tests.",
+                    whats_in_it="All 12,334 parcel-level wastewater treatment polygons (2015 West Bank / 2018 Valley East; buried/raised septic, advanced treatment, public sewer, unknown, vacant) cross-checked against unmapped improved parcels, post-inventory wells, SmartGov SWF permits, and M8a depth-to-water (strictly zero PII).",
+                    how_big_detail=f"{n_ww_polys:,} wastewater parcel polygons + {n_septic:,} mapped septic/unknown points + countywide gap scorecard (zero owner names or street addresses)",
+                    how_we_use_it="Powers the interactive Wastewater & Septic Polygons Tool (#wastewater) and drives 3D valley septic nitrate, ammonia, and E. coli transport simulations.",
                     source_url="https://www.tetoncountywy.gov/2522/Water-Quality-Management-Plan",
                 ),
                 build_item(

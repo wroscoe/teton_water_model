@@ -67,6 +67,7 @@ const VALID_VIEWS = [
   "data-sources",
   "model-testing",
   "streamflow",
+  "wastewater",
 ];
 const PLUME_IDS = ["nitrate", "pfas", "ammonia", "benzene", "pesticides", "ecoli"];
 
@@ -591,6 +592,7 @@ function init() {
   let activeSelectionMeta = null;
   let pendingSelection = null;
   let pendingWells3dState = null;
+  let pendingWastewaterState = null;
   let explorerHydrator = null;
   let explorerInitialized = false;
   let waterMap = null;
@@ -601,6 +603,7 @@ function init() {
   let subsurface3DView = null;
   let subsurface3DModalOpen = false;
   let wells3DToolView = null;
+  let wastewaterView = null;
   let mapFlowOverlay = null;
   let valleySummaryCache = null;
 
@@ -1143,6 +1146,10 @@ function init() {
       streamflow:
         currentView === "streamflow"
           ? streamflowView?.getState?.() || {}
+          : null,
+      wastewater:
+        currentView === "wastewater"
+          ? wastewaterView?.getState?.() || pendingWastewaterState || {}
           : null,
       focusView: currentView === "explore" ? focusedView : null,
     };
@@ -4733,6 +4740,38 @@ function init() {
     }
   }
 
+  async function ensureWastewaterActive(initialPatch = null) {
+    const root = $("wastewater-root");
+    if (!root) return;
+    if (initialPatch) pendingWastewaterState = { ...initialPatch };
+    try {
+      if (!wastewaterView) {
+        const { createWastewaterMapView } = await import("./wastewater_map.js");
+        wastewaterView = createWastewaterMapView(root, {
+          onOpenExplorerAt: (opts) => {
+            openExplore({
+              contaminants: opts?.contaminants || ["nitrate"],
+              center: opts?.lon != null && opts?.lat != null ? [opts.lon, opts.lat] : undefined,
+              zoom: opts?.zoom || 14,
+            });
+          },
+          onOpenWellTesting: (ts) => setActiveView("testing", { testingState: ts || {}, updateHash: true }),
+          onNavigateHome: () => setActiveView("home", { updateHash: true, focusView: null }),
+          onNavigateView: navigateDocView,
+          onStateChange: () => {
+            if (currentView === "wastewater" && !isHydrating) {
+              scheduleUrlSync(180);
+            }
+          },
+        });
+      }
+      wastewaterView.activate(pendingWastewaterState);
+      pendingWastewaterState = null;
+    } catch (err) {
+      root.innerHTML = `<p class="briefing-p">Unable to load wastewater &amp; septic polygons tool (${esc(err?.message || "unknown error")}).</p>`;
+    }
+  }
+
   function renderHomeWithSummary() {
     renderHomePage($("home-root"), {
       summary: valleySummaryCache,
@@ -4745,6 +4784,7 @@ function init() {
       onOpenDataSources: () => setActiveView("data-sources", { updateHash: true }),
       onOpenModelTesting: () => setActiveView("model-testing", { updateHash: true }),
       onOpenStreamflow: () => setActiveView("streamflow", { updateHash: true }),
+      onOpenWastewater: () => setActiveView("wastewater", { updateHash: true }),
     });
   }
   function ensureHomeRendered() {
@@ -4843,6 +4883,7 @@ function init() {
       wikiSection = null,
       testingState = null,
       streamflowState = null,
+      wastewaterState = null,
       openTransect = false,
       open3d = false,
       exploreMode: requestedExploreMode = null,
@@ -4864,6 +4905,7 @@ function init() {
     const isDataSources = targetView === "data-sources";
     const isModelTesting = targetView === "model-testing";
     const isStreamflow = targetView === "streamflow";
+    const isWastewater = targetView === "wastewater";
     const isHome = targetView === "home";
 
     for (const key of VALID_VIEWS) {
@@ -4880,7 +4922,7 @@ function init() {
     }
 
     btnLayers?.classList.toggle("is-hidden", !isExplore);
-    document.body.classList.toggle("is-non-map", !isExplore);
+    document.body.classList.toggle("is-non-map", !isExplore && !isWastewater);
     if (!isExplore) {
       stopFocusAnimations();
       document.body.classList.remove("is-focus-view");
@@ -4910,6 +4952,9 @@ function init() {
     if (!isStreamflow) {
       streamflowView?.deactivate?.();
     }
+    if (!isWastewater) {
+      wastewaterView?.deactivate?.();
+    }
 
     if (isTesting && testingState) {
       wellTestingView.applyState(testingState);
@@ -4926,6 +4971,11 @@ function init() {
         nextHash = serializeUrlState({ view: "testing", testing: wellTestingView.getState() });
       } else if (isStreamflow) {
         nextHash = serializeUrlState({ view: "streamflow", streamflow: streamflowView.getState() });
+      } else if (isWastewater) {
+        nextHash = serializeUrlState({
+          view: "wastewater",
+          wastewater: wastewaterView?.getState?.() || wastewaterState || {},
+        });
       } else if (isDataSources) {
         nextHash = "#data-sources";
       } else if (isModelTesting) {
@@ -4954,6 +5004,8 @@ function init() {
       modelTestingView.activate();
     } else if (isStreamflow) {
       streamflowView.activate();
+    } else if (isWastewater) {
+      ensureWastewaterActive(wastewaterState || hydratedParams);
     } else if (isExplore) {
       ensureExplorerInitialized();
       applyFocusedView(nextFocusView, { skipFly: skipFocusFly, hydratedParams });
@@ -5000,6 +5052,7 @@ function init() {
         wikiSection: parsed.wikiSection || null,
         testingState: parsed.testing || null,
         streamflowState: parsed.streamflow || null,
+        wastewaterState: parsed.wastewater || null,
         openTransect: Boolean(parsed.openTransect),
         open3d: Boolean(parsed.open3d),
         exploreMode: parsed.exploreMode || null,
