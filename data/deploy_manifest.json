@@ -1,17 +1,17 @@
 {
   "version": 1,
-  "generated_at": "2026-12-15T05:18:28Z",
+  "generated_at": "2026-12-15T05:39:32Z",
   "bundle_dir": "./dist/spaces_dist",
   "target_url": "/water/",
   "spaces_region": "sfo3",
   "include_legacy_geology": true,
   "totals": {
-    "files": 3958,
-    "non_tile_files": 115,
-    "raw_bytes": 56070659,
-    "gzip_transfer_bytes": 23529015,
-    "initial_map_load_raw_bytes": 6317579,
-    "initial_map_load_gzip_bytes": 961984,
+    "files": 3972,
+    "non_tile_files": 129,
+    "raw_bytes": 56998214,
+    "gzip_transfer_bytes": 24346259,
+    "initial_map_load_raw_bytes": 6392277,
+    "initial_map_load_gzip_bytes": 978665,
     "tile_count": 3843,
     "tile_bytes": 11275722,
     "tiles_recompressed": 0,
@@ -48,14 +48,14 @@
   },
   "breakdown": {
     "frontend": {
-      "files": 48,
-      "raw_bytes": 2928157,
-      "gzip_bytes": 737871
+      "files": 50,
+      "raw_bytes": 3002855,
+      "gzip_bytes": 754552
     },
     "core_data": {
-      "files": 51,
-      "raw_bytes": 29652401,
-      "gzip_bytes": 7156846
+      "files": 52,
+      "raw_bytes": 29715331,
+      "gzip_bytes": 7167482
     },
     "lazy_data": {
       "files": 3,
@@ -63,9 +63,9 @@
       "gzip_bytes": 1746127
     },
     "media": {
-      "files": 13,
-      "raw_bytes": 2612449,
-      "gzip_bytes": 2612449
+      "files": 24,
+      "raw_bytes": 3402376,
+      "gzip_bytes": 3402376
     },
     "mvt_tiles": {
       "files": 3843,
@@ -77,9 +77,9 @@
     {
       "id": "app_shell",
       "label": "App Shell (HTML, CSS, ES Modules)",
-      "file_count": 39,
-      "raw_bytes": 2022960,
-      "gzip_bytes": 504309,
+      "file_count": 41,
+      "raw_bytes": 2097658,
+      "gzip_bytes": 520990,
       "notes": "Zero-build static HTML/CSS and native browser ES modules.",
       "cache_control": "public, max-age=3600 (index.html: 300s)",
       "content_encoding": "CDN gzip / brotli"
@@ -97,9 +97,9 @@
     {
       "id": "core_data",
       "label": "Core Runtime Data (JSON, GeoJSON, Flow Grid)",
-      "file_count": 51,
-      "raw_bytes": 29652401,
-      "gzip_bytes": 7156846,
+      "file_count": 52,
+      "raw_bytes": 29715331,
+      "gzip_bytes": 7167482,
       "notes": "Initial map overlays, 5,847 WSEO wells, 3D MODFLOW 6 flow_field.bin, two-tier VPL1 (452 KB) + 6× compact VPH2 (~3.7 MB raw / ~1.7 MB gzip) valley plumes, 11 risk simulations, 5 cross-section presets, 3D terrain, on-demand 3D GPU & PFAS model datasets, and editorial datasets.",
       "cache_control": "public, max-age=3600",
       "content_encoding": "CDN gzip / brotli"
@@ -127,9 +127,9 @@
     {
       "id": "social_media",
       "label": "Home Card Thumbnails (PNG)",
-      "file_count": 13,
-      "raw_bytes": 2612449,
-      "gzip_bytes": 2612449,
+      "file_count": 24,
+      "raw_bytes": 3402376,
+      "gzip_bytes": 3402376,
       "notes": "Home page Tools and Stories card thumbnails (static/media/card_*.png). Rendered story animations and the flow-vector gallery are kept outside the repo and are not deployed.",
       "cache_control": "public, max-age=86400",
       "content_encoding": "identity (already compressed)"
@@ -175,8 +175,8 @@
     {
       "path": "app.css",
       "category": "app_shell",
-      "raw_bytes": 226280,
-      "gzip_bytes": 35080,
+      "raw_bytes": 237307,
+      "gzip_bytes": 36527,
       "load_stage": "initial_map",
       "content_type": "text/css",
       "cache_control": "public, max-age=3600"
@@ -184,8 +184,8 @@
     {
       "path": "app.js",
       "category": "app_shell",
-      "raw_bytes": 225233,
-      "gzip_bytes": 54369,
+      "raw_bytes": 227998,
+      "gzip_bytes": 54728,
       "load_stage": "initial_map",
       "content_type": "application/javascript",
       "cache_control": "public, max-age=3600"
@@ -245,21 +245,21 @@
       "cache_control": "public, max-age=3600"
     },
     {
+      "path": "site_search.js",
+      "category": "app_shell",
+      "raw_bytes": 68824,
+      "gzip_bytes": 17468,
+      "load_stage": "initial_map",
+      "content_type": "application/javascript",
+      "cache_control": "public, max-age=3600"
+    },
+    {
       "path": "data/gw_levels.json",
       "category": "core_data",
       "raw_bytes": 68190,
       "gzip_bytes": 14361,
       "load_stage": "initial_map",
       "content_type": "application/json",
-      "cache_control": "public, max-age=3600"
-    },
-    {
-      "path": "site_search.js",
-      "category": "app_shell",
-      "raw_bytes": 67189,
-      "gzip_bytes": 17126,
-      "load_stage": "initial_map",
-      "content_type": "application/javascript",
       "cache_control": "public, max-age=3600"
     },
     {
@@ -276,6 +276,15 @@
       "category": "app_shell",
       "raw_bytes": 61913,
       "gzip_bytes": 15479,
+      "load_stage": "initial_map",
+      "content_type": "application/javascript",
+      "cache_control": "public, max-age=3600"
+    },
+    {
+      "path": "home.js",
+      "category": "app_shell",
+      "raw_bytes": 60882,
+      "gzip_bytes": 13292,
       "load_stage": "initial_map",
       "content_type": "application/javascript",
       "cache_control": "public, max-age=3600"
@@ -299,15 +308,6 @@
       "cache_control": "public, max-age=3600"
     },
     {
-      "path": "home.js",
-      "category": "app_shell",
-      "raw_bytes": 55414,
-      "gzip_bytes": 12549,
-      "load_stage": "initial_map",
-      "content_type": "application/javascript",
-      "cache_control": "public, max-age=3600"
-    },
-    {
       "path": "inspector.js",
       "category": "app_shell",
       "raw_bytes": 53329,
@@ -317,6 +317,15 @@
       "cache_control": "public, max-age=3600"
     },
     {
+      "path": "index.html",
+      "category": "app_shell",
+      "raw_bytes": 50231,
+      "gzip_bytes": 9940,
+      "load_stage": "initial_map",
+      "content_type": "text/html",
+      "cache_control": "public, max-age=300, must-revalidate"
+    },
+    {
       "path": "well_testing.js",
       "category": "app_shell",
       "raw_bytes": 49969,
@@ -324,15 +333,6 @@
       "load_stage": "initial_map",
       "content_type": "application/javascript",
       "cache_control": "public, max-age=3600"
-    },
-    {
-      "path": "index.html",
-      "category": "app_shell",
-      "raw_bytes": 49912,
-      "gzip_bytes": 9869,
-      "load_stage": "initial_map",
-      "content_type": "text/html",
-      "cache_control": "public, max-age=300, must-revalidate"
     },
     {
       "path": "map.js",
@@ -353,10 +353,19 @@
       "cache_control": "public, max-age=3600"
     },
     {
+      "path": "testing_targets_map.js",
+      "category": "app_shell",
+      "raw_bytes": 44959,
+      "gzip_bytes": 11614,
+      "load_stage": "initial_map",
+      "content_type": "application/javascript",
+      "cache_control": "public, max-age=3600"
+    },
+    {
       "path": "model_testing.js",
       "category": "app_shell",
-      "raw_bytes": 47229,
-      "gzip_bytes": 13523,
+      "raw_bytes": 44534,
+      "gzip_bytes": 12734,
       "load_stage": "initial_map",
       "content_type": "application/javascript",
       "cache_control": "public, max-age=3600"
@@ -371,19 +380,19 @@
       "cache_control": "public, max-age=3600"
     },
     {
-      "path": "flow_overlay.js",
+      "path": "url_state.js",
       "category": "app_shell",
-      "raw_bytes": 42770,
-      "gzip_bytes": 10720,
+      "raw_bytes": 44335,
+      "gzip_bytes": 10155,
       "load_stage": "initial_map",
       "content_type": "application/javascript",
       "cache_control": "public, max-age=3600"
     },
     {
-      "path": "url_state.js",
+      "path": "flow_overlay.js",
       "category": "app_shell",
-      "raw_bytes": 41327,
-      "gzip_bytes": 9727,
+      "raw_bytes": 42770,
+      "gzip_bytes": 10720,
       "load_stage": "initial_map",
       "content_type": "application/javascript",
       "cache_control": "public, max-age=3600"
@@ -578,6 +587,15 @@
       "cache_control": "public, max-age=3600"
     },
     {
+      "path": "lightbox.js",
+      "category": "app_shell",
+      "raw_bytes": 8109,
+      "gzip_bytes": 2445,
+      "load_stage": "initial_map",
+      "content_type": "application/javascript",
+      "cache_control": "public, max-age=3600"
+    },
+    {
       "path": "vendor/vector-tile.js",
       "category": "vendor_libs",
       "raw_bytes": 5574,
@@ -589,8 +607,8 @@
     {
       "path": "docs_subnav.js",
       "category": "app_shell",
-      "raw_bytes": 2721,
-      "gzip_bytes": 1150,
+      "raw_bytes": 2824,
+      "gzip_bytes": 1171,
       "load_stage": "initial_map",
       "content_type": "application/javascript",
       "cache_control": "public, max-age=3600"
@@ -805,8 +823,8 @@
     {
       "path": "data/model_testing_summary.json",
       "category": "core_data",
-      "raw_bytes": 78570,
-      "gzip_bytes": 13332,
+      "raw_bytes": 81139,
+      "gzip_bytes": 13890,
       "load_stage": "on_demand_tab",
       "content_type": "application/json",
       "cache_control": "public, max-age=3600"
@@ -866,6 +884,15 @@
       "cache_control": "public, max-age=3600"
     },
     {
+      "path": "data/testing_targets_map.json",
+      "category": "core_data",
+      "raw_bytes": 56467,
+      "gzip_bytes": 9694,
+      "load_stage": "on_demand_tab",
+      "content_type": "application/json",
+      "cache_control": "public, max-age=3600"
+    },
+    {
       "path": "data/mf6_pfas_3d.json",
       "category": "core_data",
       "raw_bytes": 53673,
@@ -895,8 +922,8 @@
     {
       "path": "data/deploy_manifest.json",
       "category": "core_data",
-      "raw_bytes": 38827,
-      "gzip_bytes": 5475,
+      "raw_bytes": 42582,
+      "gzip_bytes": 5798,
       "load_stage": "on_demand_tab",
       "content_type": "application/json",
       "cache_control": "public, max-age=3600"
@@ -940,8 +967,8 @@
     {
       "path": "data/data_sources_catalog.json",
       "category": "core_data",
-      "raw_bytes": 26016,
-      "gzip_bytes": 8147,
+      "raw_bytes": 26155,
+      "gzip_bytes": 8208,
       "load_stage": "on_demand_tab",
       "content_type": "application/json",
       "cache_control": "public, max-age=3600"
@@ -1064,19 +1091,28 @@
       "cache_control": "public, max-age=86400"
     },
     {
-      "path": "media/eval_pfas_probability.png",
+      "path": "media/eval_flow_dir_confidence.png",
       "category": "social_media",
-      "raw_bytes": 259360,
-      "gzip_bytes": 259360,
+      "raw_bytes": 259176,
+      "gzip_bytes": 259176,
       "load_stage": "on_demand_media",
       "content_type": "image/png",
       "cache_control": "public, max-age=86400"
     },
     {
-      "path": "media/eval_next20_targets.png",
+      "path": "media/eval_nitrate_valley.png",
       "category": "social_media",
-      "raw_bytes": 240015,
-      "gzip_bytes": 240015,
+      "raw_bytes": 257623,
+      "gzip_bytes": 257623,
+      "load_stage": "on_demand_media",
+      "content_type": "image/png",
+      "cache_control": "public, max-age=86400"
+    },
+    {
+      "path": "media/eval_wt_uncertainty.png",
+      "category": "social_media",
+      "raw_bytes": 250933,
+      "gzip_bytes": 250933,
       "load_stage": "on_demand_media",
       "content_type": "image/png",
       "cache_control": "public, max-age=86400"
@@ -1091,24 +1127,6 @@
       "cache_control": "public, max-age=86400"
     },
     {
-      "path": "media/eval_nitrate_probability.png",
-      "category": "social_media",
-      "raw_bytes": 238235,
-      "gzip_bytes": 238235,
-      "load_stage": "on_demand_media",
-      "content_type": "image/png",
-      "cache_control": "public, max-age=86400"
-    },
-    {
-      "path": "media/eval_flow_confidence.png",
-      "category": "social_media",
-      "raw_bytes": 230909,
-      "gzip_bytes": 230909,
-      "load_stage": "on_demand_media",
-      "content_type": "image/png",
-      "cache_control": "public, max-age=86400"
-    },
-    {
       "path": "media/card_wells3d.png",
       "category": "social_media",
       "raw_bytes": 209474,
@@ -1118,10 +1136,28 @@
       "cache_control": "public, max-age=86400"
     },
     {
-      "path": "media/eval_m8_ablation.png",
+      "path": "media/eval_prism_recharge.png",
       "category": "social_media",
-      "raw_bytes": 187516,
-      "gzip_bytes": 187516,
+      "raw_bytes": 204097,
+      "gzip_bytes": 204097,
+      "load_stage": "on_demand_media",
+      "content_type": "image/png",
+      "cache_control": "public, max-age=86400"
+    },
+    {
+      "path": "media/eval_pfas_prob4.png",
+      "category": "social_media",
+      "raw_bytes": 182151,
+      "gzip_bytes": 182151,
+      "load_stage": "on_demand_media",
+      "content_type": "image/png",
+      "cache_control": "public, max-age=86400"
+    },
+    {
+      "path": "media/eval_pfas_prob10.png",
+      "category": "social_media",
+      "raw_bytes": 164233,
+      "gzip_bytes": 164233,
       "load_stage": "on_demand_media",
       "content_type": "image/png",
       "cache_control": "public, max-age=86400"
@@ -1163,10 +1199,100 @@
       "cache_control": "public, max-age=86400"
     },
     {
+      "path": "media/eval_m8_ablation.png",
+      "category": "social_media",
+      "raw_bytes": 104872,
+      "gzip_bytes": 104872,
+      "load_stage": "on_demand_media",
+      "content_type": "image/png",
+      "cache_control": "public, max-age=86400"
+    },
+    {
+      "path": "media/eval_pfas_capture_diag.png",
+      "category": "social_media",
+      "raw_bytes": 101004,
+      "gzip_bytes": 101004,
+      "load_stage": "on_demand_media",
+      "content_type": "image/png",
+      "cache_control": "public, max-age=86400"
+    },
+    {
       "path": "media/card_capture.png",
       "category": "social_media",
       "raw_bytes": 97083,
       "gzip_bytes": 97083,
+      "load_stage": "on_demand_media",
+      "content_type": "image/png",
+      "cache_control": "public, max-age=86400"
+    },
+    {
+      "path": "media/eval_nitrate_regional_bars.png",
+      "category": "social_media",
+      "raw_bytes": 91753,
+      "gzip_bytes": 91753,
+      "load_stage": "on_demand_media",
+      "content_type": "image/png",
+      "cache_control": "public, max-age=86400"
+    },
+    {
+      "path": "media/eval_blind_calibration.png",
+      "category": "social_media",
+      "raw_bytes": 82209,
+      "gzip_bytes": 82209,
+      "load_stage": "on_demand_media",
+      "content_type": "image/png",
+      "cache_control": "public, max-age=86400"
+    },
+    {
+      "path": "media/eval_nitrate_wilson.png",
+      "category": "social_media",
+      "raw_bytes": 63880,
+      "gzip_bytes": 63880,
+      "load_stage": "on_demand_media",
+      "content_type": "image/png",
+      "cache_control": "public, max-age=86400"
+    },
+    {
+      "path": "media/eval_nitrate_south_park.png",
+      "category": "social_media",
+      "raw_bytes": 54570,
+      "gzip_bytes": 54570,
+      "load_stage": "on_demand_media",
+      "content_type": "image/png",
+      "cache_control": "public, max-age=86400"
+    },
+    {
+      "path": "media/eval_nitrate_hoback.png",
+      "category": "social_media",
+      "raw_bytes": 53797,
+      "gzip_bytes": 53797,
+      "load_stage": "on_demand_media",
+      "content_type": "image/png",
+      "cache_control": "public, max-age=86400"
+    },
+    {
+      "path": "media/target_overlay_head_flow.png",
+      "category": "social_media",
+      "raw_bytes": 53617,
+      "gzip_bytes": 53617,
+      "load_stage": "on_demand_media",
+      "content_type": "image/png",
+      "cache_control": "public, max-age=86400"
+    },
+    {
+      "path": "media/target_overlay_pfas.png",
+      "category": "social_media",
+      "raw_bytes": 13945,
+      "gzip_bytes": 13945,
+      "load_stage": "on_demand_media",
+      "content_type": "image/png",
+      "cache_control": "public, max-age=86400"
+    },
+    {
+      "path": "media/target_overlay_nitrate.png",
+      "category": "social_media",
+      "raw_bytes": 8102,
+      "gzip_bytes": 8102,
       "load_stage": "on_demand_media",
       "content_type": "image/png",
       "cache_control": "public, max-age=86400"

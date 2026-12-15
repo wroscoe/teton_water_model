@@ -276,12 +276,13 @@ test("data_sources.js formatBytesHuman, normalization, and accordion filtering",
   assert.equal(noneMatches.length, 0);
 });
 
-test("docs_subnav renders all 6 links and marks active view with aria-current=page", () => {
-  assert.equal(DOCS_SUBNAV_ITEMS.length, 6);
+test("docs_subnav renders all 7 links and marks active view with aria-current=page", () => {
+  assert.equal(DOCS_SUBNAV_ITEMS.length, 7);
   const html = renderDocsSubnavHtml("streamflow");
   assert.ok(html.includes('href="#wiki"'));
   assert.ok(html.includes('href="#data-sources"'));
   assert.ok(html.includes('href="#model-testing"'));
+  assert.ok(html.includes('href="#testing-targets"'));
   assert.ok(html.includes('href="#streamflow"'));
   assert.ok(html.includes('href="#wastewater"'));
   assert.ok(html.includes('href="#well-testing"'));
@@ -293,7 +294,9 @@ test("zero-emoji invariant across all new and edited Track 2 UI modules", () => 
   const files = [
     "docs_subnav.js",
     "data_sources.js",
+    "lightbox.js",
     "model_testing.js",
+    "testing_targets_map.js",
     "streamflow.js",
     "wastewater_map.js",
     "home.js",

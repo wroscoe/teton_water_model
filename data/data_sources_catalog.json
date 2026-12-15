@@ -1,12 +1,12 @@
 {
   "version": 1,
-  "generated_at": "2026-12-15T03:08:37Z",
+  "generated_at": "2026-12-15T05:39:31Z",
   "totals": {
     "dataset_count": 25,
-    "app_data_bytes": 52660807,
-    "app_data_human": "50.2 MB",
-    "raw_cache_bytes": 10139297272,
-    "raw_cache_human": "9.44 GB"
+    "app_data_bytes": 52719843,
+    "app_data_human": "50.3 MB",
+    "raw_cache_bytes": 10146522096,
+    "raw_cache_human": "9.45 GB"
   },
   "groups": [
     {
@@ -355,12 +355,12 @@
           "name": "M8 4-Way Ablation & 64-Member Bayesian Sobol Ensemble",
           "agency": "Explore Teton Water (Uncertainty & VOI Suite)",
           "count_label": "4 ablations · 64 Sobol members (ESS=24.0)",
-          "size_label": "76.7 KB app · 394.7 MB raw",
-          "app_bytes": 78570,
-          "raw_bytes": 413856427,
-          "whats_in_it": "Zero-leakage blind evaluation of M7/M8a/M8b/M8 plus 64 Sobol parameter perturbations propagating head, flow-direction, PFAS, and nitrate probability maps and Value-of-Information (VOI) well rankings.",
-          "how_big": "38 converged posterior-weighted members + 5 web-optimized diagnostic figures (76.7 KB app · 394.7 MB raw; 1 app file, 22 raw/cache files).",
-          "how_we_use_it": "Powers the Model Testing & Validation tab, probabilistic confidence bands, and optimal next-20 monitoring targets.",
+          "size_label": "134.4 KB app · 401.6 MB raw",
+          "app_bytes": 137606,
+          "raw_bytes": 421081251,
+          "whats_in_it": "Zero-leakage blind evaluation of M7/M8a/M8b/M8 plus 64 Sobol parameter perturbations propagating head, flow-direction, PFAS, and nitrate probability maps and Value-of-Information (VOI) well rankings across 70 priority 1 km corridors.",
+          "how_big": "38 converged posterior-weighted members + 13 standalone web-optimized diagnostic figures + 3 transparent Web Mercator uncertainty overlays + 70 ranked 1 km target squares (134.4 KB app · 401.6 MB raw; 2 app files, 35 raw/cache files).",
+          "how_we_use_it": "Powers the How We Test (#model-testing) validation page and the interactive Priority Well Testing Map (#testing-targets).",
           "source_url": "#model-testing",
           "pii_safe": true
         },

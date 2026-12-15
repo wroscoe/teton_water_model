@@ -702,6 +702,7 @@ export function renderHomePage(
     onOpenWellTesting = null,
     onOpenDataSources = null,
     onOpenModelTesting = null,
+    onOpenTestingTargets = null,
     onOpenStreamflow = null,
     onOpenWastewater = null,
   } = {}
@@ -737,6 +738,8 @@ export function renderHomePage(
           </button>
         </div>
         <div class="home-hero-quicklinks" aria-label="Science, streamflow, and open data quick links">
+          <button type="button" class="btn-link" data-home-action="testing-targets">Priority Testing Map</button>
+          <span class="home-quicklink-sep" aria-hidden="true">·</span>
           <button type="button" class="btn-link" data-home-action="streamflow">10-Yr Streamflow</button>
           <span class="home-quicklink-sep" aria-hidden="true">·</span>
           <button type="button" class="btn-link" data-home-action="model-testing">How We Test</button>
@@ -920,6 +923,50 @@ export function renderHomePage(
               </div>
             </div>
           </article>
+
+          <article class="home-do-card" role="listitem">
+            <button type="button" class="home-do-thumb-btn" data-home-action="testing-targets" aria-label="Open Priority Well Testing Map tool">
+              <svg class="home-do-thumb-img" viewBox="0 0 320 200" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Interactive map of 70 ranked 1 km priority well testing corridors across West Bank PFAS, PFAS plume edge, nitrate, and water-table uncertainty">
+                <rect width="320" height="200" fill="#f7f6f2"/>
+                <rect x="0" y="0" width="320" height="32" fill="#f0eee7"/>
+                <line x1="0" y1="32" x2="320" y2="32" stroke="#d8d5cd" stroke-width="1"/>
+                <text x="16" y="20" fill="#2c5d7c" font-family="ui-sans-serif, system-ui, sans-serif" font-size="9.5" font-weight="700" letter-spacing="0.8">PRIORITY WELL TESTING · 70 CORRIDORS</text>
+                <text x="304" y="20" text-anchor="end" fill="#a84a28" font-family="ui-sans-serif, system-ui, sans-serif" font-size="9" font-weight="700">VOI MAP</text>
+                <rect x="16" y="42" width="288" height="142" rx="3" fill="#ffffff" stroke="#d8d5cd" stroke-width="1"/>
+                <path d="M188 42 C176 74, 152 104, 146 138 C142 158, 138 172, 135 184" fill="none" stroke="#9dbbd0" stroke-width="6" stroke-linecap="round" opacity="0.55"/>
+                <ellipse cx="164" cy="94" rx="28" ry="44" transform="rotate(18 164 94)" fill="#2c5d7c" fill-opacity="0.16"/>
+                <ellipse cx="96" cy="116" rx="26" ry="18" fill="#9e6b24" fill-opacity="0.18"/>
+                <ellipse cx="222" cy="136" rx="30" ry="18" fill="#4a6b53" fill-opacity="0.16"/>
+                <rect x="134" y="66" width="24" height="24" fill="#a84a28" fill-opacity="0.34" stroke="#6f2513" stroke-width="1.6"/>
+                <circle cx="146" cy="78" r="7.5" fill="#a84a28"/><text x="146" y="81" text-anchor="middle" fill="#ffffff" font-family="ui-sans-serif, system-ui, sans-serif" font-size="8.2" font-weight="700">1</text>
+                <rect x="116" y="88" width="24" height="24" fill="#2c5d7c" fill-opacity="0.30" stroke="#18394f" stroke-width="1.5"/>
+                <circle cx="128" cy="100" r="7.5" fill="#2c5d7c"/><text x="128" y="103" text-anchor="middle" fill="#ffffff" font-family="ui-sans-serif, system-ui, sans-serif" font-size="8.2" font-weight="700">2</text>
+                <rect x="78" y="104" width="24" height="24" fill="#9e6b24" fill-opacity="0.30" stroke="#684412" stroke-width="1.5"/>
+                <circle cx="90" cy="116" r="7.5" fill="#9e6b24"/><text x="90" y="119" text-anchor="middle" fill="#ffffff" font-family="ui-sans-serif, system-ui, sans-serif" font-size="8.2" font-weight="700">1</text>
+                <rect x="210" y="120" width="24" height="24" fill="#4a6b53" fill-opacity="0.30" stroke="#2d4534" stroke-width="1.5"/>
+                <circle cx="222" cy="132" r="7.5" fill="#4a6b53"/><text x="222" y="135" text-anchor="middle" fill="#ffffff" font-family="ui-sans-serif, system-ui, sans-serif" font-size="8.2" font-weight="700">1</text>
+                <rect x="24" y="156" width="272" height="22" rx="2" fill="#f7f6f2" stroke="#e2dfd7" stroke-width="1"/>
+                <rect x="31" y="164" width="8" height="7" rx="1" fill="#a84a28"/>
+                <text x="43" y="170.5" fill="#1d2320" font-family="ui-sans-serif, system-ui, sans-serif" font-size="7.8" font-weight="600">WB PFAS</text>
+                <rect x="92" y="164" width="8" height="7" rx="1" fill="#2c5d7c"/>
+                <text x="104" y="170.5" fill="#1d2320" font-family="ui-sans-serif, system-ui, sans-serif" font-size="7.8" font-weight="600">PFAS Edge</text>
+                <rect x="160" y="164" width="8" height="7" rx="1" fill="#9e6b24"/>
+                <text x="172" y="170.5" fill="#1d2320" font-family="ui-sans-serif, system-ui, sans-serif" font-size="7.8" font-weight="600">Nitrate</text>
+                <rect x="214" y="164" width="8" height="7" rx="1" fill="#4a6b53"/>
+                <text x="226" y="170.5" fill="#1d2320" font-family="ui-sans-serif, system-ui, sans-serif" font-size="7.8" font-weight="600">Water Table</text>
+              </svg>
+            </button>
+            <div class="home-do-body">
+              <span class="home-do-step">70 Corridors · Value of Information</span>
+              <h3 class="home-do-title">Priority Well Testing Map</h3>
+              <p class="home-do-text">
+                See where a single certified private well test improves the model most across West Bank PFAS, PFAS plume edge, valley nitrate, and water-table flow divides.
+              </p>
+              <div class="home-do-foot">
+                <button type="button" class="btn-link" data-home-action="testing-targets">Open Priority Testing Map →</button>
+              </div>
+            </div>
+          </article>
         </div>
       </section>
 
@@ -1007,7 +1054,7 @@ export function renderHomePage(
             <h3 class="home-science-title">How We Test the Models</h3>
             <p class="home-science-text">
               Inspect the 5 blind test layers, M8a vs. M7 2×2 ablation scorecard (5.55 ft WSEO / 5.57 ft USGS sealed outer),
-              64-member Sobol flow confidence, and the Next-20 highest-value well testing targets.
+              and 13 zoomable high-resolution maps and charts from our 64-member Sobol flow &amp; plume ensemble.
             </p>
             <div class="home-do-foot">
               <button type="button" class="btn-link" data-home-action="model-testing">Open Validation &amp; Confidence →</button>
@@ -1054,6 +1101,9 @@ export function renderHomePage(
           <a class="home-btn-primary" href="mailto:will@cornsnow.com?subject=Teton%20County%20Well%20Test%20Data" style="text-decoration:none;">
             Email Well Data →
           </a>
+          <button type="button" class="btn-link" data-home-action="testing-targets">
+            See where well tests help most →
+          </button>
           <button type="button" class="btn-link" data-home-action="well-testing">
             Need to test your well first? Check free &amp; local options →
           </button>
@@ -1252,6 +1302,11 @@ export function renderHomePage(
     if (action === "model-testing") {
       if (typeof onOpenModelTesting === "function") onOpenModelTesting();
       else if (typeof window !== "undefined") window.location.hash = "#model-testing";
+      return;
+    }
+    if (action === "testing-targets") {
+      if (typeof onOpenTestingTargets === "function") onOpenTestingTargets();
+      else if (typeof window !== "undefined") window.location.hash = "#testing-targets";
       return;
     }
     if (action === "streamflow") {

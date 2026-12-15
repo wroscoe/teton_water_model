@@ -32,6 +32,7 @@ import { createDataSourcesView } from "./data_sources.js";
 import { createModelTestingView } from "./model_testing.js";
 import { createStreamflowView } from "./streamflow.js";
 import { createSiteSearch } from "./site_search.js";
+import { isLightboxOpen } from "./lightbox.js";
 import {
   AMMONIA_HAZARD_BAND_TIERS,
   HAZARD_BAND_TIERS,
@@ -67,6 +68,7 @@ const VALID_VIEWS = [
   "testing",
   "data-sources",
   "model-testing",
+  "testing-targets",
   "streamflow",
   "wastewater",
 ];
@@ -594,6 +596,7 @@ function init() {
   let pendingSelection = null;
   let pendingWells3dState = null;
   let pendingWastewaterState = null;
+  let pendingTestingTargetsState = null;
   let explorerHydrator = null;
   let explorerInitialized = false;
   let waterMap = null;
@@ -605,6 +608,7 @@ function init() {
   let subsurface3DModalOpen = false;
   let wells3DToolView = null;
   let wastewaterView = null;
+  let testingTargetsView = null;
   let mapFlowOverlay = null;
   let valleySummaryCache = null;
 
@@ -1151,6 +1155,10 @@ function init() {
       wastewater:
         currentView === "wastewater"
           ? wastewaterView?.getState?.() || pendingWastewaterState || {}
+          : null,
+      testingTargets:
+        currentView === "testing-targets"
+          ? testingTargetsView?.getState?.() || pendingTestingTargetsState || {}
           : null,
       dataSources:
         currentView === "data-sources"
@@ -4777,6 +4785,42 @@ function init() {
     }
   }
 
+  async function ensureTestingTargetsActive(initialPatch = null) {
+    const root = $("testing-targets-root");
+    if (!root) return;
+    if (initialPatch) pendingTestingTargetsState = { ...initialPatch };
+    try {
+      if (!testingTargetsView) {
+        const { createTestingTargetsView } = await import("./testing_targets_map.js");
+        testingTargetsView = createTestingTargetsView(root, {
+          onOpenExplorerAt: (opts) => {
+            openExplore({
+              contaminants: opts?.contaminants || ["pfas", "nitrate"],
+              center: opts?.lon != null && opts?.lat != null ? [opts.lon, opts.lat] : undefined,
+              zoom: opts?.zoom || 13,
+            });
+          },
+          onOpenWellTesting: (ts) => setActiveView("testing", { testingState: ts || {}, updateHash: true }),
+          onOpenSubmitWell: () => {
+            setActiveView("home", { updateHash: true, focusView: null });
+            flashAndScrollTarget("home-contribute-card");
+          },
+          onNavigateHome: () => setActiveView("home", { updateHash: true, focusView: null }),
+          onNavigateView: navigateDocView,
+          onStateChange: () => {
+            if (currentView === "testing-targets" && !isHydrating) {
+              scheduleUrlSync(180);
+            }
+          },
+        });
+      }
+      testingTargetsView.activate(pendingTestingTargetsState);
+      pendingTestingTargetsState = null;
+    } catch (err) {
+      root.innerHTML = `<p class="briefing-p">Unable to load priority well testing map (${esc(err?.message || "unknown error")}).</p>`;
+    }
+  }
+
   function renderHomeWithSummary() {
     renderHomePage($("home-root"), {
       summary: valleySummaryCache,
@@ -4788,6 +4832,7 @@ function init() {
       onOpenWellTesting: () => setActiveView("testing", { updateHash: true }),
       onOpenDataSources: () => setActiveView("data-sources", { updateHash: true }),
       onOpenModelTesting: () => setActiveView("model-testing", { updateHash: true }),
+      onOpenTestingTargets: (tt) => setActiveView("testing-targets", { testingTargetsState: tt || null, updateHash: true }),
       onOpenStreamflow: () => setActiveView("streamflow", { updateHash: true }),
       onOpenWastewater: () => setActiveView("wastewater", { updateHash: true }),
     });
@@ -4869,6 +4914,7 @@ function init() {
     loadSummary: loadModelTestingSummary,
     onNavigateView: navigateDocView,
     onOpenWellTesting: (ts) => setActiveView("testing", { testingState: ts || {}, updateHash: true }),
+    onOpenTestingTargets: (tt) => setActiveView("testing-targets", { testingTargetsState: tt || null, updateHash: true }),
     onOpenExplore: (opts) => openExplore(opts || {}),
     onOpenWikiSection: (sec) => setActiveView("wiki", { wikiSection: sec || "methodology", updateHash: true }),
   });
@@ -4894,6 +4940,7 @@ function init() {
       testingState = null,
       streamflowState = null,
       wastewaterState = null,
+      testingTargetsState = null,
       dataSourcesState = null,
       openTransect = false,
       open3d = false,
@@ -4915,6 +4962,7 @@ function init() {
     const isTesting = targetView === "testing";
     const isDataSources = targetView === "data-sources";
     const isModelTesting = targetView === "model-testing";
+    const isTestingTargets = targetView === "testing-targets";
     const isStreamflow = targetView === "streamflow";
     const isWastewater = targetView === "wastewater";
     const isHome = targetView === "home";
@@ -4933,7 +4981,7 @@ function init() {
     }
 
     btnLayers?.classList.toggle("is-hidden", !isExplore);
-    document.body.classList.toggle("is-non-map", !isExplore && !isWastewater);
+    document.body.classList.toggle("is-non-map", !isExplore && !isWastewater && !isTestingTargets);
     if (!isExplore) {
       stopFocusAnimations();
       document.body.classList.remove("is-focus-view");
@@ -4966,6 +5014,9 @@ function init() {
     if (!isWastewater) {
       wastewaterView?.deactivate?.();
     }
+    if (!isTestingTargets) {
+      testingTargetsView?.deactivate?.();
+    }
 
     if (isTesting && testingState) {
       wellTestingView.applyState(testingState);
@@ -4989,6 +5040,11 @@ function init() {
         nextHash = serializeUrlState({
           view: "wastewater",
           wastewater: wastewaterView?.getState?.() || wastewaterState || {},
+        });
+      } else if (isTestingTargets) {
+        nextHash = serializeUrlState({
+          view: "testing-targets",
+          testingTargets: testingTargetsView?.getState?.() || testingTargetsState || {},
         });
       } else if (isDataSources) {
         nextHash = serializeUrlState({
@@ -5023,6 +5079,8 @@ function init() {
       streamflowView.activate();
     } else if (isWastewater) {
       ensureWastewaterActive(wastewaterState || hydratedParams);
+    } else if (isTestingTargets) {
+      ensureTestingTargetsActive(testingTargetsState || hydratedParams);
     } else if (isExplore) {
       ensureExplorerInitialized();
       applyFocusedView(nextFocusView, { skipFly: skipFocusFly, hydratedParams });
@@ -5070,6 +5128,7 @@ function init() {
         testingState: parsed.testing || null,
         streamflowState: parsed.streamflow || null,
         wastewaterState: parsed.wastewater || null,
+        testingTargetsState: parsed.testingTargets || null,
         dataSourcesState: parsed.dataSources || null,
         openTransect: Boolean(parsed.openTransect),
         open3d: Boolean(parsed.open3d),
@@ -5672,6 +5731,9 @@ function init() {
 
   document.addEventListener("keydown", (e) => {
     if (e.key === "Escape") {
+      if (isLightboxOpen()) {
+        return;
+      }
       if (siteSearch?.isOpen?.()) {
         return;
       }

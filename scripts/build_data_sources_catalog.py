@@ -493,11 +493,14 @@ def main() -> int:
                     name="M8 4-Way Ablation & 64-Member Bayesian Sobol Ensemble",
                     agency="Explore Teton Water (Uncertainty & VOI Suite)",
                     count_label="4 ablations · 64 Sobol members (ESS=24.0)",
-                    app_paths=[DATA_DIR / "model_testing_summary.json"],
+                    app_paths=[
+                        DATA_DIR / "model_testing_summary.json",
+                        DATA_DIR / "testing_targets_map.json",
+                    ],
                     raw_paths=[CACHE_DIR / "m8_ensemble", CACHE_DIR / "m8_runs"],
-                    whats_in_it="Zero-leakage blind evaluation of M7/M8a/M8b/M8 plus 64 Sobol parameter perturbations propagating head, flow-direction, PFAS, and nitrate probability maps and Value-of-Information (VOI) well rankings.",
-                    how_big_detail="38 converged posterior-weighted members + 5 web-optimized diagnostic figures",
-                    how_we_use_it="Powers the Model Testing & Validation tab, probabilistic confidence bands, and optimal next-20 monitoring targets.",
+                    whats_in_it="Zero-leakage blind evaluation of M7/M8a/M8b/M8 plus 64 Sobol parameter perturbations propagating head, flow-direction, PFAS, and nitrate probability maps and Value-of-Information (VOI) well rankings across 70 priority 1 km corridors.",
+                    how_big_detail="38 converged posterior-weighted members + 13 standalone web-optimized diagnostic figures + 3 transparent Web Mercator uncertainty overlays + 70 ranked 1 km target squares",
+                    how_we_use_it="Powers the How We Test (#model-testing) validation page and the interactive Priority Well Testing Map (#testing-targets).",
                     source_url="#model-testing",
                 ),
                 build_item(

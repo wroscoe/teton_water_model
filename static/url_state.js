@@ -101,6 +101,14 @@ export const VALID_WASTEWATER_SUBAREAS = Object.freeze([
 ]);
 export const VALID_WASTEWATER_OVERLAYS = Object.freeze(["outside", "shallow", "nitrate", "wells"]);
 export const DEFAULT_WASTEWATER_CAMERA = Object.freeze({ lat: 43.485, lon: -110.8, z: 11 });
+export const VALID_TESTING_TARGET_CATS = Object.freeze([
+  "all",
+  "west_bank_pfas",
+  "pfas",
+  "nitrate",
+  "head_flow",
+]);
+export const DEFAULT_TESTING_TARGETS_CAMERA = Object.freeze({ lat: 43.495, lon: -110.785, z: 11 });
 
 export const CAPTURE_PRESET_COORDS = Object.freeze({
   wilson: Object.freeze({ lat: 43.4855, lon: -110.8695 }),
@@ -392,6 +400,15 @@ export function parseUrlHash(rawHash = "") {
     lower === "confidence"
   ) {
     base = { view: "model-testing", focusView: null };
+  } else if (
+    lower === "testing-targets" ||
+    lower === "priority-testing" ||
+    lower === "next-20" ||
+    lower === "where-to-test" ||
+    lower === "model-gaps" ||
+    lower === "testing-map"
+  ) {
+    base = { view: "testing-targets", focusView: null };
   } else if (
     lower === "streamflow" ||
     lower === "streams" ||
@@ -722,6 +739,32 @@ export function parseUrlHash(rawHash = "") {
     }
     base.wastewater = ww;
     Object.assign(params, ww);
+  } else if (base.view === "testing-targets") {
+    const tt = {};
+    const catRaw = String(sp.get("cat") || "").trim().toLowerCase();
+    tt.cat = VALID_TESTING_TARGET_CATS.includes(catRaw) ? catRaw : "all";
+    const ovBool = parseBoolFlag(sp.get("ov"));
+    tt.ov = ovBool === null ? true : ovBool;
+    const wellsBool = parseBoolFlag(sp.get("wells"));
+    tt.wells = wellsBool === null ? false : wellsBool;
+    const bm = normalizeBasemap(sp.get("bm"));
+    if (bm) tt.bm = bm;
+    const camCenter = parseLatLonPair(sp.get("c"));
+    const zoomNum = parseFinite(sp.get("z"));
+    if (camCenter) {
+      tt.center = camCenter;
+      params.center = camCenter;
+    }
+    if (zoomNum !== null) {
+      tt.zoom = roundNum(clamp(zoomNum, BOUNDS.minZoom, BOUNDS.maxZoom), 2);
+      params.zoom = tt.zoom;
+    }
+    const selRaw = String(sp.get("sel") || "").trim();
+    if (/^(west_bank_pfas|pfas|nitrate|head_flow):UTM1KM_E\d+_N\d+(?:_\d+)?$/.test(selRaw)) {
+      tt.sel = selRaw;
+    }
+    base.testingTargets = tt;
+    Object.assign(params, tt);
   } else if (base.view === "data-sources") {
     const dsRaw = String(sp.get("ds") || "").trim();
     const ds = /^[a-z0-9_-]{1,64}$/i.test(dsRaw) ? dsRaw : "";
@@ -830,6 +873,42 @@ export function serializeUrlState(state = {}) {
     }
     const qs = sp.toString();
     return qs ? `#wastewater?${qs}` : "#wastewater";
+  }
+
+  if (view === "testing-targets") {
+    const tt = state.testingTargets || {};
+    const catRaw = String(tt.cat || "all").trim().toLowerCase();
+    if (VALID_TESTING_TARGET_CATS.includes(catRaw) && catRaw !== "all") {
+      sp.set("cat", catRaw);
+    }
+    if (tt.ov === false) sp.set("ov", "0");
+    if (tt.wells === true) sp.set("wells", "1");
+    const bm = normalizeBasemap(tt.bm || state.basemap);
+    if (bm && bm !== "light") sp.set("bm", bm);
+
+    const cLat = parseFinite(tt.center?.lat ?? state.center?.lat);
+    const cLon = parseFinite(tt.center?.lon ?? state.center?.lon);
+    const z = parseFinite(tt.zoom ?? state.zoom);
+    const zoomChanged = z !== null && Math.abs(z - DEFAULT_TESTING_TARGETS_CAMERA.z) >= 0.05;
+    const centerChanged =
+      cLat !== null &&
+      cLon !== null &&
+      (Math.abs(cLat - DEFAULT_TESTING_TARGETS_CAMERA.lat) >= 0.0002 ||
+        Math.abs(cLon - DEFAULT_TESTING_TARGETS_CAMERA.lon) >= 0.0002);
+    if (centerChanged || (zoomChanged && cLat !== null && cLon !== null)) {
+      sp.set("c", `${cLat.toFixed(4)},${cLon.toFixed(4)}`);
+    }
+    if (zoomChanged) {
+      sp.set("z", fmtTrim(clamp(z, BOUNDS.minZoom, BOUNDS.maxZoom), 2));
+    }
+    if (
+      typeof tt.sel === "string" &&
+      /^(west_bank_pfas|pfas|nitrate|head_flow):UTM1KM_E\d+_N\d+(?:_\d+)?$/.test(tt.sel)
+    ) {
+      sp.set("sel", tt.sel);
+    }
+    const qs = sp.toString();
+    return qs ? `#testing-targets?${qs}` : "#testing-targets";
   }
 
   if (view === "testing") {

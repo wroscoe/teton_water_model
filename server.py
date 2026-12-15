@@ -56,6 +56,7 @@ EXPECTED_DATA_FILES = (
     "septic_summary.json",
     "wastewater_polygons.geojson",
     "wastewater_gap_summary.json",
+    "testing_targets_map.json",
     "gw_levels.json",
     "geology_detailed.geojson",
     "geology_bedrock.geojson",

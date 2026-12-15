@@ -74,12 +74,12 @@ test("STATIC_SEARCH_ITEMS integrity: unique IDs, valid categories, valid routes,
     }
   }
 
-  // Verify Next-20 targets resource entry exists with exact anchor target
+  // Verify Next-20 targets resource entry routes directly to #testing-targets
   const next20 = STATIC_SEARCH_ITEMS.find((it) => it.id === "res-next20-targets");
   assert.ok(next20, "Missing res-next20-targets search item");
   assert.equal(next20.category, "Resource");
-  assert.equal(next20.hash, "#model-testing");
-  assert.equal(next20.scrollTarget, "mt-targets-head");
+  assert.equal(next20.hash, "#testing-targets");
+  assert.equal(next20.scrollTarget, undefined);
 });
 
 test("buildSiteSearchIndex hydrates all 25 datasets from data_sources_catalog.json without duplicates", () => {

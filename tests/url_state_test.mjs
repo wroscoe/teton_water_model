@@ -539,3 +539,71 @@ test("wastewater route aliases and query state round-trip cleanly while #septic 
   assert.equal(badWw.wastewater.sel, undefined);
   assert.equal(badWw.wastewater.zoom, 18);
 });
+
+test("testing-targets route aliases and query state round-trip cleanly", () => {
+  for (const alias of [
+    "#testing-targets",
+    "#priority-testing",
+    "#next-20",
+    "#where-to-test",
+    "#model-gaps",
+    "#testing-map",
+  ]) {
+    const parsed = parseUrlHash(alias);
+    assert.equal(parsed.view, "testing-targets", `Alias failed: ${alias}`);
+    assert.equal(parsed.testingTargets.cat, "all");
+    assert.equal(parsed.testingTargets.ov, true);
+    assert.equal(parsed.testingTargets.wells, false);
+  }
+
+  // Default state serializes cleanly without query params
+  assert.equal(
+    serializeUrlState({
+      view: "testing-targets",
+      testingTargets: {
+        cat: "all",
+        ov: true,
+        wells: false,
+        bm: "light",
+        center: { lat: 43.495, lon: -110.785 },
+        zoom: 11,
+        sel: null,
+      },
+    }),
+    "#testing-targets"
+  );
+
+  // Non-default state round-trips faithfully
+  const ttHash = serializeUrlState({
+    view: "testing-targets",
+    testingTargets: {
+      cat: "west_bank_pfas",
+      ov: false,
+      wells: true,
+      bm: "terrain",
+      center: { lat: 43.5553, lon: -110.8019 },
+      zoom: 12.5,
+      sel: "west_bank_pfas:UTM1KM_E515_N4822",
+    },
+  });
+  assert.ok(ttHash.startsWith("#testing-targets?"));
+  const round = parseUrlHash(ttHash);
+  assert.equal(round.view, "testing-targets");
+  assert.equal(round.testingTargets.cat, "west_bank_pfas");
+  assert.equal(round.testingTargets.ov, false);
+  assert.equal(round.testingTargets.wells, true);
+  assert.equal(round.testingTargets.bm, "terrain");
+  assert.equal(round.testingTargets.center.lat, 43.5553);
+  assert.equal(round.testingTargets.center.lon, -110.8019);
+  assert.equal(round.testingTargets.zoom, 12.5);
+  assert.equal(round.testingTargets.sel, "west_bank_pfas:UTM1KM_E515_N4822");
+
+  // Invalid params sanitize safely
+  const badTt = parseUrlHash("#testing-targets?cat=bogus&ov=maybe&wells=nope&sel=bad:cell&z=99");
+  assert.equal(badTt.view, "testing-targets");
+  assert.equal(badTt.testingTargets.cat, "all");
+  assert.equal(badTt.testingTargets.ov, true);
+  assert.equal(badTt.testingTargets.wells, false);
+  assert.equal(badTt.testingTargets.sel, undefined);
+  assert.equal(badTt.testingTargets.zoom, 18);
+});

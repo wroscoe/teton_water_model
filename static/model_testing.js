@@ -1,16 +1,10 @@
 // How We Test the Models (#model-testing)
-// Blind Validation, M8a 2x2 Ablation, 64-Member Sobol GPU Ensemble Confidence & Next-20 Well Testing Targets.
+// Blind Validation, M8a 2x2 Ablation, 64-Member Sobol GPU Ensemble Confidence & Probabilistic Plumes.
 // Backed by data/model_testing_summary.json (strictly zero-PII).
 
-import { esc, fmtDateShort, fmtNum } from "./shared.js";
+import { esc, fmtDateShort } from "./shared.js";
 import { bindDocsSubnav, renderDocsSubnavHtml } from "./docs_subnav.js";
-
-const TARGET_TABS = [
-  { id: "west_bank_pfas", label: "West Bank PFAS Sentinels" },
-  { id: "pfas", label: "Top PFAS Uncertainty" },
-  { id: "nitrate", label: "Top Nitrate Uncertainty" },
-  { id: "head_flow", label: "Top Head/Flow Uncertainty" },
-];
+import { bindLightboxGallery } from "./lightbox.js";
 
 const DEFAULT_VERSION_PROGRESSION = [
   {
@@ -60,21 +54,6 @@ function fmtVal(val, decimals = 2, suffix = "") {
   })}${suffix}`;
 }
 
-function fmtPct(val, decimals = 1) {
-  if (val === null || val === undefined || !Number.isFinite(Number(val))) return "—";
-  const n = Number(val);
-  // Accept both 0..1 probabilities and 0..100 percentages
-  const pct = n <= 1.0 && n >= 0 ? n * 100 : n;
-  return `${pct.toFixed(decimals)}%`;
-}
-
-function fmtProbPct(val, decimals = 0) {
-  if (val === null || val === undefined || !Number.isFinite(Number(val))) return "—";
-  const n = Number(val);
-  const pct = n <= 1.0 && n >= 0 ? n * 100 : n;
-  return `${pct.toFixed(decimals)}%`;
-}
-
 function normalizeAblationModels(raw) {
   const src = raw?.ablation?.models || raw?.ablation_models || raw?.models || {};
   const list = Array.isArray(src)
@@ -108,6 +87,7 @@ function normalizeAblationModels(raw) {
         evtCfs: 75.04,
         floodB3C3: "0 / 0",
         status: "Promoted",
+        isPromoted: true,
       },
       {
         id: "M8b",
@@ -211,34 +191,6 @@ function normalizeRegionalRows(raw) {
   ];
 }
 
-function normalizeTargets(raw) {
-  const t = raw?.next20_targets || raw?.optimal_next20_targets || raw?.targets || {};
-  const pfas = Array.isArray(t.top20_pfas) ? t.top20_pfas : Array.isArray(t.pfas) ? t.pfas : [];
-  const nitrate = Array.isArray(t.top20_nitrate) ? t.top20_nitrate : Array.isArray(t.nitrate) ? t.nitrate : [];
-  const headFlow = Array.isArray(t.top20_head_flow) ? t.top20_head_flow : Array.isArray(t.head_flow) ? t.head_flow : [];
-  const wbExplicit = Array.isArray(t.top10_pfas_west_bank_voi)
-    ? t.top10_pfas_west_bank_voi
-    : Array.isArray(t.west_bank_pfas_sentinels)
-      ? t.west_bank_pfas_sentinels
-      : Array.isArray(t.west_bank_pfas)
-        ? t.west_bank_pfas
-        : null;
-  const westBankPfas =
-    wbExplicit && wbExplicit.length
-      ? wbExplicit
-      : pfas.filter((row) => String(row?.region || "").toLowerCase().includes("west bank"));
-
-  return {
-    west_bank_pfas: westBankPfas,
-    pfas,
-    nitrate,
-    head_flow: headFlow,
-    privacyGuarantee:
-      t.privacy_guarantee ||
-      "Strict zero-PII: 1 km UTM cells, anonymized road corridors (street numbers stripped), well counts, and public WSEO permit IDs only.",
-  };
-}
-
 function normalizeModelTestingSummary(raw) {
   const src = raw && typeof raw === "object" ? raw : {};
   const ens = src.ensemble || src.ensemble_design || {};
@@ -325,105 +277,32 @@ function normalizeModelTestingSummary(raw) {
       areaGe10Km2: no3Ens.area_p_ge10_gt50pct_km2 ?? no3Ens.plume_area_p_ge10_gt50pct_km2 ?? null,
       corridors: Array.isArray(no3Ens.corridors) ? no3Ens.corridors : [],
     },
-    targets: normalizeTargets(src),
   };
 }
 
-function renderFigure(src, alt, caption) {
+function renderFigure(src, alt, caption, { isMap = false, title = "" } = {}) {
+  const figCls = isMap ? "mt-figure mt-figure-map" : "mt-figure";
+  const labelTitle = title || alt;
   return `
-    <figure class="mt-figure">
+    <figure class="${figCls}">
       <div class="mt-figure-frame">
-        <img class="mt-figure-img" src="${esc(src)}" alt="${esc(alt)}" loading="lazy">
+        <button
+          type="button"
+          class="mt-figure-trigger"
+          data-lightbox="1"
+          data-lightbox-src="${esc(src)}"
+          data-lightbox-alt="${esc(alt)}"
+          data-lightbox-title="${esc(labelTitle)}"
+          data-lightbox-caption="${esc(caption)}"
+          aria-label="Expand figure: ${esc(labelTitle)}"
+        >
+          <img class="mt-figure-img" src="${esc(src)}" alt="${esc(alt)}" loading="lazy">
+          <span class="mt-figure-zoom-badge" aria-hidden="true">Expand →</span>
+        </button>
       </div>
       <figcaption class="mt-figcaption">${esc(caption)}</figcaption>
     </figure>
   `;
-}
-
-function renderTargetRows(tabId, rows) {
-  if (!Array.isArray(rows) || !rows.length) {
-    return `
-      <tr>
-        <td colspan="7" class="micro-note" style="padding:14px 10px;">
-          No ranked target cells available for this filter yet.
-        </td>
-      </tr>
-    `;
-  }
-
-  return rows
-    .slice(0, 20)
-    .map((r, i) => {
-      const rank = r.rank ?? i + 1;
-      const corridor = r.road_corridor || r.corridor || r.cell_id || "Unnamed 1 km corridor";
-      const region = r.region || "Jackson Hole";
-      const nWells = r.n_dom_wells_1km ?? r.dom_wells ?? r.n_wells ?? null;
-      const lat = Number(r.lat);
-      const lon = Number(r.lon);
-      const hasCoord = Number.isFinite(lat) && Number.isFinite(lon);
-      const permits = Array.isArray(r.sample_permit_ids)
-        ? r.sample_permit_ids.slice(0, 2).join(", ")
-        : "";
-
-      let metricPrimary = "—";
-      let metricSecondary = "—";
-      if (tabId === "nitrate") {
-        const p2 = r.p_ge_2mgl ?? r.p_ge_5mgl ?? r.p_exceed;
-        const p50 = r.p50_mgl ?? r.p50;
-        const p90 = r.p90_mgl ?? r.p90;
-        metricPrimary = p2 != null ? `P(exceed) ${fmtProbPct(p2, 0)}` : `H = ${fmtVal(r.entropy_bits, 2)} b`;
-        metricSecondary =
-          p50 != null || p90 != null
-            ? `P50 ${fmtVal(p50, 1)} / P90 ${fmtVal(p90, 1)} mg/L`
-            : r.score != null
-              ? `Score ${fmtVal(r.score, 2)}`
-              : "—";
-      } else if (tabId === "head_flow") {
-        const hStd = r.h_wt_std_ft ?? r.head_std_ft ?? r.std_ft;
-        const azStd = r.az_circ_std_deg ?? r.az_l2_circ_std_deg ?? r.az_std_deg;
-        metricPrimary = hStd != null ? `Head SD ${fmtVal(hStd, 1)} ft` : `Score ${fmtVal(r.score, 2)}`;
-        metricSecondary = azStd != null ? `Dir SD ${fmtVal(azStd, 1)} deg` : "High head/flow VoI";
-      } else {
-        const p4 = r.p_ge_4ppt;
-        const p50 = r.p50_ppt;
-        const p90 = r.p90_ppt;
-        metricPrimary = p4 != null ? `P(>=4 ppt) ${fmtProbPct(p4, 0)}` : `H = ${fmtVal(r.entropy_bits, 2)} b`;
-        metricSecondary =
-          p50 != null || p90 != null
-            ? `P50 ${fmtVal(p50, 1)} / P90 ${fmtVal(p90, 1)} ppt`
-            : r.west_bank_voi_pct != null
-              ? `WB VoI ${fmtVal(r.west_bank_voi_pct, 1)}%`
-              : "—";
-      }
-
-      const contamForMap = tabId === "nitrate" ? "nitrate" : "pfas";
-      const wellTestingHref = hasCoord
-        ? `#well-testing?lat=${lat.toFixed(5)}&lon=${lon.toFixed(5)}`
-        : "#well-testing";
-
-      return `
-        <tr>
-          <td class="num"><strong>${esc(rank)}</strong></td>
-          <td>
-            <div class="mt-target-corridor">${esc(corridor)}</div>
-            ${permits ? `<div class="mt-target-permits mono">${esc(permits)}</div>` : ""}
-          </td>
-          <td>${esc(region)}</td>
-          <td class="num">${nWells != null ? esc(fmtNum(nWells, 0)) : "—"}</td>
-          <td class="num">${esc(metricPrimary)}</td>
-          <td class="num">${esc(metricSecondary)}</td>
-          <td class="mt-target-actions">
-            <a class="mt-row-link" href="${esc(wellTestingHref)}" data-mt-testing-lat="${hasCoord ? lat.toFixed(5) : ""}" data-mt-testing-lon="${hasCoord ? lon.toFixed(5) : ""}" data-mt-testing-label="${esc(corridor)}">Well Testing →</a>
-            ${
-              hasCoord
-                ? `<button type="button" class="btn-link mt-row-btn" data-mt-map-lat="${lat.toFixed(5)}" data-mt-map-lon="${lon.toFixed(5)}" data-mt-map-contam="${esc(contamForMap)}">Map</button>`
-                : ""
-            }
-          </td>
-        </tr>
-      `;
-    })
-    .join("");
 }
 
 export function createModelTestingView(
@@ -432,6 +311,7 @@ export function createModelTestingView(
     loadSummary = null,
     onNavigateView = null,
     onOpenWellTesting = null,
+    onOpenTestingTargets = null,
     onOpenExplore = null,
     onOpenWikiSection = null,
   } = {}
@@ -440,7 +320,6 @@ export function createModelTestingView(
     summary: null,
     loading: false,
     error: null,
-    activeTargetTab: "west_bank_pfas",
     eventsBound: false,
   };
 
@@ -448,43 +327,26 @@ export function createModelTestingView(
     if (state.eventsBound || !rootEl) return;
     state.eventsBound = true;
     bindDocsSubnav(rootEl, onNavigateView);
+    bindLightboxGallery(rootEl);
 
     rootEl.addEventListener("click", (ev) => {
-      const tabBtn = ev.target?.closest?.("button[data-mt-target-tab]");
-      if (tabBtn) {
-        const tabId = tabBtn.getAttribute("data-mt-target-tab");
-        if (tabId && tabId !== state.activeTargetTab) {
-          state.activeTargetTab = tabId;
-          syncTargetsTable();
-        }
-        return;
-      }
-
-      const testLink = ev.target?.closest?.("a[data-mt-testing-lat]");
-      if (testLink && typeof onOpenWellTesting === "function") {
+      const targetsBtn = ev.target?.closest?.("[data-mt-open-targets]");
+      if (targetsBtn) {
         if (ev.metaKey || ev.ctrlKey || ev.shiftKey || ev.altKey) return;
         ev.preventDefault();
-        const lat = Number(testLink.getAttribute("data-mt-testing-lat"));
-        const lon = Number(testLink.getAttribute("data-mt-testing-lon"));
-        const label = testLink.getAttribute("data-mt-testing-label") || "";
-        onOpenWellTesting(
-          Number.isFinite(lat) && Number.isFinite(lon)
-            ? { entity: "residential", src: "well", lat, lon, label }
-            : {}
-        );
+        if (typeof onOpenTestingTargets === "function") onOpenTestingTargets();
+        else if (typeof onNavigateView === "function") onNavigateView("testing-targets");
+        else window.location.hash = "#testing-targets";
         return;
       }
 
-      const mapBtn = ev.target?.closest?.("button[data-mt-map-lat]");
-      if (mapBtn && typeof onOpenExplore === "function") {
-        const lat = Number(mapBtn.getAttribute("data-mt-map-lat"));
-        const lon = Number(mapBtn.getAttribute("data-mt-map-lon"));
-        const contam = mapBtn.getAttribute("data-mt-map-contam") || "pfas";
-        onOpenExplore({
-          contaminants: [contam],
-          center: Number.isFinite(lat) && Number.isFinite(lon) ? [lon, lat] : null,
-          zoom: 13,
-        });
+      const testLink = ev.target?.closest?.("[data-mt-open-well-testing]");
+      if (testLink) {
+        if (ev.metaKey || ev.ctrlKey || ev.shiftKey || ev.altKey) return;
+        ev.preventDefault();
+        if (typeof onOpenWellTesting === "function") onOpenWellTesting({});
+        else if (typeof onNavigateView === "function") onNavigateView("testing");
+        else window.location.hash = "#well-testing";
         return;
       }
 
@@ -502,21 +364,6 @@ export function createModelTestingView(
     });
   }
 
-  function syncTargetsTable() {
-    if (!rootEl || !state.summary) return;
-    const active = state.activeTargetTab;
-    rootEl.querySelectorAll("button[data-mt-target-tab]").forEach((btn) => {
-      const isAct = btn.getAttribute("data-mt-target-tab") === active;
-      btn.classList.toggle("is-active", isAct);
-      btn.setAttribute("aria-selected", String(isAct));
-    });
-    const tbody = rootEl.querySelector("#mt-targets-tbody");
-    if (tbody) {
-      const rows = state.summary.targets[active] || [];
-      tbody.innerHTML = renderTargetRows(active, rows);
-    }
-  }
-
   function attachFigureFallbacks() {
     if (!rootEl) return;
     rootEl.querySelectorAll("img.mt-figure-img").forEach((img) => {
@@ -524,11 +371,7 @@ export function createModelTestingView(
         const frame = img.closest(".mt-figure-frame");
         if (!frame || frame.classList.contains("is-missing")) return;
         frame.classList.add("is-missing");
-        img.remove();
-        const note = document.createElement("div");
-        note.className = "mt-figure-missing";
-        note.textContent = "Validation figure renders from the generated media bundle (static/media/eval_*.png).";
-        frame.appendChild(note);
+        frame.innerHTML = `<div class="mt-figure-missing">Validation figure renders from the generated media bundle (static/media/eval_*.png).</div>`;
       });
     });
   }
@@ -631,12 +474,6 @@ export function createModelTestingView(
       )
       .join("");
 
-    const targetTabsHtml = TARGET_TABS.map((t) => {
-      const cnt = (s.targets[t.id] || []).length;
-      const isAct = state.activeTargetTab === t.id;
-      return `<button type="button" class="segmented-btn${isAct ? " is-active" : ""}" role="tab" aria-selected="${String(isAct)}" data-mt-target-tab="${esc(t.id)}">${esc(t.label)} <span class="num">(${cnt})</span></button>`;
-    }).join("");
-
     rootEl.innerHTML = `
       <div class="doc-page mt-page">
         ${renderDocsSubnavHtml("model-testing")}
@@ -647,8 +484,10 @@ export function createModelTestingView(
           <p class="briefing-lead">
             A groundwater model is only useful if we test it on wells and rivers it was never allowed to see during
             calibration, and quantify honestly where flow directions are rock-solid versus genuinely uncertain. Below
-            are our five blind test layers, the promoted <strong>M8a</strong> ablation scorecard, our 64-member Sobol
-            GPU uncertainty ensemble, and the 20 highest-value well corridors to test next.
+            are our five blind test layers, the promoted <strong>M8a</strong> ablation scorecard, and our 64-member Sobol
+            GPU uncertainty ensemble—click any figure to inspect full-resolution detail, or open the interactive
+            <a href="#testing-targets" class="mt-inline-link" data-mt-open-targets="1">Priority Well Testing Map</a> to
+            see where new private well tests improve the model most.
           </p>
           <div class="briefing-meta-row num">
             <span>Promoted flow model: M8a (100 m · PRISM 800 m SWB · Differentiable EVT)</span>
@@ -743,8 +582,16 @@ export function createModelTestingView(
 
           ${renderFigure(
             "./media/eval_m8_ablation.png",
-            "M8 2x2 factorial ablation comparison across M7, M8a promoted, M8b 50m, and M8 50m models",
-            "Figure 1. Standardized blind holdout comparison for the M8 2×2 factorial ablation (sealed 4 km outer WSEO & USGS heads, post-2016 temporal holdout, EVT water budget, and B3/C3 flood audit)."
+            "M8 2x2 factorial ablation scorecard comparing blind holdout head errors, grid audit, and EVT water budget across M7, M8a, M8b, and M8",
+            "Figure 1A. Standardized blind holdout comparison for the M8 2×2 factorial ablation: sealed 4 km outer WSEO & USGS heads, post-2016 temporal holdout, grid audit & springs realism, and EVT vs. valley DRN water budget.",
+            { title: "Figure 1A · M8 2×2 Factorial Ablation Scorecard" }
+          )}
+
+          ${renderFigure(
+            "./media/eval_prism_recharge.png",
+            "PRISM 800 m Soil-Water-Balance annual diffuse rain-shadow recharge across Jackson Hole",
+            "Figure 1B. PRISM 800 m Soil-Water-Balance annual diffuse recharge (1991–2020 normals) resampled onto the 100 m M8a grid, capturing the stark Teton Range snowpack vs. Gros Ventre rain-shadow gradient.",
+            { isMap: true, title: "Figure 1B · PRISM 800 m SWB Rain-Shadow Recharge" }
           )}
 
           <h3 class="briefing-h3" style="margin-top:18px;">Model Version Progression (Including Rejected Experiments)</h3>
@@ -827,111 +674,148 @@ export function createModelTestingView(
           </div>
 
           ${renderFigure(
-            "./media/eval_flow_confidence.png",
-            "64-member Sobol GPU ensemble water-table uncertainty and flow-direction circular standard deviation across Jackson Hole",
-            "Figure 2. Posterior head uncertainty, flow-direction stability (<10° rock-solid valley alluvium vs. >35° ambiguous divides), and blind outer-test predictive calibration."
+            "./media/eval_wt_uncertainty.png",
+            "64-member Sobol GPU ensemble water-table p10 to p90 spread across Jackson Hole",
+            "Figure 2A. Posterior water-table 10th–90th percentile spread (ft) across 38 converged Sobol members. Alluvial valley floors are tightly constrained (5.3 ft median width), while sparsely drilled benches and mountain bedrock carry wide spread.",
+            { isMap: true, title: "Figure 2A · Water-Table Uncertainty (p10–p90 Spread)" }
+          )}
+
+          ${renderFigure(
+            "./media/eval_flow_dir_confidence.png",
+            "64-member Sobol GPU ensemble Layer 2 flow-direction circular standard deviation and mean velocity vectors",
+            "Figure 2B. Layer 2 flow-direction circular standard deviation (degrees) overlaid with posterior-mean alluvial velocity arrows: 90% of the valley floor stays under 10° SD, pinpointing the 4.6% of cells on ambiguous local divides.",
+            { isMap: true, title: "Figure 2B · Flow-Direction Confidence (L2 Circular Std)" }
+          )}
+
+          ${renderFigure(
+            "./media/eval_blind_calibration.png",
+            "Sealed 4 km outer_test blind predictive interval calibration curves for WSEO and USGS wells",
+            "Figure 2C. Blind predictive interval calibration on sealed 4 km outer_test blocks (639 WSEO and 23 USGS wells). Parametric spread alone is under-dispersed; combining parametric spread with inner_val observation noise achieves honest 80–90% coverage.",
+            { title: "Figure 2C · Sealed 4 km outer_test Blind Calibration" }
           )}
         </section>
 
-        <!-- PART 3: CONTAMINANT PROBABILITY & NEXT-20 WELL TESTING TARGETS -->
+        <!-- PART 3: CONTAMINANT EXCEEDANCE PROBABILITY -->
         <section class="briefing-section mt-section" aria-labelledby="mt-part3">
-          <p class="mt-part-kicker">Part 3 · Probabilistic Plumes &amp; Information Gain</p>
-          <h2 id="mt-part3" class="briefing-h2">Contaminant Exceedance Probability &amp; Highest-Value Well Tests</h2>
+          <p class="mt-part-kicker">Part 3 · Probabilistic Contaminant Plumes</p>
+          <h2 id="mt-part3" class="briefing-h2">Contaminant Exceedance Probability</h2>
 
-          <div class="mt-two-col">
-            <article class="mt-info-card">
-              <p class="mt-card-kicker">Airport PFAS · River-Capture Audit Fix</p>
-              <h3 class="mt-card-title"><code>is_gaining_reach</code> Fix Cut West Bank Peak by ${esc(wbDropPct)}%</h3>
-              <p class="briefing-p" style="margin-bottom:8px;">
-                Auditing river-aquifer capture across all 9 stream groups uncovered that Upper Snake River gaining cells
-                near the airport were under-capturing shallow PFAS particles. Fixing the <code>is_gaining_reach</code>
-                boundary rule increased <code>snake_upper</code> PFAS capture <strong>${esc(pfasCaptureRatio)}×</strong>
-                (<span class="num">${esc(fmtVal(pfas.unfixedSnakeCapPct, 1))}% → ${esc(fmtVal(pfas.fixedSnakeCapPct, 1))}%</span>)
-                and reduced the deterministic M8a West Bank peak by <strong>−${esc(wbDropPct)}%</strong>
-                (<span class="num">${esc(fmtVal(pfas.unfixedWbPeakPpt, 1))} → ${esc(fmtVal(pfas.fixedWbPeakPpt, 1))} ppt</span>).
-              </p>
-              <p class="briefing-p" style="margin-bottom:0;">
-                Even after the fix, the 64-member ensemble still shows non-trivial probability of deep/under-river
-                crossing into West Bank corridors (ensemble West Bank P10–P50–P90 peak:
-                <span class="num"><strong>${esc(fmtVal(pfas.wbPeakP10, 1))} / ${esc(fmtVal(pfas.wbPeakP50, 1))} / ${esc(fmtVal(pfas.wbPeakP90, 1))} ppt</strong></span>;
-                core &gt;50% probability footprint <span class="num"><strong>${esc(fmtVal(pfas.areaP50Km2, 2))} km²</strong></span>).
-                That remaining uncertainty directly motivates a dedicated <strong>25 m nested Snake River–West Bank</strong>
-                sub-model and targeted sentinel well testing below.
-              </p>
-            </article>
-
-            <article class="mt-info-card">
-              <p class="mt-card-kicker">Valley-Wide Nitrate · 2,590 Sources × Ensemble</p>
-              <h3 class="mt-card-title">Probabilistic Nitrate Exceedance Across Corridors</h3>
-              <p class="briefing-p" style="margin-bottom:8px;">${esc(no3.summaryText)}</p>
-              ${
-                no3.areaGe2Km2 != null || no3.areaGe5Km2 != null || no3.areaGe10Km2 != null
-                  ? `<div class="mt-mini-stats num">
-                      ${no3.areaGe2Km2 != null ? `<span>&gt;2 mg/L (P&gt;50%): <strong>${esc(fmtVal(no3.areaGe2Km2, 2))} km²</strong></span>` : ""}
-                      ${no3.areaGe5Km2 != null ? `<span>&gt;5 mg/L (P&gt;50%): <strong>${esc(fmtVal(no3.areaGe5Km2, 2))} km²</strong></span>` : ""}
-                      ${no3.areaGe10Km2 != null ? `<span>&gt;10 mg/L (P&gt;50%): <strong>${esc(fmtVal(no3.areaGe10Km2, 2))} km²</strong></span>` : ""}
-                    </div>`
-                  : ""
-              }
-              <p class="micro-note" style="margin:8px 0 0 0;">
-                Exceedance probabilities reflect parameter and recharge uncertainty, not unmapped individual septic failures.
-                Private well owners should still sample directly via the Well Testing tool.
-              </p>
-            </article>
-          </div>
-
-          <div class="mt-fig-grid">
-            ${renderFigure(
-              "./media/eval_pfas_probability.png",
-              "2026 Airport PFAS exceedance probability map across the 64-member Sobol GPU ensemble",
-              "Figure 3. Airport PFAS P(>=4 ppt) and P(>=10 ppt) exceedance probability contours across the converged Sobol ensemble after the is_gaining_reach river-capture fix."
-            )}
-            ${renderFigure(
-              "./media/eval_nitrate_probability.png",
-              "2026 Valley Nitrate exceedance probability map across Fish Creek, South Park, and Hoback Junction",
-              "Figure 4. Valley-wide Nitrate-N exceedance probabilities (>2, >5, and >10 mg/L) driven by 2,590 mapped septic & UIC sources across the ensemble."
-            )}
-          </div>
-
-          <div id="mt-targets-head" class="mt-targets-head">
-            <div>
-              <h3 class="briefing-h3" style="margin:0 0 4px 0;">Next-20 Highest-Information-Gain Well Testing Targets</h3>
-              <p class="briefing-p" style="margin:0;">
-                Ranked 1 km corridors where a single certified private-well test reduces model uncertainty the most
-                (maximizing Shannon entropy × domestic well density). Every row is strictly PII-free and links straight
-                to free/subsidized testing eligibility at that location.
-              </p>
-            </div>
-            <div class="segmented mt-target-tabs" role="tablist" aria-label="Filter well testing target ranking">
-              ${targetTabsHtml}
-            </div>
-          </div>
-
-          <div class="table-wrap">
-            <table class="compact-table doc-table mt-table">
-              <thead>
-                <tr>
-                  <th class="num" style="width:46px;">Rank</th>
-                  <th>Anonymized Road Corridor &amp; Public Permits</th>
-                  <th>Region</th>
-                  <th class="num">Dom. Wells (1 km)</th>
-                  <th class="num">Primary Uncertainty</th>
-                  <th class="num">Range / Metric</th>
-                  <th>Action</th>
-                </tr>
-              </thead>
-              <tbody id="mt-targets-tbody">
-                ${renderTargetRows(state.activeTargetTab, s.targets[state.activeTargetTab] || [])}
-              </tbody>
-            </table>
-          </div>
-          <p class="table-footnote">${esc(s.targets.privacyGuarantee)}</p>
+          <article class="mt-info-card" style="margin-bottom:16px;">
+            <p class="mt-card-kicker">Airport PFAS · River-Capture Audit Fix</p>
+            <h3 class="mt-card-title"><code>is_gaining_reach</code> Fix Cut West Bank Peak by ${esc(wbDropPct)}%</h3>
+            <p class="briefing-p" style="margin-bottom:8px;">
+              Auditing river-aquifer capture across all 9 stream groups uncovered that Upper Snake River gaining cells
+              near the airport were under-capturing shallow PFAS particles. Fixing the <code>is_gaining_reach</code>
+              boundary rule increased <code>snake_upper</code> PFAS capture <strong>${esc(pfasCaptureRatio)}×</strong>
+              (<span class="num">${esc(fmtVal(pfas.unfixedSnakeCapPct, 1))}% → ${esc(fmtVal(pfas.fixedSnakeCapPct, 1))}%</span>)
+              and reduced the deterministic M8a West Bank peak by <strong>−${esc(wbDropPct)}%</strong>
+              (<span class="num">${esc(fmtVal(pfas.unfixedWbPeakPpt, 1))} → ${esc(fmtVal(pfas.fixedWbPeakPpt, 1))} ppt</span>).
+            </p>
+            <p class="briefing-p" style="margin-bottom:0;">
+              Even after the fix, the 64-member ensemble still shows non-trivial probability of deep/under-river
+              crossing into West Bank corridors (ensemble West Bank P10–P50–P90 peak:
+              <span class="num"><strong>${esc(fmtVal(pfas.wbPeakP10, 1))} / ${esc(fmtVal(pfas.wbPeakP50, 1))} / ${esc(fmtVal(pfas.wbPeakP90, 1))} ppt</strong></span>;
+              core &gt;50% probability footprint <span class="num"><strong>${esc(fmtVal(pfas.areaP50Km2, 2))} km²</strong></span>).
+              That remaining uncertainty directly motivates a dedicated <strong>25 m nested Snake River–West Bank</strong>
+              sub-model and targeted sentinel well testing.
+            </p>
+          </article>
 
           ${renderFigure(
-            "./media/eval_next20_targets.png",
-            "Map of the Next-20 highest-information-gain well testing corridors across Jackson Hole",
-            "Figure 5. Spatial priority map of the Next-20 highest-information-gain 1 km corridors for West Bank PFAS sentinels, valley nitrate uncertainty, and head/flow calibration."
+            "./media/eval_pfas_prob4.png",
+            "2026 Airport PFAS exceedance probability P >= 4 ppt EPA MCL across the 64-member ensemble",
+            "Figure 3A. 2026 Airport PFAS exceedance probability P(>= 4 ppt EPA MCL) across the converged Sobol ensemble after fixing gaining-reach capture on snake_upper and spring_creek.",
+            { isMap: true, title: "Figure 3A · 2026 Airport PFAS P(>= 4 ppt)" }
           )}
+
+          ${renderFigure(
+            "./media/eval_pfas_prob10.png",
+            "2026 Airport PFAS exceedance probability P >= 10 ppt and median p50 concentration contours",
+            "Figure 3B. 2026 Airport PFAS exceedance probability P(>= 10 ppt) overlaid with posterior-median (p50) concentration contours at 4, 10, and 40 ppt.",
+            { isMap: true, title: "Figure 3B · 2026 Airport PFAS P(>= 10 ppt) & p50 Contours" }
+          )}
+
+          ${renderFigure(
+            "./media/eval_pfas_capture_diag.png",
+            "Gaining-reach river-capture distribution and West Bank PFAS crossing sensitivity comparing unfixed vs fixed M8a",
+            "Figure 3C. Posterior distribution of gaining-reach PFAS mass capture (snake_upper vs. spring_creek) and sensitivity of peak 2026 West Bank concentration before and after the river-capture fix.",
+            { title: "Figure 3C · PFAS River-Capture & West Bank Sensitivity" }
+          )}
+
+          <article class="mt-info-card" style="margin:24px 0 16px 0;">
+            <p class="mt-card-kicker">Valley-Wide Nitrate · 2,590 Sources × Ensemble</p>
+            <h3 class="mt-card-title">Probabilistic Nitrate Exceedance Across Corridors</h3>
+            <p class="briefing-p" style="margin-bottom:8px;">${esc(no3.summaryText)}</p>
+            ${
+              no3.areaGe2Km2 != null || no3.areaGe5Km2 != null || no3.areaGe10Km2 != null
+                ? `<div class="mt-mini-stats num">
+                    ${no3.areaGe2Km2 != null ? `<span>&gt;2 mg/L (P&gt;50%): <strong>${esc(fmtVal(no3.areaGe2Km2, 2))} km²</strong></span>` : ""}
+                    ${no3.areaGe5Km2 != null ? `<span>&gt;5 mg/L (P&gt;50%): <strong>${esc(fmtVal(no3.areaGe5Km2, 2))} km²</strong></span>` : ""}
+                    ${no3.areaGe10Km2 != null ? `<span>&gt;10 mg/L (P&gt;50%): <strong>${esc(fmtVal(no3.areaGe10Km2, 2))} km²</strong></span>` : ""}
+                  </div>`
+                : ""
+            }
+            <p class="micro-note" style="margin:8px 0 0 0;">
+              Exceedance probabilities reflect parameter and recharge uncertainty, not unmapped individual septic failures.
+              Private well owners should still sample directly via the Well Testing tool.
+            </p>
+          </article>
+
+          ${renderFigure(
+            "./media/eval_nitrate_valley.png",
+            "Valley-wide 2026 shallow drinking-water Nitrate NO3-N P >= 2 mg/L and P >= 10 mg/L contours",
+            "Figure 4A. Valley-wide 2026 shallow drinking-water aquifer Nitrate (NO₃-N) exceedance probability P(>= 2 mg/L) with terracotta P(>= 10 mg/L EPA MCL) contours and dashed hotspot inset frames.",
+            { isMap: true, title: "Figure 4A · Valley 2026 Nitrate (NO₃-N)" }
+          )}
+
+          ${renderFigure(
+            "./media/eval_nitrate_wilson.png",
+            "Wilson and Fish Creek 2026 Nitrate NO3-N exceedance probability hotspot map",
+            "Figure 4B. Wilson / Fish Creek corridor 2026 Nitrate (NO₃-N) exceedance probability driven by TVWSD/APWSD UICs and unsewered septic clusters.",
+            { isMap: true, title: "Figure 4B · Wilson / Fish Creek Nitrate Hotspot" }
+          )}
+
+          ${renderFigure(
+            "./media/eval_nitrate_south_park.png",
+            "South Park and Pub Place 2026 Nitrate NO3-N exceedance probability hotspot map",
+            "Figure 4C. South Park / Pub Place corridor 2026 Nitrate (NO₃-N) exceedance probability with 10% and 50% EPA 10 mg/L MCL contours.",
+            { isMap: true, title: "Figure 4C · South Park / Pub Place Nitrate Hotspot" }
+          )}
+
+          ${renderFigure(
+            "./media/eval_nitrate_hoback.png",
+            "Hoback Junction 2026 Nitrate NO3-N exceedance probability hotspot map",
+            "Figure 4D. Hoback Junction alluvial terrace 2026 Nitrate (NO₃-N) exceedance probability above the Snake River confluence.",
+            { isMap: true, title: "Figure 4D · Hoback Junction Nitrate Hotspot" }
+          )}
+
+          ${renderFigure(
+            "./media/eval_nitrate_regional_bars.png",
+            "Regional peak Nitrate NO3-N ensemble uncertainty comparing p50 median and p90 across five corridors",
+            "Figure 4E. Regional shallow-aquifer peak Nitrate (NO₃-N) ensemble uncertainty comparing posterior median (p50) and 90th percentile (p90) against the 2 mg/L elevated and 10 mg/L EPA MCL benchmarks.",
+            { title: "Figure 4E · Regional Peak Nitrate Uncertainty (p50 vs p90)" }
+          )}
+
+          <div id="mt-testing-cta" class="mt-cta-card">
+            <div class="mt-cta-copy">
+              <p class="mt-part-kicker" style="margin-bottom:4px;">Interactive Value-of-Information Map · 70 Ranked 1 km Corridors</p>
+              <h3 class="mt-cta-title">Where Would New Private Well Tests Improve the Model Most?</h3>
+              <p class="briefing-p" style="margin:0;">
+                Explore all 70 highest-information-gain 1 km corridors interactively by contaminant
+                (<strong>West Bank PFAS</strong>, <strong>PFAS Plume Edge</strong>, <strong>Nitrate</strong>, and
+                <strong>Water Table / Flow</strong>), overlaid directly on the ensemble uncertainty surfaces with
+                strict zero-PII corridor details and one-click eligibility links.
+              </p>
+            </div>
+            <div class="mt-cta-actions">
+              <a href="#testing-targets" class="home-btn-primary" data-mt-open-targets="1" style="text-decoration:none;">
+                Open Priority Well Testing Map →
+              </a>
+              <a href="#well-testing" class="btn-link" data-mt-open-well-testing="1">
+                Check Free Well Testing Eligibility →
+              </a>
+            </div>
+          </div>
         </section>
       </div>
     `;
@@ -967,7 +851,7 @@ export function createModelTestingView(
     return loadPromise;
   }
 
-  async function scrollToAnchor(anchorId = "mt-targets-head") {
+  async function scrollToAnchor(anchorId = "mt-testing-cta") {
     if (!rootEl || !anchorId) return false;
     await activate(false);
     const escaped =
@@ -989,7 +873,6 @@ export function createModelTestingView(
   return {
     activate,
     scrollToAnchor,
-    scrollToTargets: () => scrollToAnchor("mt-targets-head"),
     isLoaded: () => Boolean(state.summary),
   };
 }

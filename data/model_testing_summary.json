@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "generated_at": "2026-12-14T22:53:16Z",
+  "generated_at": "2026-12-15T05:39:31Z",
   "promoted_model": "M8a",
   "promoted_summary": {
     "label": "M8a (100 m + PRISM 800 m SWB + Differentiable MODFLOW EVT)",
@@ -22,54 +22,134 @@
   },
   "figures": [
     {
-      "src": "fig1_m8_ablation.png",
+      "src": "fig1_m8_ablation_charts.png",
       "path": "media/eval_m8_ablation.png",
       "width": 1600,
-      "height": 1024,
+      "height": 718,
       "colors": 256,
-      "bytes": 187516,
-      "kb": 183.1,
-      "caption": "M7 vs M8a vs M8b vs M8 (50 m) 4-way blind ablation scorecard"
+      "bytes": 104872,
+      "kb": 102.4,
+      "caption": "M7 vs M8a vs M8b vs M8 (50 m) blind holdout, grid audit, and EVT water-budget ablation charts"
     },
     {
-      "src": "fig2_ensemble_head_flow_uncertainty.png",
-      "path": "media/eval_flow_confidence.png",
-      "width": 1200,
-      "height": 615,
-      "colors": 160,
-      "bytes": 230909,
-      "kb": 225.5,
-      "caption": "64-member Sobol ensemble water-table uncertainty and flow-direction confidence"
+      "src": "fig1b_prism_recharge.png",
+      "path": "media/eval_prism_recharge.png",
+      "width": 1368,
+      "height": 1600,
+      "colors": 256,
+      "bytes": 204097,
+      "kb": 199.3,
+      "caption": "PRISM 800 m Soil-Water-Balance rain-shadow diffuse recharge (1991-2020 normals)"
     },
     {
-      "src": "fig3_pfas_probability.png",
-      "path": "media/eval_pfas_probability.png",
-      "width": 1350,
-      "height": 777,
-      "colors": 224,
-      "bytes": 259360,
-      "kb": 253.3,
-      "caption": "Airport PFAS probabilistic exceedance map (P >= 4 ppt and P >= 10 ppt, 2026)"
+      "src": "fig2a_wt_uncertainty.png",
+      "path": "media/eval_wt_uncertainty.png",
+      "width": 820,
+      "height": 1040,
+      "colors": 64,
+      "bytes": 250933,
+      "kb": 245.1,
+      "caption": "64-member Sobol ensemble water-table uncertainty (10th-90th percentile spread in ft)"
     },
     {
-      "src": "fig4_nitrate_probability.png",
-      "path": "media/eval_nitrate_probability.png",
-      "width": 1120,
-      "height": 683,
-      "colors": 144,
-      "bytes": 238235,
-      "kb": 232.7,
-      "caption": "Valley septic nitrate probabilistic exceedance map (2026)"
+      "src": "fig2b_flow_dir_confidence.png",
+      "path": "media/eval_flow_dir_confidence.png",
+      "width": 760,
+      "height": 950,
+      "colors": 64,
+      "bytes": 259176,
+      "kb": 253.1,
+      "caption": "64-member Sobol ensemble Layer 2 flow-direction confidence (circular std dev and mean azimuth)"
     },
     {
-      "src": "fig5_next20_targets.png",
-      "path": "media/eval_next20_targets.png",
-      "width": 960,
-      "height": 645,
-      "colors": 128,
-      "bytes": 240015,
-      "kb": 234.4,
-      "caption": "Optimal next-20 monitoring targets ranked by information gain and West Bank VOI"
+      "src": "fig2c_blind_calibration.png",
+      "path": "media/eval_blind_calibration.png",
+      "width": 1499,
+      "height": 1061,
+      "colors": 256,
+      "bytes": 82209,
+      "kb": 80.3,
+      "caption": "Sealed 4 km outer_test blind predictive interval calibration (parametric-only vs total predictive)"
+    },
+    {
+      "src": "fig3a_pfas_prob4.png",
+      "path": "media/eval_pfas_prob4.png",
+      "width": 1218,
+      "height": 1600,
+      "colors": 256,
+      "bytes": 182151,
+      "kb": 177.9,
+      "caption": "2026 Airport PFAS exceedance probability P(>= 4 ppt EPA MCL) with fixed gaining-reach capture"
+    },
+    {
+      "src": "fig3b_pfas_prob10.png",
+      "path": "media/eval_pfas_prob10.png",
+      "width": 1306,
+      "height": 1590,
+      "colors": 256,
+      "bytes": 164233,
+      "kb": 160.4,
+      "caption": "2026 Airport PFAS exceedance probability P(>= 10 ppt) and posterior-median (p50) contours"
+    },
+    {
+      "src": "fig3c_pfas_capture_diag.png",
+      "path": "media/eval_pfas_capture_diag.png",
+      "width": 1600,
+      "height": 832,
+      "colors": 256,
+      "bytes": 101004,
+      "kb": 98.6,
+      "caption": "Gaining-reach river-capture distribution and West Bank PFAS crossing sensitivity (unfixed vs fixed)"
+    },
+    {
+      "src": "fig4a_nitrate_valley.png",
+      "path": "media/eval_nitrate_valley.png",
+      "width": 760,
+      "height": 964,
+      "colors": 48,
+      "bytes": 257623,
+      "kb": 251.6,
+      "caption": "Valley-wide 2026 shallow drinking-water Nitrate (NO3-N) P(>= 2 mg/L) and P(>= 10 mg/L) contours"
+    },
+    {
+      "src": "fig4b_nitrate_wilson.png",
+      "path": "media/eval_nitrate_wilson.png",
+      "width": 1242,
+      "height": 1569,
+      "colors": 256,
+      "bytes": 63880,
+      "kb": 62.4,
+      "caption": "Wilson and Fish Creek 2026 Nitrate (NO3-N) exceedance probability hotspot"
+    },
+    {
+      "src": "fig4c_nitrate_south_park.png",
+      "path": "media/eval_nitrate_south_park.png",
+      "width": 1367,
+      "height": 1443,
+      "colors": 256,
+      "bytes": 54570,
+      "kb": 53.3,
+      "caption": "South Park and Pub Place 2026 Nitrate (NO3-N) exceedance probability hotspot"
+    },
+    {
+      "src": "fig4d_nitrate_hoback.png",
+      "path": "media/eval_nitrate_hoback.png",
+      "width": 1392,
+      "height": 1411,
+      "colors": 256,
+      "bytes": 53797,
+      "kb": 52.5,
+      "caption": "Hoback Junction 2026 Nitrate (NO3-N) exceedance probability hotspot"
+    },
+    {
+      "src": "fig4e_nitrate_regional_bars.png",
+      "path": "media/eval_nitrate_regional_bars.png",
+      "width": 1600,
+      "height": 768,
+      "colors": 256,
+      "bytes": 91753,
+      "kb": 89.6,
+      "caption": "Regional peak Nitrate (NO3-N) ensemble uncertainty (p50 median vs p90)"
     }
   ],
   "ablation_models": [

@@ -749,6 +749,458 @@ def render_fig5_next20(
 
 
 # =============================================================================
+# Standalone Single-Panel High-DPI Web Figures (13 figures for #model-testing)
+# =============================================================================
+
+def render_standalone_web_figures(
+    scorecard: dict[str, Any],
+    summary: dict[str, Any],
+    fields: Any,
+    ctx: dict[str, Any],
+    hillshade: np.ndarray,
+    riv_pts: dict[int, tuple[np.ndarray, np.ndarray]],
+    landmarks_km: list[tuple[str, float, float]],
+    out_dir: Path,
+) -> None:
+    """Render 13 crisp single-panel (or clean chart-only) figures at 180 DPI for #model-testing."""
+    xc_km = ctx["xc"] / 1000.0
+    yc_km = ctx["yc"] / 1000.0
+    ext100 = [xc_km[0] - 0.05, xc_km[-1] + 0.05, yc_km[-1] - 0.05, yc_km[0] + 0.05]
+    xc50_km = fields["xc_50"] / 1000.0
+    yc50_km = fields["yc_50"] / 1000.0
+    ext50 = [xc50_km[0] - 0.025, xc50_km[-1] + 0.025, yc50_km[-1] - 0.025, yc50_km[0] + 0.025]
+
+    models = scorecard["models"]
+    order = ["M7", "M8a", "M8b", "M8"]
+    labels = ["M7\n(100m)", "M8a\n(100m+P+E)", "M8b\n(50m)", "M8\n(50m+P+E)"]
+    colors = [SLATE, RIVER, AMBER, TERRACOTTA]
+
+    # 1. fig1_m8_ablation_charts.png (1x3 chart-only ablation scorecard)
+    fig = plt.figure(figsize=(16.6, 5.6), dpi=180)
+    gs = GridSpec(1, 3, figure=fig, width_ratios=[1.22, 1.08, 1.18], wspace=0.28)
+
+    ax_a = fig.add_subplot(gs[0, 0])
+    x = np.arange(3)
+    w = 0.205
+    metric_names = ["Sealed 4 km WSEO\n(n=639)", "Sealed 4 km USGS\n(n=23)", "Post-2016 WSEO\n(n=287)"]
+    for idx, mk in enumerate(order):
+        m = models[mk]
+        vals = [
+            m["outer_4km_wseo"]["medae_ft"],
+            m["outer_4km_usgs"]["medae_ft"],
+            m["temporal_post2016_wseo"]["medae_ft"],
+        ]
+        bars = ax_a.bar(x + (idx - 1.5) * w, vals, width=w * 0.88, color=colors[idx], label=mk, edgecolor=PAPER, linewidth=0.5)
+        for b, v in zip(bars, vals):
+            ax_a.text(b.get_x() + b.get_width() / 2.0, v + 0.11, f"{v:.2f}", ha="center", va="bottom", fontsize=6.9, color=INK, fontweight="bold" if mk == "M8a" else "normal")
+    ax_a.set_xticks(x)
+    ax_a.set_xticklabels(metric_names, fontsize=8.4)
+    ax_a.set_ylabel("Median Absolute Head Error (ft)", fontsize=8.8)
+    ax_a.set_ylim(0, 7.6)
+    ax_a.grid(axis="y")
+    ax_a.legend(frameon=False, ncol=4, loc="upper right", fontsize=8.0)
+    ax_a.set_title("A. Blind Spatial & Temporal MedAE", loc="left", pad=8, fontsize=10.5)
+
+    ax_b = fig.add_subplot(gs[0, 1])
+    y_pos = np.arange(len(order))
+    d2_vals = [models[mk]["grid_audit"]["d2_flat_gap_ft"] for mk in order]
+    spr_vals = [models[mk]["springs"]["median_dtw_ft"] for mk in order]
+    kelly_abs = [abs(models[mk]["grid_audit"]["d1_kelly_bias_outer_ft"]) for mk in order]
+    bh = 0.24
+    b1 = ax_b.barh(y_pos - bh, d2_vals, height=bh * 0.88, color=TERRACOTTA, label="D2 Flat Creek Gap (ft)")
+    b2 = ax_b.barh(y_pos, spr_vals, height=bh * 0.88, color=RIVER, label="434 Springs Median DTW (ft)")
+    b3 = ax_b.barh(y_pos + bh, [v * 10.0 for v in kelly_abs], height=bh * 0.88, color=MOSS, label="|D1 Kelly Outer Bias| x10")
+    for bars, raw_vals, fmt_s in [(b1, d2_vals, "{:.1f}"), (b2, spr_vals, "{:.1f}"), (b3, kelly_abs, "{:.2f} ft")]:
+        for bar, rv in zip(bars, raw_vals):
+            ax_b.text(bar.get_width() + 1.5, bar.get_y() + bar.get_height() / 2.0, fmt_s.format(rv), va="center", ha="left", fontsize=7.5, color=INK)
+    ax_b.set_yticks(y_pos)
+    ax_b.set_yticklabels(order, fontsize=9.0, fontweight="bold")
+    ax_b.set_ylim(4.45, -0.55)
+    ax_b.set_xlim(0, 128)
+    ax_b.set_xlabel("Feet (D1 Kelly outer bias scaled 10x)", fontsize=8.6)
+    ax_b.grid(axis="x")
+    ax_b.legend(frameon=False, loc="lower center", ncol=1, fontsize=7.5, bbox_to_anchor=(0.56, 0.01))
+    ax_b.set_title("B. Grid Audit & Springs Realism", loc="left", pad=8, fontsize=10.5)
+
+    ax_c = fig.add_subplot(gs[0, 2])
+    x4 = np.arange(len(order))
+    evt_ss = [models[mk]["water_budget_cfs"]["evt_out_cfs"] for mk in order]
+    drn_ss = [models[mk]["water_budget_cfs"]["drn_out_cfs"] for mk in order]
+    ax_c.bar(x4, evt_ss, width=0.52, color=MOSS, label="MODFLOW EVT (cfs)")
+    ax_c.bar(x4, drn_ss, width=0.52, bottom=evt_ss, color=AMBER, alpha=0.85, label="Valley Seepage DRN (cfs)")
+    for i, (ev, dr) in enumerate(zip(evt_ss, drn_ss)):
+        if ev > 5:
+            ax_c.text(i, ev / 2.0, f"{ev:.1f}", ha="center", va="center", color=PAPER, fontsize=8.0, fontweight="bold")
+        ax_c.text(i, ev + dr / 2.0, f"{dr:.1f}", ha="center", va="center", color=PAPER, fontsize=8.0, fontweight="bold")
+        ax_c.text(i, ev + dr + 2.8, f"{ev+dr:.1f}", ha="center", va="bottom", color=INK, fontsize=7.8)
+    ax_c.set_xticks(x4)
+    ax_c.set_xticklabels(labels, fontsize=8.0)
+    ax_c.set_ylabel("Steady-State Outflow (cfs)", fontsize=8.8)
+    ax_c.set_ylim(0, 222)
+    ax_c.grid(axis="y")
+    ax_c.legend(frameon=False, loc="upper left", fontsize=7.5)
+    ax_c.set_title("C. Water Budget: EVT Replaces Valley DRN", loc="left", pad=8, fontsize=10.5)
+
+    ax_ins = ax_c.inset_axes([0.62, 0.65, 0.36, 0.31])
+    ax_ins.set_facecolor(PAPER)
+    qs = [1, 2, 3, 4]
+    ax_ins.plot(qs, models["M8a"]["clim_q_evt_cfs"], "-o", color=RIVER, lw=1.6, ms=3.8, label="M8a")
+    ax_ins.plot(qs, models["M8"]["clim_q_evt_cfs"], "-s", color=TERRACOTTA, lw=1.6, ms=3.8, label="M8")
+    ax_ins.set_xticks(qs)
+    ax_ins.set_xticklabels(["Q1", "Q2", "Q3", "Q4"], fontsize=7.0)
+    ax_ins.tick_params(labelsize=6.8)
+    ax_ins.set_ylabel("EVT (cfs)", fontsize=7.0)
+    ax_ins.set_title("Seasonal EVT", fontsize=7.6, pad=2)
+    ax_ins.legend(frameon=False, fontsize=6.6, loc="upper left")
+    ax_ins.grid(True, alpha=0.5)
+
+    fig.suptitle(
+        "M8 2x2 Factorial Ablation Scorecard: PRISM 800 m SWB + Differentiable EVT vs 50 m Refinement",
+        fontsize=12.2, fontweight="bold", y=1.01,
+    )
+    fig.text(
+        0.5, -0.025,
+        "Sources: USGS NWIS (163 wells, 7 gauges), WSEO (3,350 wells; 4 km sealed spatial CV), PRISM 800 m Normals (1991-2020), NHDPlus HR.",
+        ha="center", fontsize=8.0, color=MUTED,
+    )
+    fig.savefig(out_dir / "fig1_m8_ablation_charts.png", dpi=180, bbox_inches="tight")
+    plt.close(fig)
+
+    # 2. fig1b_prism_recharge.png (standalone PRISM 800 m SWB Rain-Shadow Recharge map)
+    pr = prism_mod.build_prism_grid_arrays(ctx)
+    rch_mm_yr = np.where(ctx["act2d"], pr["swb_rch_annual_m_d"] * 1000.0 * 365.25, np.nan)
+    fig, ax = plt.subplots(figsize=(8.4, 9.6), dpi=180)
+    im = ax.imshow(rch_mm_yr, extent=ext100, origin="upper", cmap=CMAP_PRISM, vmin=0, vmax=600, interpolation="nearest")
+    overlay_rivers_and_landmarks(ax, riv_pts, landmarks_km, (ext100[0], ext100[1]), (ext100[2], ext100[3]), river_color=PAPER, label_size=8.2)
+    format_km_axes(ax, (ext100[0], ext100[1]), (ext100[2], ext100[3]))
+    cb = fig.colorbar(im, ax=ax, fraction=0.042, pad=0.025, extend="max")
+    cb.set_label("PRISM 800 m SWB Annual Diffuse Recharge (mm/yr)", fontsize=9.0)
+    cb.ax.tick_params(labelsize=8.2)
+    ax.set_title("PRISM 800 m Soil-Water-Balance Rain-Shadow Recharge (1991-2020 Normals)", loc="left", pad=10, fontsize=11.0)
+    fig.text(
+        0.5, 0.005,
+        "West-side Teton Range snowpack recharge contrasts with the dry Gros Ventre rain shadow;\nresampled onto the 100 m M8a groundwater grid.",
+        ha="center", fontsize=8.0, color=MUTED,
+    )
+    fig.savefig(out_dir / "fig1b_prism_recharge.png", dpi=180, bbox_inches="tight")
+    plt.close(fig)
+
+    # 3. fig2a_wt_uncertainty.png (standalone Water-Table Uncertainty p10-p90 Spread map)
+    disc = summary["discretization_50m_vs_100m"]
+    fig, ax = plt.subplots(figsize=(8.4, 9.6), dpi=180)
+    ax.imshow(hillshade, extent=ext100, origin="upper", cmap="gray", alpha=0.22, vmin=0.1, vmax=1.0)
+    im = ax.imshow(fields["h_wt_spread_ft"], extent=ext100, origin="upper", cmap=CMAP_AMBER_TERRA, vmin=0.0, vmax=35.0, alpha=0.88)
+    overlay_rivers_and_landmarks(ax, riv_pts, landmarks_km, (ext100[0], ext100[1]), (ext100[2], ext100[3]), label_size=8.2)
+    format_km_axes(ax, (ext100[0], ext100[1]), (ext100[2], ext100[3]))
+    cb = fig.colorbar(im, ax=ax, fraction=0.042, pad=0.025, extend="max")
+    cb.set_label("Water-Table 10th-90th Percentile Spread (ft)", fontsize=9.0)
+    cb.ax.tick_params(labelsize=8.2)
+    ax.text(
+        0.03, 0.025,
+        f"Valley Floor med parametric std: {disc['valley_floor_param_std_med_ft']:.2f} ft\n"
+        f"50 m vs 100 m discretization |dh|: {disc['valley_floor_med_abs_ft']:.2f} ft",
+        transform=ax.transAxes, fontsize=8.5, color=INK,
+        bbox=dict(boxstyle="round,pad=0.4", facecolor=PAPER, edgecolor=RULE, alpha=0.94),
+    )
+    ax.set_title("64-Member Sobol Ensemble: Water-Table Uncertainty (p10-p90 Spread)", loc="left", pad=10, fontsize=11.0)
+    fig.text(
+        0.5, 0.005,
+        "Posterior-weighted spread across 38 converged M8a Sobol members (ESS = 24.0; zero outer_test leakage).\nValley alluvium is tightly constrained; steep foothills carry wider uncertainty.",
+        ha="center", fontsize=7.8, color=MUTED,
+    )
+    fig.savefig(out_dir / "fig2a_wt_uncertainty.png", dpi=180, bbox_inches="tight")
+    plt.close(fig)
+
+    # 4. fig2b_flow_dir_confidence.png (standalone Flow-Direction Circular Std Dev L2 map + velocity arrows)
+    vf = summary["regional_head_flow_uncertainty"]["Valley Floor (Alluvium)"]
+    fig, ax = plt.subplots(figsize=(8.4, 9.6), dpi=180)
+    ax.imshow(hillshade, extent=ext100, origin="upper", cmap="gray", alpha=0.22, vmin=0.1, vmax=1.0)
+    im = ax.imshow(fields["az_std_l2_deg"], extent=ext100, origin="upper", cmap=CMAP_AZIMUTH, vmin=0.0, vmax=50.0, alpha=0.88)
+    az_m = fields["az_mean_l2_deg"]
+    stride = 16
+    RR, CC = np.mgrid[stride // 2 : ctx["nrow"] : stride, stride // 2 : ctx["ncol"] : stride]
+    ok_q = ctx["act2d"][RR, CC] & np.isin(ctx["zone"][0][RR, CC], [1, 2, 3, 7, 8]) & np.isfinite(az_m[RR, CC])
+    rad_q = np.radians(az_m[RR, CC][ok_q])
+    ax.quiver(
+        xc_km[CC[ok_q]], yc_km[RR[ok_q]],
+        np.sin(rad_q), np.cos(rad_q),
+        color=INK, alpha=0.58, scale=28, width=0.0038, headwidth=3.2, zorder=5,
+    )
+    overlay_rivers_and_landmarks(ax, riv_pts, landmarks_km, (ext100[0], ext100[1]), (ext100[2], ext100[3]), label_size=8.2)
+    format_km_axes(ax, (ext100[0], ext100[1]), (ext100[2], ext100[3]))
+    cb = fig.colorbar(im, ax=ax, fraction=0.042, pad=0.025, extend="max")
+    cb.set_label("Layer 2 Flow-Direction Circular Std Dev (degrees)", fontsize=9.0)
+    cb.ax.tick_params(labelsize=8.2)
+    ax.text(
+        0.03, 0.025,
+        f"Valley Floor: {vf['pct_rock_solid_lt10deg']:.0f}% rock-solid (<10 deg SD)\n"
+        f"Ambiguous divides (>35 deg SD): {vf['pct_ambiguous_gt35deg']:.1f}%",
+        transform=ax.transAxes, fontsize=8.5, color=INK,
+        bbox=dict(boxstyle="round,pad=0.4", facecolor=PAPER, edgecolor=RULE, alpha=0.94),
+    )
+    ax.set_title("64-Member Sobol Ensemble: Flow-Direction Confidence (L2 Circular Std)", loc="left", pad=10, fontsize=11.0)
+    fig.text(
+        0.5, 0.005,
+        "Black arrows show posterior-mean Layer 2 flow azimuth across valley alluvium & terraces.\nLow circular SD confirms rock-solid plume transport directions.",
+        ha="center", fontsize=7.8, color=MUTED,
+    )
+    fig.savefig(out_dir / "fig2b_flow_dir_confidence.png", dpi=180, bbox_inches="tight")
+    plt.close(fig)
+
+    # 5. fig2c_blind_calibration.png (standalone Sealed 4 km outer_test Blind Calibration chart)
+    cw = summary["blind_outer_test_calibration"]["wseo"]
+    cu = summary["blind_outer_test_calibration"]["usgs"]
+    pw = summary["posterior_weighting"]
+    det = summary["blind_outer_test_calibration"]["deterministic_comparison_outer_test"]
+    nom = [p["nominal_pct"] for p in cw["calibration_curve"]]
+    w_tot = [p["total_pred_pct"] for p in cw["calibration_curve"]]
+    w_par = [p["parametric_only_pct"] for p in cw["calibration_curve"]]
+    u_tot = [p["total_pred_pct"] for p in cu["calibration_curve"]]
+    u_par = [p["parametric_only_pct"] for p in cu["calibration_curve"]]
+
+    fig, ax = plt.subplots(figsize=(9.8, 6.2), dpi=180)
+    ax.plot([0, 100], [0, 100], "--", color=MUTED, lw=1.3, label="Ideal 1:1 Calibration")
+    ax.fill_between([0, 100], [max(0, v - 8) for v in [0, 100]], [min(100, v + 8) for v in [0, 100]], color=RULE, alpha=0.28, label="±8% Calibration Band")
+    ax.plot(nom, w_tot, "-o", color=RIVER, lw=2.4, ms=6.5, label=f"WSEO Total Predictive (n={cw['n_outer_test']})")
+    ax.plot(nom, u_tot, "-s", color=MOSS, lw=2.2, ms=6.0, label=f"USGS Total Predictive (n={cu['n_outer_test']})")
+    ax.plot(nom, w_par, ":^", color=TERRACOTTA, lw=1.8, ms=5.5, label="WSEO Parametric-Only (Under-Dispersed)")
+    ax.plot(nom, u_par, ":v", color=AMBER, lw=1.7, ms=5.5, label="USGS Parametric-Only (Under-Dispersed)")
+    ax.set_xlim(10, 98)
+    ax.set_ylim(0, 103)
+    ax.set_xlabel("Nominal Prediction Interval Coverage (%)", fontsize=9.5)
+    ax.set_ylabel("Empirical Blind outer_test Coverage (%)", fontsize=9.5)
+    ax.grid(True)
+    ax.legend(frameon=False, loc="upper left", fontsize=8.5)
+    box_txt = (
+        f"Posterior ESS = {pw['ess']:.1f} (Zero outer_test leakage)\n"
+        f"WSEO 80% / 90% cov: {cw['total_pred_cov80_pct']:.1f}% / {cw['total_pred_cov90_pct']:.1f}%\n"
+        f"USGS 80% / 90% cov: {cu['total_pred_cov80_pct']:.1f}% / {cu['total_pred_cov90_pct']:.1f}%\n"
+        f"CRPS (WSEO / USGS): {cw['crps_total_ft']:.2f} / {cu['crps_total_ft']:.2f} ft\n"
+        f"Blind WSEO MedAE: Ens {det['EnsMean_wseo_medae_ft']:.2f} vs M8a {det['M8a_wseo_medae_ft']:.2f} / M7 {det['M7_wseo_medae_ft']:.2f} ft\n"
+        f"Blind USGS MedAE: Ens {det['EnsMean_usgs_medae_ft']:.2f} vs M8a {det['M8a_usgs_medae_ft']:.2f} / M7 {det['M7_usgs_medae_ft']:.2f} ft"
+    )
+    ax.text(
+        0.47, 0.39, box_txt, transform=ax.transAxes, fontsize=7.8, color=INK, family="DejaVu Sans Mono",
+        bbox=dict(boxstyle="round,pad=0.45", facecolor=PAPER, edgecolor=RULE, alpha=0.96),
+    )
+    ax.set_title("Sealed 4 km outer_test Blind Predictive Interval Calibration", loc="left", pad=10, fontsize=11.5)
+    fig.text(
+        0.5, 0.008,
+        "Posterior GLUE weights and sigma_obs calibrated strictly on inner_train + inner_val; evaluated blindly on sealed 4 km outer_test vault.",
+        ha="center", fontsize=8.0, color=MUTED,
+    )
+    fig.savefig(out_dir / "fig2c_blind_calibration.png", dpi=180, bbox_inches="tight")
+    plt.close(fig)
+
+    # 6. fig3a_pfas_prob4.png (standalone 2026 PFAS P(>=4 ppt) map, spacious xlim=(507.5, 527.5))
+    xlim_p = (507.5, 527.5)
+    ylim_p = (4802.0, 4831.0)
+    p4 = fields["pfas_prob4"] * 100.0
+    p10 = fields["pfas_prob10"] * 100.0
+    p50 = fields["pfas_p50"]
+    pe_s = summary["pfas_ensemble_2026"]
+
+    fig, ax = plt.subplots(figsize=(8.4, 9.6), dpi=180)
+    ax.imshow(hillshade, extent=ext100, origin="upper", cmap="gray", alpha=0.24, vmin=0.1, vmax=1.0)
+    p4_m = np.where(p4 >= 2.0, p4, np.nan)
+    im = ax.imshow(p4_m, extent=ext50, origin="upper", cmap=CMAP_RIVER_TERRA, vmin=0, vmax=100, alpha=0.88)
+    ax.contour(xc50_km, yc50_km, p4, levels=[10, 50, 90], colors=[RIVER, INK, TERRACOTTA], linewidths=[0.9, 1.2, 1.0], linestyles=["--", "-", "-"])
+    overlay_rivers_and_landmarks(ax, riv_pts, landmarks_km, xlim_p, ylim_p, label_size=8.4)
+    format_km_axes(ax, xlim_p, ylim_p)
+    cb = fig.colorbar(im, ax=ax, fraction=0.044, pad=0.025)
+    cb.set_label("P(PFAS >= 4 ppt EPA MCL) [%]", fontsize=9.0)
+    cb.ax.tick_params(labelsize=8.2)
+    ax.text(
+        0.03, 0.025,
+        f"P(West Bank >= 4 ppt): {pe_s['p_west_bank_ge_4ppt']*100:.1f}%\n"
+        f"Plume area (P >= 50%): {pe_s['plume_area_p_ge4_gt50pct_km2']:.2f} km2\n"
+        f"Contours: 10% (dashed), 50% (black), 90% (terracotta)",
+        transform=ax.transAxes, fontsize=8.3, color=INK,
+        bbox=dict(boxstyle="round,pad=0.4", facecolor=PAPER, edgecolor=RULE, alpha=0.94),
+    )
+    ax.set_title("2026 Airport PFAS: Exceedance Probability P(>= 4 ppt EPA MCL)", loc="left", pad=10, fontsize=11.0)
+    fig.text(
+        0.5, 0.005,
+        "64-member 3D transport ensemble (1979-2026, fixed gaining-reach capture groups 1,2,4,5,6,8).\nSources: JAC/USGS (2020-2025), Trihydro Sep 2025.",
+        ha="center", fontsize=7.8, color=MUTED,
+    )
+    fig.savefig(out_dir / "fig3a_pfas_prob4.png", dpi=180, bbox_inches="tight")
+    plt.close(fig)
+
+    # 7. fig3b_pfas_prob10.png (standalone 2026 PFAS P(>=10 ppt) & p50 contours map)
+    fig, ax = plt.subplots(figsize=(8.4, 9.6), dpi=180)
+    ax.imshow(hillshade, extent=ext100, origin="upper", cmap="gray", alpha=0.24, vmin=0.1, vmax=1.0)
+    p10_m = np.where(p10 >= 2.0, p10, np.nan)
+    im = ax.imshow(p10_m, extent=ext50, origin="upper", cmap=CMAP_AMBER_TERRA, vmin=0, vmax=100, alpha=0.88)
+    ax.contour(xc50_km, yc50_km, p50, levels=[4.0, 10.0, 40.0], colors=[RIVER, INK, "#551208"], linewidths=[0.9, 1.15, 1.0])
+    overlay_rivers_and_landmarks(ax, riv_pts, landmarks_km, xlim_p, ylim_p, label_size=8.4)
+    format_km_axes(ax, xlim_p, ylim_p)
+    cb = fig.colorbar(im, ax=ax, fraction=0.044, pad=0.025)
+    cb.set_label("P(PFAS >= 10 ppt) [%]", fontsize=9.0)
+    cb.ax.tick_params(labelsize=8.2)
+    ax.text(
+        0.03, 0.025,
+        f"P(West Bank >= 10 ppt): {pe_s['p_west_bank_ge_10ppt']*100:.1f}%\n"
+        f"WB max p10/p50/p90: {pe_s['west_bank_max_ppt_p10_p50_p90'][0]:.1f} / {pe_s['west_bank_max_ppt_p10_p50_p90'][1]:.1f} / {pe_s['west_bank_max_ppt_p10_p50_p90'][2]:.1f} ppt\n"
+        f"Median (p50) contours: 4, 10, 40 ppt",
+        transform=ax.transAxes, fontsize=8.2, color=INK,
+        bbox=dict(boxstyle="round,pad=0.4", facecolor=PAPER, edgecolor=RULE, alpha=0.94),
+    )
+    ax.set_title("2026 Airport PFAS: P(>= 10 ppt) & Median (p50) Contours", loc="left", pad=10, fontsize=11.0)
+    fig.text(
+        0.5, 0.01,
+        "Higher-tier 10 ppt exceedance probability with posterior-median (p50) concentration contours at 4, 10, and 40 ppt.",
+        ha="center", fontsize=7.8, color=MUTED,
+    )
+    fig.savefig(out_dir / "fig3b_pfas_prob10.png", dpi=180, bbox_inches="tight")
+    plt.close(fig)
+
+    # 8. fig3c_pfas_capture_diag.png (2-panel river-capture histogram + West Bank crossing sensitivity chart)
+    fig = plt.figure(figsize=(13.6, 5.4), dpi=180)
+    gs = GridSpec(1, 2, figure=fig, wspace=0.26)
+    w_ens = fields["weights"]
+    su_c = fields["su_cap_pct"]
+    sc_c = fields["sc_cap_pct"]
+    diag = summary["pfas_bugfix_diagnostic_m8a"]
+
+    ax_c = fig.add_subplot(gs[0, 0])
+    ax_c.hist(su_c, bins=16, weights=w_ens * 100.0, color=RIVER, alpha=0.72, edgecolor=PAPER, label="Ensemble: snake_upper (%)")
+    ax_c.hist(sc_c, bins=12, weights=w_ens * 100.0, color=MOSS, alpha=0.72, edgecolor=PAPER, label="Ensemble: spring_creek (%)")
+    ax_c.axvline(diag["unfixed_2456"]["riv_cap_pct"]["snake_upper"], color=TERRACOTTA, ls="--", lw=2.0, label=f"Unfixed M8a SU ({diag['unfixed_2456']['riv_cap_pct']['snake_upper']:.1f}%)")
+    ax_c.axvline(diag["fixed_124568"]["riv_cap_pct"]["snake_upper"], color=INK, ls="-", lw=2.0, label=f"Fixed M8a SU ({diag['fixed_124568']['riv_cap_pct']['snake_upper']:.1f}%)")
+    ax_c.set_xlabel("Cumulative 2026 Plume Mass Captured by Reach (%)", fontsize=9.0)
+    ax_c.set_ylabel("Posterior Weight (%)", fontsize=9.0)
+    ax_c.grid(axis="y")
+    ax_c.legend(frameon=False, fontsize=8.0, loc="upper right")
+    ax_c.set_title("A. Gaining-Reach River Capture Distribution (Bug-Fix Effect)", loc="left", pad=8, fontsize=10.5)
+
+    ax_d = fig.add_subplot(gs[0, 1])
+    cats = ["Unfixed M8a\n(2,4,5,6)", "Fixed M8a\n(+1,+8)", "Ensemble\np10", "Ensemble\np50", "Ensemble\np90"]
+    vals_wb = [
+        diag["unfixed_2456"]["west_bank_max_ppt"],
+        diag["fixed_124568"]["west_bank_max_ppt"],
+        pe_s["west_bank_max_ppt_p10_p50_p90"][0],
+        pe_s["west_bank_max_ppt_p10_p50_p90"][1],
+        pe_s["west_bank_max_ppt_p10_p50_p90"][2],
+    ]
+    bar_c = [TERRACOTTA, RIVER, MOSS, AMBER, "#7b341c"]
+    bars = ax_d.bar(np.arange(len(cats)), vals_wb, width=0.56, color=bar_c, edgecolor=PAPER)
+    ax_d.axhline(4.0, color=INK, ls="--", lw=1.2, label="EPA 4 ppt MCL")
+    ax_d.axhline(10.0, color=TERRACOTTA, ls=":", lw=1.2, label="10 ppt Tier")
+    for b, v in zip(bars, vals_wb):
+        ax_d.text(b.get_x() + b.get_width() / 2.0, v + max(vals_wb) * 0.02, f"{v:.1f}", ha="center", va="bottom", fontsize=8.5, fontweight="bold")
+    ax_d.set_xticks(np.arange(len(cats)))
+    ax_d.set_xticklabels(cats, fontsize=8.4)
+    ax_d.set_ylabel("Peak West Bank 2026 PFAS (ppt)", fontsize=9.0)
+    ax_d.set_ylim(0, max(vals_wb) * 1.18 + 6.0)
+    ax_d.grid(axis="y")
+    ax_d.legend(frameon=False, fontsize=8.2, loc="upper right")
+    ax_d.set_title("B. West Bank Crossing Sensitivity (Unfixed vs Fixed)", loc="left", pad=8, fontsize=10.5)
+
+    fig.suptitle(
+        "Airport PFAS River-Capture Audit & West Bank Under-River Crossing Sensitivity",
+        fontsize=12.0, fontweight="bold", y=1.01,
+    )
+    fig.text(
+        0.5, -0.025,
+        "Fixing is_gaining_reach to include snake_upper (group 1) & spring_creek (group 8) raises river capture 6.4x and cuts deterministic West Bank peak by 62%.",
+        ha="center", fontsize=8.0, color=MUTED,
+    )
+    fig.savefig(out_dir / "fig3c_pfas_capture_diag.png", dpi=180, bbox_inches="tight")
+    plt.close(fig)
+
+    # 9. fig4a_nitrate_valley.png (standalone Valley 2026 NO3-N P(>=2) & P(>=10) map)
+    p2_no3 = fields["no3_prob2"] * 100.0
+    p10_no3 = fields["no3_prob10"] * 100.0
+    p2_m = np.where(p2_no3 >= 2.0, p2_no3, np.nan)
+    insets = [
+        ("Wilson / Fish Creek", "fig4b_nitrate_wilson.png", (506.0, 516.5), (4813.0, 4827.5), (8.2, 9.4)),
+        ("South Park / Pub Place", "fig4c_nitrate_south_park.png", (513.5, 522.0), (4803.0, 4812.5), (8.4, 8.6)),
+        ("Hoback Junction", "fig4d_nitrate_hoback.png", (516.0, 523.5), (4794.0, 4802.0), (8.4, 8.4)),
+    ]
+
+    fig, ax = plt.subplots(figsize=(8.4, 9.6), dpi=180)
+    ax.imshow(hillshade, extent=ext100, origin="upper", cmap="gray", alpha=0.25, vmin=0.1, vmax=1.0)
+    im = ax.imshow(p2_m, extent=ext100, origin="upper", cmap=CMAP_RIVER_TERRA, vmin=0, vmax=100, alpha=0.88)
+    ax.contour(xc_km, yc_km, p10_no3, levels=[10, 50], colors=[TERRACOTTA, "#4e1107"], linewidths=[1.0, 1.35])
+    overlay_rivers_and_landmarks(ax, riv_pts, landmarks_km, (ext100[0], ext100[1]), (ext100[2], ext100[3]), label_size=8.2)
+    for title_i, _fname, xl, yl, _fsize in insets:
+        rect = Rectangle((xl[0], yl[0]), xl[1] - xl[0], yl[1] - yl[0], fill=False, edgecolor=INK, lw=1.25, ls="--", zorder=8)
+        ax.add_patch(rect)
+    format_km_axes(ax, (ext100[0], ext100[1]), (ext100[2], ext100[3]))
+    cb = fig.colorbar(im, ax=ax, fraction=0.042, pad=0.025)
+    cb.set_label("P(NO3-N >= 2 mg/L Elevated) [%]", fontsize=9.0)
+    cb.ax.tick_params(labelsize=8.2)
+    ax.set_title("Valley 2026 Nitrate (NO3-N): P(>= 2 mg/L) & P(>= 10 mg/L) Contours", loc="left", pad=10, fontsize=10.8)
+    fig.text(
+        0.5, 0.005,
+        "2,590 mapped septic & point sources (1986-2026) across 64 Sobol members.\nDashed boxes mark zoomed hotspot panels (Wilson, South Park, Hoback).",
+        ha="center", fontsize=7.8, color=MUTED,
+    )
+    fig.savefig(out_dir / "fig4a_nitrate_valley.png", dpi=180, bbox_inches="tight")
+    plt.close(fig)
+
+    # 10-12. fig4b_nitrate_wilson.png, fig4c_nitrate_south_park.png, fig4d_nitrate_hoback.png
+    sub_stats = summary["nitrate_ensemble_2026"]["subregions"]
+    for title_i, fname, xl, yl, fsize in insets:
+        fig, ax = plt.subplots(figsize=fsize, dpi=180)
+        ax.imshow(hillshade, extent=ext100, origin="upper", cmap="gray", alpha=0.25, vmin=0.1, vmax=1.0)
+        im = ax.imshow(p2_m, extent=ext100, origin="upper", cmap=CMAP_RIVER_TERRA, vmin=0, vmax=100, alpha=0.88)
+        if np.nanmax(p10_no3) >= 10.0:
+            ax.contour(xc_km, yc_km, p10_no3, levels=[10, 50], colors=[TERRACOTTA, "#4e1107"], linewidths=[1.1, 1.5])
+        overlay_rivers_and_landmarks(ax, riv_pts, landmarks_km, xl, yl, label_size=8.6)
+        format_km_axes(ax, xl, yl)
+        cb = fig.colorbar(im, ax=ax, fraction=0.044, pad=0.025)
+        cb.set_label("P(NO3-N >= 2 mg/L) [%]", fontsize=8.8)
+        cb.ax.tick_params(labelsize=8.0)
+        st = sub_stats[title_i]
+        ax.text(
+            0.03, 0.03,
+            f"Peak p50 / p90: {st['p50_peak_mgl']:.1f} / {st['p90_peak_mgl']:.1f} mg/L\n"
+            f"Max P(>= 10 mg/L): {st['max_prob_ge10']*100:.0f}% | Area (P>=2 > 50%): {st['area_p_ge2_gt50pct_km2']:.2f} km2",
+            transform=ax.transAxes, fontsize=8.3, color=INK,
+            bbox=dict(boxstyle="round,pad=0.38", facecolor=PAPER, edgecolor=RULE, alpha=0.94),
+        )
+        ax.set_title(f"2026 Nitrate (NO3-N) Hotspot: {title_i}", loc="left", pad=10, fontsize=11.2)
+        fig.text(
+            0.5, 0.005,
+            "Shallow drinking-water aquifer exceedance probability P(>= 2 mg/L)\nwith terracotta P(>= 10 mg/L EPA MCL) contours at 10% and 50%.",
+            ha="center", fontsize=7.8, color=MUTED,
+        )
+        fig.savefig(out_dir / fname, dpi=180, bbox_inches="tight")
+        plt.close(fig)
+
+    # 13. fig4e_nitrate_regional_bars.png (standalone Regional Peak NO3-N Uncertainty p50 vs p90 chart)
+    fig, ax = plt.subplots(figsize=(10.2, 5.2), dpi=180)
+    rnames = list(sub_stats.keys())
+    y_idx = np.arange(len(rnames))
+    p50_pk = [sub_stats[k]["p50_peak_mgl"] for k in rnames]
+    p90_pk = [sub_stats[k]["p90_peak_mgl"] for k in rnames]
+    ax.barh(y_idx + 0.17, p90_pk, height=0.32, color=TERRACOTTA, alpha=0.84, label="p90 Peak NO3-N (mg/L)")
+    ax.barh(y_idx - 0.17, p50_pk, height=0.32, color=RIVER, label="p50 Peak NO3-N (mg/L)")
+    ax.axvline(2.0, color=AMBER, ls="--", lw=1.2, label="2 mg/L Elevated Anthropogenic")
+    ax.axvline(10.0, color=INK, ls=":", lw=1.4, label="10 mg/L EPA Drinking-Water MCL")
+    for i, (v50, v90) in enumerate(zip(p50_pk, p90_pk)):
+        ax.text(v90 + 0.35, i + 0.17, f"{v90:.1f} mg/L", va="center", fontsize=8.3, color=TERRACOTTA, fontweight="bold")
+        ax.text(v50 + 0.35, i - 0.17, f"{v50:.1f} mg/L", va="center", fontsize=8.3, color=RIVER)
+    ax.set_yticks(y_idx)
+    ax.set_yticklabels(rnames, fontsize=9.2, fontweight="semibold")
+    ax.invert_yaxis()
+    ax.set_xlabel("Shallow Drinking-Water Aquifer Peak NO3-N (mg/L)", fontsize=9.2)
+    ax.set_xlim(0, max(max(p90_pk) * 1.24, 12.5))
+    ax.grid(axis="x")
+    ax.legend(frameon=False, fontsize=8.3, loc="lower right")
+    ax.set_title("Regional Peak Nitrate (NO3-N) Ensemble Uncertainty: Median (p50) vs 90th Percentile (p90)", loc="left", pad=10, fontsize=11.0)
+    fig.text(
+        0.5, 0.01,
+        "Sources: Teton County WFS/SWF Septic Inventory (2018), TCD 2022 Septic Effluent Study (14.5 kg N/yr), WSEO unsewered domestic wells, Teton County WQMP (2024).",
+        ha="center", fontsize=7.8, color=MUTED,
+    )
+    fig.savefig(out_dir / "fig4e_nitrate_regional_bars.png", dpi=180, bbox_inches="tight")
+    plt.close(fig)
+
+
+# =============================================================================
 # HTML Report Builder (Self-Contained Tufte Warm-Paper Editorial)
 # =============================================================================
 
@@ -1405,10 +1857,13 @@ def main() -> int:
     print("[RENDER] Generating Fig 5 (Optimal Next-20 Well-Testing Targets)...")
     render_fig5_next20(next20, fields, ctx, hillshade, riv_pts, landmarks_km, OUT_DIR / "fig5_next20_targets.png")
 
+    print("[RENDER] Generating 13 standalone single-panel high-DPI web figures...")
+    render_standalone_web_figures(scorecard, summary, fields, ctx, hillshade, riv_pts, landmarks_km, OUT_DIR)
+
     print("[RENDER] Writing self-contained editorial index.html...")
     render_html_report(scorecard, summary, next20, OUT_DIR / "index.html")
 
-    print(f"[DONE] Rendered all 5 figures and index.html in {OUT_DIR}")
+    print(f"[DONE] Rendered all 5 composites, 13 standalone figures, and index.html in {OUT_DIR}")
     return 0
 
 

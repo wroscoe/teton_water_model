@@ -1897,6 +1897,7 @@ class ServerHttpSmokeTests(unittest.TestCase):
             "view-testing",
             "view-data-sources",
             "view-model-testing",
+            "view-testing-targets",
             "view-streamflow",
             "view-wastewater",
             "focus-story-card",
@@ -1919,7 +1920,9 @@ class ServerHttpSmokeTests(unittest.TestCase):
             "/well_testing.js",
             "/docs_subnav.js",
             "/data_sources.js",
+            "/lightbox.js",
             "/model_testing.js",
+            "/testing_targets_map.js",
             "/streamflow.js",
             "/wastewater_map.js",
             "/site_search.js",
@@ -1937,17 +1940,39 @@ class ServerHttpSmokeTests(unittest.TestCase):
             self.assertEqual(hdrs_m.get("content-type"), "image/png")
             self.assertGreater(len(body_m), 50_000)
 
-        for ev in ("m8_ablation", "flow_confidence", "pfas_probability", "nitrate_probability", "next20_targets"):
+        for ev in (
+            "m8_ablation",
+            "prism_recharge",
+            "wt_uncertainty",
+            "flow_dir_confidence",
+            "blind_calibration",
+            "pfas_prob4",
+            "pfas_prob10",
+            "pfas_capture_diag",
+            "nitrate_valley",
+            "nitrate_wilson",
+            "nitrate_south_park",
+            "nitrate_hoback",
+            "nitrate_regional_bars",
+        ):
             media_path = f"/media/eval_{ev}.png"
             st_m, hdrs_m, body_m = self._get(media_path, accept_gzip=False)
             self.assertEqual(st_m, 200, f"Expected 200 for {media_path}")
             self.assertEqual(hdrs_m.get("content-type"), "image/png")
             self.assertGreater(len(body_m), 20_000)
 
+        for ov in ("pfas", "nitrate", "head_flow"):
+            ov_path = f"/media/target_overlay_{ov}.png"
+            st_o, hdrs_o, body_o = self._get(ov_path, accept_gzip=False)
+            self.assertEqual(st_o, 200, f"Expected 200 for {ov_path}")
+            self.assertEqual(hdrs_o.get("content-type"), "image/png")
+            self.assertGreater(len(body_o), 2_000)
+
         # New M8a page datasets (zero PII + required schema keys)
         for data_name, req_keys in (
             ("data_sources_catalog.json", ("totals", "groups")),
             ("model_testing_summary.json", ("ablation_models", "ensemble", "pfas_ensemble", "next20_targets")),
+            ("testing_targets_map.json", ("version", "overlay_bounds", "overlays", "categories", "targets")),
             ("streamflow_10yr.json", ("quarters", "streams", "model_version")),
             ("wastewater_gap_summary.json", ("inventory", "reconciliation", "gaps", "dtw_by_class", "outside_gap_points")),
         ):
@@ -1975,6 +2000,7 @@ class ServerHttpSmokeTests(unittest.TestCase):
         manifest_by_path = {f["path"]: f for f in manifest.get("files", [])}
         self.assertEqual(manifest_by_path["data/wastewater_polygons.geojson"]["load_stage"], "on_demand_tab")
         self.assertEqual(manifest_by_path["data/wastewater_gap_summary.json"]["load_stage"], "on_demand_tab")
+        self.assertEqual(manifest_by_path["data/testing_targets_map.json"]["load_stage"], "on_demand_tab")
 
     def test_ecoli_story_json_endpoint(self) -> None:
         status, _, html = self._get("/")

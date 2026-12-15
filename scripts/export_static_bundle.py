@@ -90,6 +90,7 @@ ON_DEMAND_TAB_DATA_FILES: set[str] = {
     "wastewater_gap_summary.json",
     "data_sources_catalog.json",
     "model_testing_summary.json",
+    "testing_targets_map.json",
     "streamflow_10yr.json",
 }
 
