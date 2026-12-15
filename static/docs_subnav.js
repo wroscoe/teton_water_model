@@ -4,12 +4,12 @@
 import { esc } from "./shared.js";
 
 export const DOCS_SUBNAV_ITEMS = Object.freeze([
-  Object.freeze({ view: "wiki", hash: "#wiki", label: "Research Wiki" }),
+  Object.freeze({ view: "wiki", hash: "#wiki", label: "Science & Wiki" }),
   Object.freeze({ view: "data-sources", hash: "#data-sources", label: "Data Sources" }),
   Object.freeze({ view: "model-testing", hash: "#model-testing", label: "How We Test" }),
-  Object.freeze({ view: "testing-targets", hash: "#testing-targets", label: "Priority Testing Map" }),
-  Object.freeze({ view: "streamflow", hash: "#streamflow", label: "Streamflow (10-Yr)" }),
-  Object.freeze({ view: "wastewater", hash: "#wastewater", label: "Wastewater Map" }),
+  Object.freeze({ view: "testing-targets", hash: "#testing-targets", label: "Priority Testing" }),
+  Object.freeze({ view: "streamflow", hash: "#streamflow", label: "Streamflow" }),
+  Object.freeze({ view: "wastewater", hash: "#wastewater", label: "Septic Map" }),
   Object.freeze({ view: "testing", hash: "#well-testing", label: "Well Testing" }),
 ]);
 

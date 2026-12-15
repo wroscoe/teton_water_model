@@ -4896,6 +4896,12 @@ function init() {
         zoom: hasPt ? 13 : 11,
       });
     },
+    onOpenSubmitWell: () => {
+      setActiveView("home", { updateHash: true, focusView: null });
+      flashAndScrollTarget("home-contribute-card");
+    },
+    onOpenTestingTargets: (tt) =>
+      setActiveView("testing-targets", { testingTargetsState: tt || null, updateHash: true }),
   });
 
   const dataSourcesView = createDataSourcesView($("data-sources-root"), {
@@ -4979,6 +4985,7 @@ function init() {
       meta.tabEl?.classList.toggle("is-active", tabActive);
       meta.tabEl?.setAttribute("aria-selected", String(tabActive));
     }
+    updateNavMenuActiveState(targetView, nextFocusView);
 
     btnLayers?.classList.toggle("is-hidden", !isExplore);
     document.body.classList.toggle("is-non-map", !isExplore && !isWastewater && !isTestingTargets);
@@ -5349,11 +5356,136 @@ function init() {
     return true;
   }
 
+  // ---- Global "All Tools" Navigation Popover ----
+  const navMenuWrap = $("nav-menu-wrap");
+  const btnNavMenu = $("btn-nav-menu");
+  const navMenuPopover = $("nav-menu-popover");
+  const NAV_MENU_ACTIVE_VIEWS = new Set([
+    "wells3d",
+    "streamflow",
+    "wastewater",
+    "testing-targets",
+    "model-testing",
+    "data-sources",
+  ]);
+  const NAV_MENU_ACTIVE_FOCUS = new Set([
+    "capture",
+    "flow3d",
+    "pfas",
+    "pubplace",
+    "hoback",
+    "mogul",
+  ]);
+  let navMenuOpen = false;
+
+  function isNavMenuOpen() {
+    return navMenuOpen;
+  }
+
+  function closeNavMenu({ returnFocus = false } = {}) {
+    if (!navMenuOpen && navMenuPopover?.classList.contains("is-hidden")) return;
+    navMenuOpen = false;
+    navMenuPopover?.classList.add("is-hidden");
+    btnNavMenu?.setAttribute("aria-expanded", "false");
+    if (returnFocus) btnNavMenu?.focus();
+  }
+
+  function openNavMenu() {
+    if (!navMenuPopover) return;
+    siteSearch?.close?.({ blurInput: false });
+    navMenuOpen = true;
+    navMenuPopover.classList.remove("is-hidden");
+    btnNavMenu?.setAttribute("aria-expanded", "true");
+  }
+
+  function updateNavMenuActiveState(viewName, focusName) {
+    const isActive =
+      NAV_MENU_ACTIVE_VIEWS.has(viewName) ||
+      (viewName === "explore" && NAV_MENU_ACTIVE_FOCUS.has(focusName));
+    btnNavMenu?.classList.toggle("is-active", isActive);
+    if (!navMenuPopover) return;
+    const currentHash =
+      viewName === "explore" && focusName && FOCUS_VIEW_META[focusName]
+        ? FOCUS_VIEW_META[focusName].hash
+        : viewName === "explore"
+          ? "#explore"
+          : viewName === "wells3d"
+            ? "#wells-3d"
+            : viewName === "testing"
+              ? "#well-testing"
+              : `#${viewName}`;
+    navMenuPopover.querySelectorAll("a[data-nav-hash]").forEach((a) => {
+      const h = a.getAttribute("data-nav-hash");
+      const match =
+        h === currentHash ||
+        (viewName === "wiki" && h && window.location.hash.startsWith(h));
+      a.classList.toggle("is-current", Boolean(match));
+      if (match) a.setAttribute("aria-current", "page");
+      else a.removeAttribute("aria-current");
+    });
+  }
+
+  btnNavMenu?.addEventListener("click", (e) => {
+    e.stopPropagation();
+    if (navMenuOpen) closeNavMenu();
+    else openNavMenu();
+  });
+
+  navMenuPopover?.addEventListener("click", (e) => {
+    const submitLink = e.target.closest?.("a[data-nav-submit-well]");
+    if (submitLink) {
+      if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button === 1) return;
+      e.preventDefault();
+      closeNavMenu();
+      close3DSubsurfaceModal();
+      closeMobileRail();
+      setActiveView("home", { updateHash: true, focusView: null });
+      flashAndScrollTarget("home-contribute-card");
+      return;
+    }
+    const navLink = e.target.closest?.("a[data-nav-hash]");
+    if (!navLink) return;
+    if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button === 1) return;
+    const targetHash = navLink.getAttribute("data-nav-hash");
+    if (!targetHash) return;
+    e.preventDefault();
+    closeNavMenu();
+    close3DSubsurfaceModal();
+    closeMobileRail();
+    const parsed = parseUrlHash(targetHash);
+    if (window.location.hash !== targetHash) {
+      lastWrittenHash = targetHash;
+      try {
+        window.history.pushState(null, "", targetHash);
+      } catch (_err) {
+        window.location.hash = targetHash;
+      }
+    }
+    hydrateFromParsedRoute(parsed, { syncAfter: false });
+  });
+
+  document.addEventListener("pointerdown", (e) => {
+    if (!navMenuOpen) return;
+    if (navMenuWrap?.contains(e.target)) return;
+    closeNavMenu();
+  });
+
+  // Guided Stories Bridge inside #view-explore layer rail
+  $("rail-section-mode")?.addEventListener("click", (e) => {
+    const chip = e.target.closest?.("button[data-rail-focus]");
+    if (!chip) return;
+    const fv = chip.getAttribute("data-rail-focus");
+    if (!fv || !FOCUS_VIEW_META[fv]) return;
+    setActiveView("explore", { focusView: fv, updateHash: true });
+    closeMobileRail();
+  });
+
   const siteSearch = createSiteSearch({
     rootEl: $("site-search"),
     mobileTriggerEl: $("btn-site-search-open"),
     loadCatalog: loadDataSourcesCatalog,
     isPhoneViewport,
+    onOpen: () => closeNavMenu(),
     onSelect: (item) => {
       if (!item) return;
       if (item.external && item.url) {
@@ -5724,6 +5856,7 @@ function init() {
   railBackdrop?.addEventListener("click", closeMobileRail);
 
   window.addEventListener("hashchange", () => {
+    closeNavMenu();
     if (window.location.hash && window.location.hash === lastWrittenHash) return;
     const route = parseHashRoute();
     hydrateFromParsedRoute(route, { syncAfter: false });
@@ -5735,6 +5868,11 @@ function init() {
         return;
       }
       if (siteSearch?.isOpen?.()) {
+        return;
+      }
+      if (isNavMenuOpen()) {
+        e.preventDefault();
+        closeNavMenu({ returnFocus: true });
         return;
       }
       if (subsurface3DModalOpen) {

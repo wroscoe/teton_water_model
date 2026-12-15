@@ -38,7 +38,7 @@
           aria-controls="site-search-listbox"
           aria-haspopup="listbox"
           aria-label="Search tools, well testing, stories, datasets, and places"
-          placeholder="Search tools, testing, PFAS, places…"
+          placeholder="Search wells, PFAS, septic, rivers, free testing…"
           autocomplete="off"
           spellcheck="false"
         >
@@ -58,10 +58,53 @@
 
     <div class="topbar-controls">
       <div class="segmented topbar-tabs" role="tablist" aria-label="Primary view">
-        <button type="button" id="tab-explore" class="segmented-btn" role="tab" aria-selected="false" data-view="explore">Explorer</button>
-        <button type="button" id="tab-point-source-lab" class="segmented-btn" role="tab" aria-selected="false" data-focus-page="lab">Lab</button>
-        <button type="button" id="tab-testing" class="segmented-btn" role="tab" aria-selected="false" data-view="testing"><span class="tab-label-full">Well Testing</span><span class="tab-label-short" aria-hidden="true">Testing</span></button>
-        <button type="button" id="tab-wiki" class="segmented-btn" role="tab" aria-selected="false" data-view="wiki">Wiki</button>
+        <button type="button" id="tab-explore" class="segmented-btn" role="tab" aria-selected="false" data-view="explore"><span class="tab-label-full">Water Map</span><span class="tab-label-short" aria-hidden="true">Map</span></button>
+        <button type="button" id="tab-point-source-lab" class="segmented-btn" role="tab" aria-selected="false" data-focus-page="lab"><span class="tab-label-full">Spill Lab</span><span class="tab-label-short" aria-hidden="true">Spill</span></button>
+        <button type="button" id="tab-testing" class="segmented-btn" role="tab" aria-selected="false" data-view="testing"><span class="tab-label-full">Free Testing</span><span class="tab-label-short" aria-hidden="true">Testing</span></button>
+        <button type="button" id="tab-wiki" class="segmented-btn" role="tab" aria-selected="false" data-view="wiki"><span class="tab-label-full">Science &amp; Data</span><span class="tab-label-short" aria-hidden="true">Science</span></button>
+      </div>
+      <div id="nav-menu-wrap" class="nav-menu-wrap">
+        <button type="button" id="btn-nav-menu" class="btn-topbar-menu" aria-haspopup="true" aria-expanded="false" aria-controls="nav-menu-popover">
+          <span class="nav-menu-lbl-full">All Tools &#9662;</span>
+          <span class="nav-menu-lbl-tablet" aria-hidden="true">Tools &#9662;</span>
+          <span class="nav-menu-lbl-mobile" aria-hidden="true">All &#9662;</span>
+        </button>
+        <div id="nav-menu-popover" class="nav-menu-popover is-hidden" role="dialog" aria-label="All interactive tools, stories, and science">
+          <div class="nav-menu-grid">
+            <div class="nav-menu-col">
+              <p class="nav-menu-heading">Interactive Tools</p>
+              <ul class="nav-menu-list">
+                <li><a href="#capture-zone" class="nav-menu-item" data-nav-hash="#capture-zone"><span class="nav-menu-num num">1.</span><span>Where My Water Comes From</span></a></li>
+                <li><a href="#point-source-lab" class="nav-menu-item" data-nav-hash="#point-source-lab"><span class="nav-menu-num num">2.</span><span>Point-Source Spill Lab</span></a></li>
+                <li><a href="#flow-3d" class="nav-menu-item" data-nav-hash="#flow-3d"><span class="nav-menu-num num">3.</span><span>3D Current Groundwater Flow</span></a></li>
+                <li><a href="#wells-3d" class="nav-menu-item" data-nav-hash="#wells-3d"><span class="nav-menu-num num">4.</span><span>3D Well Map</span></a></li>
+                <li><a href="#streamflow" class="nav-menu-item" data-nav-hash="#streamflow"><span class="nav-menu-num num">5.</span><span>10-Year Streamflow Timeline</span></a></li>
+                <li><a href="#wastewater" class="nav-menu-item" data-nav-hash="#wastewater"><span class="nav-menu-num num">6.</span><span>Wastewater &amp; Septic Polygons</span></a></li>
+                <li><a href="#testing-targets" class="nav-menu-item" data-nav-hash="#testing-targets"><span class="nav-menu-num num">7.</span><span>Priority Well Testing Map</span></a></li>
+              </ul>
+              <hr class="nav-menu-divider">
+              <a href="#explore" class="nav-menu-item nav-menu-item-featured" data-nav-hash="#explore"><span>Full 112-Year Water Map</span><span aria-hidden="true">→</span></a>
+            </div>
+            <div class="nav-menu-col">
+              <p class="nav-menu-heading">Valley Stories</p>
+              <ul class="nav-menu-list">
+                <li><a href="#pfas-plume" class="nav-menu-item" data-nav-hash="#pfas-plume"><span>Airport PFAS Plume</span></a></li>
+                <li><a href="#pubplace-story" class="nav-menu-item" data-nav-hash="#pubplace-story"><span>South Park &amp; Pub Place</span></a></li>
+                <li><a href="#hoback-story" class="nav-menu-item" data-nav-hash="#hoback-story"><span>Hoback Junction Nitrates</span></a></li>
+                <li><a href="#mogul-benzene" class="nav-menu-item" data-nav-hash="#mogul-benzene"><span>Downtown Jackson Benzene</span></a></li>
+              </ul>
+              <p class="nav-menu-heading nav-menu-heading-spaced">Testing &amp; Science</p>
+              <ul class="nav-menu-list">
+                <li><a href="#well-testing" class="nav-menu-item" data-nav-hash="#well-testing"><span>Check Free Well Testing</span></a></li>
+                <li><a href="#home" class="nav-menu-item" data-nav-submit-well="1"><span>Submit Your Well Test</span></a></li>
+                <li><a href="#wiki/how-it-works" class="nav-menu-item" data-nav-hash="#wiki/how-it-works"><span>How the Model Works</span></a></li>
+                <li><a href="#model-testing" class="nav-menu-item" data-nav-hash="#model-testing"><span>How We Test Accuracy</span></a></li>
+                <li><a href="#data-sources" class="nav-menu-item" data-nav-hash="#data-sources"><span>Data Sources (25 Datasets)</span></a></li>
+                <li><a href="#wiki/records" class="nav-menu-item" data-nav-hash="#wiki/records"><span>Public Records Templates</span></a></li>
+              </ul>
+            </div>
+          </div>
+        </div>
       </div>
       <a href="https://github.com/wroscoe/teton_water_model" id="link-topbar-code" class="btn-topbar-link" target="_blank" rel="noopener" aria-label="View source code on GitHub">Code</a>
       <button type="button" id="btn-site-search-open" class="btn-topbar-search" aria-label="Open site search" aria-expanded="false" aria-controls="site-search">
@@ -110,6 +153,14 @@
             <button type="button" id="btn-mode-lab" class="segmented-btn" role="tab" aria-selected="false" data-explore-mode="lab">Point-Source Lab</button>
           </div>
           <p id="explore-mode-caption" class="micro-note explore-mode-caption">112-year historical reconstruction (1915–2026) with drilled-by-year wells &amp; source lifecycles.</p>
+          <div class="rail-story-jumps" role="group" aria-label="Guided groundwater stories">
+            <span class="rail-story-jumps-lbl">Guided:</span>
+            <button type="button" class="rail-story-chip" data-rail-focus="capture">My Water Source</button>
+            <button type="button" class="rail-story-chip" data-rail-focus="pfas">PFAS</button>
+            <button type="button" class="rail-story-chip" data-rail-focus="pubplace">South Park</button>
+            <button type="button" class="rail-story-chip" data-rail-focus="hoback">Hoback</button>
+            <button type="button" class="rail-story-chip" data-rail-focus="mogul">Benzene</button>
+          </div>
         </div>
 
         <!-- Mode Panel: Point-Source Lab (visible in lab mode) -->

@@ -68,6 +68,9 @@ export const STATIC_SEARCH_ITEMS = Object.freeze(
         "home well",
         "where does my water come from",
         "groundwater",
+        "my water",
+        "upstream",
+        "neighborhood",
       ],
     },
     {
@@ -94,6 +97,9 @@ export const STATIC_SEARCH_ITEMS = Object.freeze(
         "benzene",
         "geology",
         "interactive map",
+        "water map",
+        "full map",
+        "contamination",
       ],
     },
     {
@@ -116,6 +122,9 @@ export const STATIC_SEARCH_ITEMS = Object.freeze(
         "septic",
         "well impact",
         "point source",
+        "spill lab",
+        "chemical spill",
+        "leak",
       ],
     },
     {
@@ -265,6 +274,10 @@ export const STATIC_SEARCH_ITEMS = Object.freeze(
         "pfas",
         "lab",
         "cost",
+        "free testing",
+        "water quality test",
+        "safe to drink",
+        "is my water safe",
       ],
     },
     {
@@ -595,6 +608,8 @@ export const STATIC_SEARCH_ITEMS = Object.freeze(
         "1979",
         "2036",
         "west gros ventre butte",
+        "firefighting foam",
+        "forever chemicals",
       ],
     },
     {
@@ -616,6 +631,8 @@ export const STATIC_SEARCH_ITEMS = Object.freeze(
         "rafter j",
         "highway 89",
         "story",
+        "treatment lagoon",
+        "wetlands",
       ],
     },
     {
@@ -656,6 +673,8 @@ export const STATIC_SEARCH_ITEMS = Object.freeze(
         "gas",
         "dewatering",
         "story",
+        "fuel leak",
+        "gas station",
       ],
     },
     {
@@ -1858,6 +1877,7 @@ export function createSiteSearch({
   mobileTriggerEl = null,
   loadCatalog = null,
   onSelect = null,
+  onOpen = null,
   isPhoneViewport = null,
 } = {}) {
   if (!rootEl) {
@@ -2017,6 +2037,7 @@ export function createSiteSearch({
 
   function open({ focusInput = true } = {}) {
     ensureCatalogHydrated();
+    if (typeof onOpen === "function") onOpen();
     openState = true;
     if (checkPhone()) {
       mobileDrawerOpen = true;

@@ -82,6 +82,8 @@ export function createWellTestingView(
     loadVerifiedSources = null,
     onStateChange = null,
     onOpenExplorerAt = null,
+    onOpenSubmitWell = null,
+    onOpenTestingTargets = null,
   } = {}
 ) {
   const state = {
@@ -287,6 +289,12 @@ export function createWellTestingView(
             Answer two quick questions and click your location on the map to see which free programs,
             subsidized local kits, or EPA-certified labs apply to you—and what each one costs.
           </p>
+          <div class="wt-bridge-strip" role="note">
+            <span class="wt-bridge-lead">Already have a lab report?</span>
+            <button type="button" class="btn-link wt-bridge-btn" data-wt-submit-well="1">Submit your test to improve the model →</button>
+            <span class="wt-bridge-sep" aria-hidden="true">·</span>
+            <button type="button" class="btn-link wt-bridge-btn" data-wt-testing-targets="1">See where tests help most →</button>
+          </div>
         </header>
 
         <section class="wt-wizard" aria-label="Step-by-step well testing eligibility check">
@@ -377,6 +385,13 @@ export function createWellTestingView(
 
               <div id="wt-headline-banner" class="wt-headline-banner" role="status" aria-live="polite"></div>
               <div id="wt-options-list" class="wt-options-list"></div>
+              <div id="wt-results-contribute-strip" class="wt-results-contribute-strip">
+                <p class="wt-results-contribute-text">Once your lab results come back, sharing anonymized results helps sharpen predictions for neighbors.</p>
+                <div class="wt-results-contribute-actions">
+                  <button type="button" class="home-btn-secondary wt-btn-sm" data-wt-submit-well="1">Submit Well Test →</button>
+                  <button type="button" class="btn-link" data-wt-testing-targets="1">Priority Testing Map →</button>
+                </div>
+              </div>
               <div id="wt-ineligible-wrap" class="wt-ineligible-wrap is-hidden"></div>
             </section>
 
@@ -804,8 +819,18 @@ export function createWellTestingView(
       notifyState();
     });
 
-    // Step 2 back -> Step 1
+    // Step 2 back -> Step 1, plus Submit Well / Priority Testing bridge buttons
     rootEl.addEventListener("click", (ev) => {
+      const submitBtn = ev.target.closest("button[data-wt-submit-well]");
+      if (submitBtn) {
+        if (typeof onOpenSubmitWell === "function") onOpenSubmitWell();
+        return;
+      }
+      const targetsBtn = ev.target.closest("button[data-wt-testing-targets]");
+      if (targetsBtn) {
+        if (typeof onOpenTestingTargets === "function") onOpenTestingTargets();
+        return;
+      }
       const backBtn = ev.target.closest("button[data-wt-back]");
       if (!backBtn) return;
       const target = backBtn.getAttribute("data-wt-back");
