@@ -893,7 +893,7 @@ export function createModelTestingView(
             )}
           </div>
 
-          <div class="mt-targets-head">
+          <div id="mt-targets-head" class="mt-targets-head">
             <div>
               <h3 class="briefing-h3" style="margin:0 0 4px 0;">Next-20 Highest-Information-Gain Well Testing Targets</h3>
               <p class="briefing-p" style="margin:0;">
@@ -939,30 +939,57 @@ export function createModelTestingView(
     attachFigureFallbacks();
   }
 
+  let loadPromise = null;
+
   async function activate(forceReload = false) {
     if (!rootEl) return;
     if (state.summary && !forceReload) {
       render();
       return;
     }
-    if (state.loading) return;
+    if (state.loading && loadPromise) return loadPromise;
     state.loading = true;
     state.error = null;
     render();
-    try {
-      const raw = typeof loadSummary === "function" ? await loadSummary() : null;
-      if (!raw) throw new Error("model_testing_summary.json loader unavailable");
-      state.summary = normalizeModelTestingSummary(raw);
-    } catch (err) {
-      state.error = err;
-    } finally {
-      state.loading = false;
-      render();
-    }
+    loadPromise = (async () => {
+      try {
+        const raw = typeof loadSummary === "function" ? await loadSummary() : null;
+        if (!raw) throw new Error("model_testing_summary.json loader unavailable");
+        state.summary = normalizeModelTestingSummary(raw);
+      } catch (err) {
+        state.error = err;
+      } finally {
+        state.loading = false;
+        loadPromise = null;
+        render();
+      }
+    })();
+    return loadPromise;
+  }
+
+  async function scrollToAnchor(anchorId = "mt-targets-head") {
+    if (!rootEl || !anchorId) return false;
+    await activate(false);
+    const escaped =
+      typeof CSS !== "undefined" && typeof CSS.escape === "function"
+        ? CSS.escape(anchorId)
+        : String(anchorId).replace(/["\\]/g, "\\$&");
+    const target = rootEl.querySelector(`#${escaped}`) || document.getElementById(anchorId);
+    if (!target) return false;
+    requestAnimationFrame(() => {
+      target.scrollIntoView({ behavior: "smooth", block: "start" });
+      target.classList.remove("is-search-target");
+      void target.offsetWidth;
+      target.classList.add("is-search-target");
+      window.setTimeout(() => target.classList.remove("is-search-target"), 1900);
+    });
+    return true;
   }
 
   return {
     activate,
+    scrollToAnchor,
+    scrollToTargets: () => scrollToAnchor("mt-targets-head"),
     isLoaded: () => Boolean(state.summary),
   };
 }

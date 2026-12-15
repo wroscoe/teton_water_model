@@ -329,6 +329,7 @@ export function createWikiView(
     activeSection: "how-it-works",
     loadedSections: new Set(),
     loadingSections: new Set(),
+    loadingPromises: new Map(),
   };
 
   function handleExplore(opts = {}) {
@@ -388,8 +389,11 @@ export function createWikiView(
   }
 
   async function ensureSectionLoaded(sectionId) {
-    if (!rootEl || state.loadedSections.has(sectionId) || state.loadingSections.has(sectionId)) {
+    if (!rootEl || state.loadedSections.has(sectionId)) {
       return;
+    }
+    if (state.loadingPromises.has(sectionId)) {
+      return state.loadingPromises.get(sectionId);
     }
     const panel = rootEl.querySelector(`[data-wiki-panel="${sectionId}"]`);
     if (!panel) return;
@@ -397,6 +401,7 @@ export function createWikiView(
     state.loadingSections.add(sectionId);
     panel.innerHTML = `<p class="micro-note">Loading ${esc(SECTION_BY_ID[sectionId]?.title || sectionId)}…</p>`;
 
+    const loadTask = (async () => {
     try {
       if (sectionId === "briefing") {
         const data = typeof loadBriefing === "function" ? await loadBriefing() : null;
@@ -474,7 +479,11 @@ export function createWikiView(
       `;
     } finally {
       state.loadingSections.delete(sectionId);
+      state.loadingPromises.delete(sectionId);
     }
+    })();
+    state.loadingPromises.set(sectionId, loadTask);
+    return loadTask;
   }
 
   function syncDom() {
@@ -639,9 +648,31 @@ export function createWikiView(
     return state.activeSection;
   }
 
+  async function scrollToAnchor(anchorId) {
+    if (!rootEl || !anchorId) return false;
+    if (!state.initialized) renderShell();
+    syncDom();
+    await ensureSectionLoaded(state.activeSection);
+    const escaped =
+      typeof CSS !== "undefined" && typeof CSS.escape === "function"
+        ? CSS.escape(anchorId)
+        : String(anchorId).replace(/["\\]/g, "\\$&");
+    const target = rootEl.querySelector(`#${escaped}`) || document.getElementById(anchorId);
+    if (!target) return false;
+    requestAnimationFrame(() => {
+      target.scrollIntoView({ behavior: "smooth", block: "start" });
+      target.classList.remove("is-search-target");
+      void target.offsetWidth;
+      target.classList.add("is-search-target");
+      window.setTimeout(() => target.classList.remove("is-search-target"), 1900);
+    });
+    return true;
+  }
+
   return {
     setActive,
     selectSection,
     getActiveSection,
+    scrollToAnchor,
   };
 }

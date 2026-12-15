@@ -352,6 +352,7 @@ export function createDataSourcesView(
     onNavigateView = null,
     onOpenWikiSection = null,
     onOpenExplore = null,
+    onStateChange = null,
   } = {}
 ) {
   const state = {
@@ -359,9 +360,73 @@ export function createDataSourcesView(
     loading: false,
     error: null,
     query: "",
+    selectedDs: "",
+    pendingState: null,
     allExpanded: false,
     eventsBound: false,
   };
+  let loadPromise = null;
+
+  function getState() {
+    return {
+      ds: state.selectedDs || "",
+      q: String(state.query || "").trim(),
+    };
+  }
+
+  function notifyStateChange() {
+    if (typeof onStateChange === "function") {
+      onStateChange(getState());
+    }
+  }
+
+  function focusDatasetItem(dsId) {
+    if (!rootEl || !dsId) return false;
+    const escaped =
+      typeof CSS !== "undefined" && typeof CSS.escape === "function"
+        ? CSS.escape(dsId)
+        : String(dsId).replace(/["\\]/g, "\\$&");
+    const el = rootEl.querySelector(`details[data-ds-item="${escaped}"]`);
+    if (!el) return false;
+    el.open = true;
+    requestAnimationFrame(() => {
+      el.scrollIntoView({ behavior: "smooth", block: "center" });
+      el.classList.remove("is-search-target");
+      void el.offsetWidth;
+      el.classList.add("is-search-target");
+      window.setTimeout(() => el.classList.remove("is-search-target"), 1900);
+    });
+    return true;
+  }
+
+  function applyPendingOrState(nextState) {
+    if (!nextState || typeof nextState !== "object") return;
+    const nextDs = typeof nextState.ds === "string" ? nextState.ds.trim() : "";
+    const hasExplicitQ = typeof nextState.q === "string";
+    const nextQ = hasExplicitQ ? nextState.q.trim() : "";
+
+    state.selectedDs = nextDs;
+    if (hasExplicitQ) {
+      state.query = nextQ;
+    } else if (nextDs) {
+      state.query = "";
+    }
+
+    if (!state.catalog) {
+      state.pendingState = { ds: nextDs, q: state.query };
+      return;
+    }
+    state.pendingState = null;
+
+    const inp = rootEl?.querySelector("#ds-filter-input");
+    if (inp && inp.value !== state.query) {
+      inp.value = state.query;
+    }
+    renderListOnly();
+    if (nextDs) {
+      focusDatasetItem(nextDs);
+    }
+  }
 
   function bindEventsOnce() {
     if (state.eventsBound || !rootEl) return;
@@ -372,8 +437,23 @@ export function createDataSourcesView(
       if (ev.target?.id === "ds-filter-input") {
         state.query = ev.target.value || "";
         renderListOnly();
+        notifyStateChange();
       }
     });
+
+    rootEl.addEventListener("toggle", (ev) => {
+      const det = ev.target;
+      if (det && det.matches?.("details.ds-acc")) {
+        const itemId = det.getAttribute("data-ds-item") || "";
+        if (det.open) {
+          state.selectedDs = itemId;
+          notifyStateChange();
+        } else if (state.selectedDs === itemId) {
+          state.selectedDs = "";
+          notifyStateChange();
+        }
+      }
+    }, true);
 
     rootEl.addEventListener("click", (ev) => {
       const btn = ev.target?.closest?.("button");
@@ -392,6 +472,7 @@ export function createDataSourcesView(
         const inp = rootEl.querySelector("#ds-filter-input");
         if (inp) inp.value = "";
         renderListOnly();
+        notifyStateChange();
         return;
       }
       if (btn.hasAttribute("data-ds-retry")) {
@@ -465,7 +546,7 @@ export function createDataSourcesView(
               </div>
             </div>
             <div class="ds-acc-list">
-              ${grp.items.map((it) => renderAccordionItem(it, autoOpen)).join("")}
+              ${grp.items.map((it) => renderAccordionItem(it, autoOpen || (Boolean(state.selectedDs) && it.id === state.selectedDs))).join("")}
             </div>
           </section>
         `;
@@ -598,26 +679,46 @@ export function createDataSourcesView(
     if (!rootEl) return;
     if (state.catalog && !forceReload) {
       render();
+      if (state.pendingState) {
+        const pending = state.pendingState;
+        state.pendingState = null;
+        applyPendingOrState(pending);
+      } else if (state.selectedDs) {
+        focusDatasetItem(state.selectedDs);
+      }
       return;
     }
-    if (state.loading) return;
+    if (state.loading && loadPromise) return loadPromise;
     state.loading = true;
     state.error = null;
     render();
-    try {
-      const raw = typeof loadCatalog === "function" ? await loadCatalog() : null;
-      if (!raw) throw new Error("data_sources_catalog.json loader unavailable");
-      state.catalog = normalizeDataSourcesCatalog(raw);
-    } catch (err) {
-      state.error = err;
-    } finally {
-      state.loading = false;
-      render();
-    }
+    loadPromise = (async () => {
+      try {
+        const raw = typeof loadCatalog === "function" ? await loadCatalog() : null;
+        if (!raw) throw new Error("data_sources_catalog.json loader unavailable");
+        state.catalog = normalizeDataSourcesCatalog(raw);
+      } catch (err) {
+        state.error = err;
+      } finally {
+        state.loading = false;
+        loadPromise = null;
+        render();
+        if (state.catalog && state.pendingState) {
+          const pending = state.pendingState;
+          state.pendingState = null;
+          applyPendingOrState(pending);
+        } else if (state.catalog && state.selectedDs) {
+          focusDatasetItem(state.selectedDs);
+        }
+      }
+    })();
+    return loadPromise;
   }
 
   return {
     activate,
+    applyState: applyPendingOrState,
+    getState,
     isLoaded: () => Boolean(state.catalog),
   };
 }

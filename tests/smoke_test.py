@@ -766,6 +766,7 @@ class DataSchemaAndPrivacyTests(unittest.TestCase):
                 "well_testing_data.js",
                 "well_testing_logic.js",
                 "well_testing.js",
+                "site_search.js",
             ):
                 self.assertTrue((out_dir / js_name).is_file(), f"Missing exported JS: {js_name}")
             self.assertTrue((out_dir / "data" / "public_records_guide.json").is_file())
@@ -1593,6 +1594,9 @@ class ServerHttpSmokeTests(unittest.TestCase):
         self.assertIn("./app.js", text)
         for needle in (
             "site-title-link",
+            "site-search",
+            "site-search-input",
+            "btn-site-search-open",
             "tab-explore",
             "tab-point-source-lab",
             "tab-testing",
@@ -1879,6 +1883,9 @@ class ServerHttpSmokeTests(unittest.TestCase):
         text = html.decode("utf-8")
         for needle in (
             "site-title-link",
+            "site-search",
+            "site-search-input",
+            "btn-site-search-open",
             "tab-explore",
             "tab-point-source-lab",
             "tab-testing",
@@ -1915,6 +1922,7 @@ class ServerHttpSmokeTests(unittest.TestCase):
             "/model_testing.js",
             "/streamflow.js",
             "/wastewater_map.js",
+            "/site_search.js",
         ):
             st, hdrs, body = self._get(js_path, accept_gzip=True)
             self.assertEqual(st, 200, f"Expected 200 for {js_path}")

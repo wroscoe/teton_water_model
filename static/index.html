@@ -22,6 +22,40 @@
       </h1>
     </div>
 
+    <div id="site-search" class="site-search">
+      <div class="ss-field">
+        <svg class="ss-icon" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <circle cx="7" cy="7" r="4.8"></circle>
+          <path d="M10.7 10.7L14 14"></path>
+        </svg>
+        <input
+          type="search"
+          id="site-search-input"
+          class="ss-input"
+          role="combobox"
+          aria-autocomplete="list"
+          aria-expanded="false"
+          aria-controls="site-search-listbox"
+          aria-haspopup="listbox"
+          aria-label="Search tools, well testing, stories, datasets, and places"
+          placeholder="Search tools, testing, PFAS, places…"
+          autocomplete="off"
+          spellcheck="false"
+        >
+        <button type="button" id="site-search-clear" class="ss-clear is-hidden" aria-label="Clear search">Clear</button>
+        <kbd class="ss-kbd" aria-hidden="true">/</kbd>
+        <button type="button" id="site-search-mobile-close" class="ss-mobile-close" aria-label="Close search">Close</button>
+      </div>
+      <div id="site-search-panel" class="ss-panel is-hidden" role="region" aria-label="Search results">
+        <div id="site-search-header" class="ss-panel-header"></div>
+        <ul id="site-search-listbox" class="ss-listbox" role="listbox" aria-label="Search suggestions"></ul>
+        <div id="site-search-footer" class="ss-panel-footer">
+          <span><kbd>↑</kbd><kbd>↓</kbd> navigate · <kbd>Enter</kbd> open · <kbd>Esc</kbd> close</span>
+          <span id="site-search-count" class="ss-count num"></span>
+        </div>
+      </div>
+    </div>
+
     <div class="topbar-controls">
       <div class="segmented topbar-tabs" role="tablist" aria-label="Primary view">
         <button type="button" id="tab-explore" class="segmented-btn" role="tab" aria-selected="false" data-view="explore">Explorer</button>
@@ -30,6 +64,13 @@
         <button type="button" id="tab-wiki" class="segmented-btn" role="tab" aria-selected="false" data-view="wiki">Wiki</button>
       </div>
       <a href="https://github.com/wroscoe/teton_water_model" id="link-topbar-code" class="btn-topbar-link" target="_blank" rel="noopener" aria-label="View source code on GitHub">Code</a>
+      <button type="button" id="btn-site-search-open" class="btn-topbar-search" aria-label="Open site search" aria-expanded="false" aria-controls="site-search">
+        <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <circle cx="7" cy="7" r="4.8"></circle>
+          <path d="M10.7 10.7L14 14"></path>
+        </svg>
+        <span class="btn-topbar-search-lbl">Search</span>
+      </button>
       <button type="button" id="btn-share-view" class="btn-topbar-share" aria-label="Copy shareable link to current view">Share</button>
     </div>
   </header>

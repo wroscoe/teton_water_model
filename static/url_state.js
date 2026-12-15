@@ -722,6 +722,13 @@ export function parseUrlHash(rawHash = "") {
     }
     base.wastewater = ww;
     Object.assign(params, ww);
+  } else if (base.view === "data-sources") {
+    const dsRaw = String(sp.get("ds") || "").trim();
+    const ds = /^[a-z0-9_-]{1,64}$/i.test(dsRaw) ? dsRaw : "";
+    const q = String(sp.get("q") || "").trim();
+    const dataSources = { ds, q };
+    base.dataSources = dataSources;
+    Object.assign(params, dataSources);
   }
 
   return {
@@ -745,7 +752,16 @@ export function serializeUrlState(state = {}) {
     return sec ? `#wiki/${encodeURIComponent(sec)}` : "#wiki";
   }
 
-  if (view === "data-sources") return "#data-sources";
+  if (view === "data-sources") {
+    const dsState = state.dataSources || {};
+    const dsSp = new URLSearchParams();
+    const dsRaw = String(dsState.ds || "").trim();
+    if (/^[a-z0-9_-]{1,64}$/i.test(dsRaw)) dsSp.set("ds", dsRaw);
+    const qRaw = String(dsState.q || "").trim();
+    if (qRaw) dsSp.set("q", qRaw);
+    const qs = dsSp.toString();
+    return qs ? `#data-sources?${qs}` : "#data-sources";
+  }
   if (view === "model-testing") return "#model-testing";
 
   const sp = new URLSearchParams();

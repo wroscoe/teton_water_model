@@ -358,8 +358,41 @@ test("data-sources, model-testing, and streamflow routes, aliases, and query sta
     const parsed = parseUrlHash(alias);
     assert.equal(parsed.view, "data-sources", `Alias failed: ${alias}`);
     assert.equal(parsed.focusView, null);
+    assert.equal(parsed.dataSources.ds, "");
+    assert.equal(parsed.dataSources.q, "");
   }
   assert.equal(serializeUrlState({ view: "data-sources" }), "#data-sources");
+  assert.equal(
+    serializeUrlState({ view: "data-sources", dataSources: { ds: "", q: "" } }),
+    "#data-sources"
+  );
+
+  // #data-sources?ds=<id>&q=<text> round-trip
+  const dsOnlyHash = serializeUrlState({
+    view: "data-sources",
+    dataSources: { ds: "wseo_wells", q: "" },
+  });
+  assert.equal(dsOnlyHash, "#data-sources?ds=wseo_wells");
+  const dsOnlyParsed = parseUrlHash(dsOnlyHash);
+  assert.equal(dsOnlyParsed.view, "data-sources");
+  assert.equal(dsOnlyParsed.dataSources.ds, "wseo_wells");
+  assert.equal(dsOnlyParsed.dataSources.q, "");
+
+  const dsFullHash = serializeUrlState({
+    view: "data-sources",
+    dataSources: { ds: "teton_septic", q: "septic polygons" },
+  });
+  assert.equal(dsFullHash, "#data-sources?ds=teton_septic&q=septic+polygons");
+  const dsFullParsed = parseUrlHash(dsFullHash);
+  assert.equal(dsFullParsed.view, "data-sources");
+  assert.equal(dsFullParsed.dataSources.ds, "teton_septic");
+  assert.equal(dsFullParsed.dataSources.q, "septic polygons");
+
+  // Invalid ds param sanitizes safely
+  const badDs = parseUrlHash("#data-sources?ds=bad%20id!!&q=usgs");
+  assert.equal(badDs.view, "data-sources");
+  assert.equal(badDs.dataSources.ds, "");
+  assert.equal(badDs.dataSources.q, "usgs");
 
   const septic = parseUrlHash("#septic");
   assert.equal(septic.view, "wiki");

@@ -1040,7 +1040,7 @@ export function renderHomePage(
         </div>
       </section>
 
-      <section class="home-contribute-card" aria-labelledby="home-contribute-heading">
+      <section id="home-contribute-card" class="home-contribute-card" aria-labelledby="home-contribute-heading">
         <div class="home-contribute-text">
           <h2 id="home-contribute-heading" class="home-contribute-title">Help Improve the Model</h2>
           <p class="home-contribute-desc">
@@ -1060,8 +1060,8 @@ export function renderHomePage(
         </div>
       </section>
 
-      <footer class="home-data-footer" aria-label="Prototype data scope and accuracy status">
-        <p class="home-data-footer-label">Prototype Data Scope</p>
+      <footer class="home-data-footer" aria-label="Data sources and accuracy status">
+        <p class="home-data-footer-label">Data Sources</p>
         <div class="home-data-cols">
           <div>
             <h3 class="home-data-col-title">Wells &amp; Water Samples</h3>

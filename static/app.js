@@ -31,6 +31,7 @@ import { mountDocsSubnav } from "./docs_subnav.js";
 import { createDataSourcesView } from "./data_sources.js";
 import { createModelTestingView } from "./model_testing.js";
 import { createStreamflowView } from "./streamflow.js";
+import { createSiteSearch } from "./site_search.js";
 import {
   AMMONIA_HAZARD_BAND_TIERS,
   HAZARD_BAND_TIERS,
@@ -1150,6 +1151,10 @@ function init() {
       wastewater:
         currentView === "wastewater"
           ? wastewaterView?.getState?.() || pendingWastewaterState || {}
+          : null,
+      dataSources:
+        currentView === "data-sources"
+          ? dataSourcesView?.getState?.() || {}
           : null,
       focusView: currentView === "explore" ? focusedView : null,
     };
@@ -4853,6 +4858,11 @@ function init() {
     onNavigateView: navigateDocView,
     onOpenWikiSection: (sec) => setActiveView("wiki", { wikiSection: sec || "our-data", updateHash: true }),
     onOpenExplore: (opts) => openExplore(opts || {}),
+    onStateChange: () => {
+      if (currentView === "data-sources" && !isHydrating) {
+        scheduleUrlSync(160);
+      }
+    },
   });
 
   const modelTestingView = createModelTestingView($("model-testing-root"), {
@@ -4884,6 +4894,7 @@ function init() {
       testingState = null,
       streamflowState = null,
       wastewaterState = null,
+      dataSourcesState = null,
       openTransect = false,
       open3d = false,
       exploreMode: requestedExploreMode = null,
@@ -4962,6 +4973,9 @@ function init() {
     if (isStreamflow && streamflowState) {
       streamflowView.applyState(streamflowState);
     }
+    if (isDataSources && dataSourcesState) {
+      dataSourcesView.applyState(dataSourcesState);
+    }
 
     if (updateHash && !isHydrating) {
       let nextHash = `#${targetView}`;
@@ -4977,7 +4991,10 @@ function init() {
           wastewater: wastewaterView?.getState?.() || wastewaterState || {},
         });
       } else if (isDataSources) {
-        nextHash = "#data-sources";
+        nextHash = serializeUrlState({
+          view: "data-sources",
+          dataSources: dataSourcesView?.getState?.() || dataSourcesState || {},
+        });
       } else if (isModelTesting) {
         nextHash = "#model-testing";
       } else if (isExplore && nextFocusView) {
@@ -5053,6 +5070,7 @@ function init() {
         testingState: parsed.testing || null,
         streamflowState: parsed.streamflow || null,
         wastewaterState: parsed.wastewater || null,
+        dataSourcesState: parsed.dataSources || null,
         openTransect: Boolean(parsed.openTransect),
         open3d: Boolean(parsed.open3d),
         exploreMode: parsed.exploreMode || null,
@@ -5257,6 +5275,59 @@ function init() {
       syncUrlNow();
     }
   }
+
+  function flashAndScrollTarget(anchorId) {
+    if (!anchorId) return false;
+    const target = document.getElementById(anchorId);
+    if (!target) return false;
+    requestAnimationFrame(() => {
+      target.scrollIntoView({ behavior: "smooth", block: "center" });
+      target.classList.remove("is-search-target");
+      void target.offsetWidth;
+      target.classList.add("is-search-target");
+      window.setTimeout(() => target.classList.remove("is-search-target"), 1900);
+    });
+    return true;
+  }
+
+  const siteSearch = createSiteSearch({
+    rootEl: $("site-search"),
+    mobileTriggerEl: $("btn-site-search-open"),
+    loadCatalog: loadDataSourcesCatalog,
+    isPhoneViewport,
+    onSelect: (item) => {
+      if (!item) return;
+      if (item.external && item.url) {
+        window.open(item.url, "_blank", "noopener,noreferrer");
+        return;
+      }
+      close3DSubsurfaceModal();
+      closeMobileRail();
+      const targetHash = item.hash || "#home";
+      const parsed = parseUrlHash(targetHash);
+      if (window.location.hash !== targetHash) {
+        lastWrittenHash = targetHash;
+        try {
+          window.history.pushState(null, "", targetHash);
+        } catch (_err) {
+          window.location.hash = targetHash;
+        }
+      }
+      hydrateFromParsedRoute(parsed, { syncAfter: false });
+
+      if (item.scrollTarget) {
+        if (parsed.view === "wiki") {
+          wikiView.scrollToAnchor(item.scrollTarget);
+        } else if (parsed.view === "testing" && item.scrollTarget === "wt-directory-section") {
+          wellTestingView.scrollToDirectory();
+        } else if (parsed.view === "model-testing") {
+          modelTestingView.scrollToAnchor(item.scrollTarget);
+        } else {
+          flashAndScrollTarget(item.scrollTarget);
+        }
+      }
+    },
+  });
 
   // ---- Topbar & Global Event Listeners ----
 
@@ -5601,6 +5672,9 @@ function init() {
 
   document.addEventListener("keydown", (e) => {
     if (e.key === "Escape") {
+      if (siteSearch?.isOpen?.()) {
+        return;
+      }
       if (subsurface3DModalOpen) {
         close3DSubsurfaceModal();
         return;

@@ -1267,9 +1267,27 @@ export function createWellTestingView(
     }
   }
 
+  function scrollToDirectory() {
+    if (!initialized) {
+      initialized = true;
+      renderShell();
+    }
+    const sec = els.dirSection || rootEl?.querySelector("#wt-directory-section");
+    if (!sec) return false;
+    requestAnimationFrame(() => {
+      sec.scrollIntoView({ behavior: "smooth", block: "start" });
+      sec.classList.remove("is-search-target");
+      void sec.offsetWidth;
+      sec.classList.add("is-search-target");
+      window.setTimeout(() => sec.classList.remove("is-search-target"), 1900);
+    });
+    return true;
+  }
+
   return {
     activate,
     applyState,
     getState,
+    scrollToDirectory,
   };
 }
