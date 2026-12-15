@@ -1888,6 +1888,9 @@ class ServerHttpSmokeTests(unittest.TestCase):
             "view-wells3d",
             "view-wiki",
             "view-testing",
+            "view-data-sources",
+            "view-model-testing",
+            "view-streamflow",
             "focus-story-card",
         ):
             self.assertIn(needle, text)
@@ -1906,19 +1909,42 @@ class ServerHttpSmokeTests(unittest.TestCase):
             "/well_testing_data.js",
             "/well_testing_logic.js",
             "/well_testing.js",
+            "/docs_subnav.js",
+            "/data_sources.js",
+            "/model_testing.js",
+            "/streamflow.js",
         ):
             st, hdrs, body = self._get(js_path, accept_gzip=True)
             self.assertEqual(st, 200, f"Expected 200 for {js_path}")
             self.assertIn("javascript", hdrs.get("content-type", ""))
             self.assertGreater(len(body), 1000)
 
-        # Home page Tools and Stories card thumbnails (the only media tracked in git)
+        # Home page Tools and Stories card thumbnails + Model Testing visuals tracked in git
         for card in ("capture", "flow3d", "hoback", "lab", "mogul", "pfas", "pubplace", "wells3d"):
             media_path = f"/media/card_{card}.png"
             st_m, hdrs_m, body_m = self._get(media_path, accept_gzip=False)
             self.assertEqual(st_m, 200, f"Expected 200 for {media_path}")
             self.assertEqual(hdrs_m.get("content-type"), "image/png")
             self.assertGreater(len(body_m), 50_000)
+
+        for ev in ("m8_ablation", "flow_confidence", "pfas_probability", "nitrate_probability", "next20_targets"):
+            media_path = f"/media/eval_{ev}.png"
+            st_m, hdrs_m, body_m = self._get(media_path, accept_gzip=False)
+            self.assertEqual(st_m, 200, f"Expected 200 for {media_path}")
+            self.assertEqual(hdrs_m.get("content-type"), "image/png")
+            self.assertGreater(len(body_m), 20_000)
+
+        # New M8a page datasets (zero PII + required schema keys)
+        for data_name, req_keys in (
+            ("data_sources_catalog.json", ("totals", "groups")),
+            ("model_testing_summary.json", ("ablation_models", "ensemble", "pfas_ensemble", "next20_targets")),
+            ("streamflow_10yr.json", ("quarters", "streams", "model_version")),
+        ):
+            st_j, _, body_j = self._get(f"/data/{data_name}", accept_gzip=True)
+            self.assertEqual(st_j, 200, f"Expected 200 for /data/{data_name}")
+            parsed_j = json.loads(body_j.decode("utf-8"))
+            for rk in req_keys:
+                self.assertIn(rk, parsed_j, f"{data_name} missing {rk}")
 
     def test_ecoli_story_json_endpoint(self) -> None:
         status, _, html = self._get("/")

@@ -27,6 +27,7 @@ Outputs (strict file ownership):
 
 from __future__ import annotations
 
+import argparse
 import calendar
 import datetime as dt
 import json
@@ -566,7 +567,9 @@ def make_historical_period_bc(
     ds = 0.6 * float(stage_anom["13018750"])
     ghb_h_t = model.ghb_h0_t + torch.where(model.ghb_is_north, dn, ds)
 
-    rch_2d = gwf_mod.build_rch_array(model.ctx, params, rch_mult=rch_mult, irrig_mult=irrig_mult_eff)
+    rch_2d = gwf_mod.build_rch_array(
+        model.ctx, params, rch_mult=rch_mult, irrig_mult=irrig_mult_eff, quarter=quarter
+    )
     if kelly_pulse_mask_2d is not None:
         # 1.35x one-quarter recharge pulse on (zone_id[0] == 3) & (riv_mask) in 1927 Q2
         rch_2d = np.where(kelly_pulse_mask_2d, rch_2d * 1.35, rch_2d)
@@ -574,6 +577,16 @@ def make_historical_period_bc(
 
     wel_map = build_historical_wel_map(model.ctx, quarter, yr)
     wel_q = torch.tensor([wel_map[krc] for krc in model.wel_cells], dtype=torch.float64, device=model.device)
+
+    evt_emax = None
+    evt_dext = None
+    if model.use_evt and model.evt_w_rip_t is not None and model.evt_dext_t is not None:
+        assert model.evt_pet0_annual_m_d_t is not None and model.evt_pet0_q_m_d_t is not None
+        evt_scale = float(params.get("evt_scale", 1.0))
+        dext_scale = float(params.get("d_ext_scale", 1.0))
+        pet_m_d = model.evt_pet0_annual_m_d_t if quarter is None else model.evt_pet0_q_m_d_t[int(quarter) - 1]
+        evt_emax = (model.evt_alpha * evt_scale) * pet_m_d * model.evt_w_rip_t * model.cell_area
+        evt_dext = model.evt_dext_t * dext_scale
 
     return gpu_mod.PeriodBC(
         riv_stg_t=torch.tensor(riv_stg - H_REF, dtype=torch.float64, device=model.device),
@@ -585,6 +598,8 @@ def make_historical_period_bc(
         dt_days=dt_days,
         h_old_t=h_old_t,
         s_old=s_old,
+        evt_emax=evt_emax,
+        evt_dext=evt_dext,
     )
 
 
@@ -593,6 +608,17 @@ def make_historical_period_bc(
 # =============================================================================
 
 def main() -> int:
+    parser = argparse.ArgumentParser(
+        description="Historical 1915-1978 3D GPU Groundwater Flow Reconstruction (256 Quarterly SPs + 1915 SS)"
+    )
+    parser.add_argument("--use-prism", action="store_true", help="Use PRISM 800 m SWB diffuse recharge")
+    parser.add_argument("--use-evt", action="store_true", help="Enable Differentiable MODFLOW EVT package using PRISM PET0")
+    parser.add_argument("--drn-t3-scale", type=float, default=1.0, help="Conductance multiplier on Tier-3 valley seepage DRN (default: 1.0)")
+    parser.add_argument("--evt-alpha", type=float, default=0.85, help="Baseline EVT scaling coefficient alpha_evt (default: 0.85)")
+    parser.add_argument("--evt-dext-scale", type=float, default=1.0, help="Multiplier on EVT extinction depth d_ext (default: 1.0)")
+    parser.add_argument("--params-json", type=Path, default=BEST_PARAMS_JSON, help="Input Stage-1 params JSON (default: mf6/gwf/gwf_best_params.json)")
+    args = parser.parse_args()
+
     t_wall0 = time.perf_counter()
     assert torch.cuda.is_available(), "CUDA GPU required!"
     device = torch.device("cuda:0")
@@ -600,9 +626,14 @@ def main() -> int:
     print(f"[GPU] Device: {gpu_name} | PyTorch {torch.__version__} | sm_120={'sm_120' in torch.cuda.get_arch_list()}")
 
     # 1) Load static grid context, best MF6 params, and modern forcing
-    ctx = gwf_mod.load_static_context()
-    params = json.loads(BEST_PARAMS_JSON.read_text(encoding="utf-8"))["params"]
+    ctx = gwf_mod.load_static_context(use_prism=(args.use_prism or args.use_evt))
+    ctx["use_prism"] = bool(args.use_prism)
+    params = json.loads(args.params_json.read_text(encoding="utf-8"))["params"]
     modern_forcing = json.loads(FORCING_MODERN_JSON.read_text(encoding="utf-8"))
+    print(
+        f"[INIT] Historical 1915-1978 config: use_prism={args.use_prism} use_evt={args.use_evt} "
+        f"drn_t3_scale={args.drn_t3_scale} evt_alpha={args.evt_alpha} evt_dext_scale={args.evt_dext_scale}"
+    )
 
     # Verify WEL schedule parity at 1978 against build_wel_spd_for_quarter
     for q_chk in (None, 1, 2, 3, 4):
@@ -631,7 +662,14 @@ def main() -> int:
 
     # 3) Initialize GPUFlowModel3D & load exact inverted kh, kv, delta_log_k from gpu_flow_233sp.npz
     print(f"\n[STEP 2] Loading inverted Spatial-K(x,y,z) from {GPU_233_NPZ}...")
-    model = gpu_mod.GPUFlowModel3D(ctx, device)
+    model = gpu_mod.GPUFlowModel3D(
+        ctx,
+        device,
+        use_evt=args.use_evt,
+        drn_t3_scale=args.drn_t3_scale,
+        evt_alpha=args.evt_alpha,
+        evt_dext_scale=args.evt_dext_scale,
+    )
     with np.load(GPU_233_NPZ, mmap_mode="r") as f233:
         kh_f32 = np.array(f233["kh"], dtype=np.float32)
         kv_f32 = np.array(f233["kv"], dtype=np.float32)

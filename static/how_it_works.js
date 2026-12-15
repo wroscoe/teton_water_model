@@ -1583,27 +1583,28 @@ export function renderHowItWorksPage(
         <h4 style="margin:16px 0 8px 0;font-size:13.5px;color:var(--ink);">Stream-Aquifer Exchange Budget &amp; Backward Capture-Zone Tracking</h4>
         <div class="hiw-two-col">
           <div class="hiw-card">
-            <p class="hiw-card-kicker">Modeled Steady-State River &amp; Tributary Exchange (M7 USGS-Bounded Budget)</p>
-            <h4>Losing (+) vs. Gaining (&minus;) Reaches (9 Stream Groups, 4,368 RIV Cells)</h4>
+            <p class="hiw-card-kicker">Modeled Steady-State River &amp; Tributary Exchange (M8a PRISM + EVT Budget)</p>
+            <h4>Losing (+) vs. Gaining (&minus;) Reaches (9 Stream Groups, 4,368 RIV Cells + 75.0 cfs EVT)</h4>
             <div class="hiw-table-wrap" style="margin:6px 0 4px 0;">
               <table class="data-table num" style="font-size:11.8px;">
                 <thead>
                   <tr><th>River / Creek Reach</th><th>Net Flux (cfs)</th><th>Dominant Regime</th></tr>
                 </thead>
                 <tbody>
-                  <tr><td>Gros Ventre River</td><td>+130.0 cfs</td><td>Losing (recharges Kelly fan)</td></tr>
-                  <tr><td>Mountain Tributaries (14 NHD L6 creeks)</td><td>+80.0 cfs</td><td>Net losing (alluvial-fan recharge)</td></tr>
-                  <tr><td>Upper Snake (Moose–Wilson)</td><td>+42.9 cfs</td><td>Losing (river &rarr; gravel)</td></tr>
-                  <tr><td>Upper Flat Creek (Elk Refuge fan)</td><td>+8.0 cfs</td><td>Losing (perched fan above springs)</td></tr>
-                  <tr><td>Lower Snake (Wilson–Hoback)</td><td>&minus;260.6 cfs</td><td>Strongly gaining</td></tr>
-                  <tr><td>Fish Creek (West Bank)</td><td>&minus;72.3 cfs</td><td>Gaining (USGS-bounded)</td></tr>
-                  <tr><td>Lower Flat Creek (Refuge–Jackson–SP)</td><td>&minus;60.3 cfs</td><td>Gaining (spring head &rarr; SP)</td></tr>
-                  <tr><td>Spring Creek &amp; Refuge Nowlin Creek</td><td>&minus;29.5 cfs</td><td>Gaining (valley spring creeks)</td></tr>
-                  <tr><td>Hoback River</td><td>&minus;8.8 cfs</td><td>Gaining</td></tr>
+                  <tr><td>Gros Ventre River</td><td>+131.4 cfs</td><td>Losing (recharges Kelly fan)</td></tr>
+                  <tr><td>Mountain Tributaries (14 NHD L6 creeks)</td><td>+88.0 cfs</td><td>Net losing (alluvial-fan recharge)</td></tr>
+                  <tr><td>Upper Snake (Moose–Wilson)</td><td>+41.6 cfs</td><td>Losing (river &rarr; gravel)</td></tr>
+                  <tr><td>Upper Flat Creek (Elk Refuge fan)</td><td>+8.9 cfs</td><td>Losing (perched fan above springs)</td></tr>
+                  <tr><td>Lower Snake (Wilson–Hoback)</td><td>&minus;241.1 cfs</td><td>Strongly gaining</td></tr>
+                  <tr><td>Fish Creek (West Bank)</td><td>&minus;72.8 cfs</td><td>Gaining (USGS-bounded)</td></tr>
+                  <tr><td>Lower Flat Creek (Refuge–Jackson–SP)</td><td>&minus;53.0 cfs</td><td>Gaining (spring head &rarr; SP)</td></tr>
+                  <tr><td>Spring Creek &amp; Refuge Nowlin Creek</td><td>&minus;20.1 cfs</td><td>Gaining (valley spring creeks)</td></tr>
+                  <tr><td>Hoback River</td><td>&minus;5.5 cfs</td><td>Gaining</td></tr>
+                  <tr><td>Differentiable Riparian EVT + DEM Drains</td><td>&minus;75.0 / &minus;28.6 cfs</td><td>Shallow wetland ET &amp; canyon drains</td></tr>
                 </tbody>
               </table>
             </div>
-            <p class="micro-note">Positive = river water infiltrating into aquifer; negative = groundwater discharging into stream. Individual river cells can locally differ from reach totals depending on riverbed elevation vs. adjacent water table.</p>
+            <p class="micro-note">Positive = river water infiltrating into aquifer; negative = groundwater discharging into stream or riparian ET (PRISM 800 m recharge +171.7 cfs; GHB inflow +59.8 cfs; 0.00% steady-state mass balance error). Individual river cells can locally differ from reach totals depending on riverbed elevation vs. adjacent water table.</p>
           </div>
           <div class="hiw-card">
             <p class="hiw-card-kicker">Upgradient Capture-Zone Engine</p>
@@ -1981,34 +1982,34 @@ export function renderHowItWorksPage(
               <tr>
                 <td><strong>USGS NWIS Wells — All (n = 163)</strong></td>
                 <td>10.52 ft</td>
-                <td><strong>5.00 ft</strong></td>
-                <td>8.13 ft</td>
-                <td>12.57 ft</td>
-                <td>&minus;5.02 ft</td>
+                <td><strong>4.71 ft</strong></td>
+                <td>8.14 ft</td>
+                <td>12.60 ft</td>
+                <td>&minus;5.01 ft</td>
               </tr>
               <tr>
                 <td><strong>USGS NWIS Wells — Sealed 4 km Outer Holdout (n = 23)</strong></td>
                 <td>6.46 ft</td>
-                <td><strong>5.94 ft</strong></td>
-                <td>7.18 ft</td>
-                <td>10.54 ft</td>
-                <td>&minus;4.12 ft</td>
+                <td><strong>5.57 ft</strong></td>
+                <td>7.28 ft</td>
+                <td>10.67 ft</td>
+                <td>&minus;4.23 ft</td>
               </tr>
               <tr>
                 <td><strong>WSEO Permitted Wells — All (n = 3,350)</strong></td>
                 <td>7.31 ft</td>
-                <td><strong>6.06 ft</strong></td>
-                <td>10.50 ft</td>
-                <td>17.98 ft</td>
-                <td>&minus;1.75 ft</td>
+                <td><strong>5.93 ft</strong></td>
+                <td>10.58 ft</td>
+                <td>18.54 ft</td>
+                <td>&minus;2.09 ft</td>
               </tr>
               <tr>
                 <td><strong>WSEO Permitted Wells — Sealed 4 km Outer Holdout (n = 639)</strong></td>
                 <td>5.94 ft</td>
-                <td><strong>5.63 ft</strong></td>
-                <td>11.32 ft</td>
-                <td>21.64 ft</td>
-                <td>&minus;0.35 ft</td>
+                <td><strong>5.55 ft</strong></td>
+                <td>11.30 ft</td>
+                <td>22.20 ft</td>
+                <td>&minus;0.95 ft</td>
               </tr>
             </tbody>
           </table>
@@ -2035,14 +2036,14 @@ export function renderHowItWorksPage(
               <tr>
                 <td><strong>JAC Airport Gradient &amp; Velocity (JH-1 &rarr; JH-3)</strong></td>
                 <td>USGS SIR 2013-5184 (32–40 ft/d, SSW)</td>
-                <td>Grad <strong>0.00680</strong> · L2 vel <strong>37.7 ft/d</strong> · Azimuth <strong>226.0&deg;</strong></td>
+                <td>Grad <strong>0.00681</strong> · L2 vel <strong>37.7 ft/d</strong> · Azimuth <strong>226.6&deg;</strong> (M8a)</td>
                 <td><span class="hiw-pill hiw-pill-pass">Calibrated</span></td>
               </tr>
               <tr>
                 <td><strong>JAC Seasonal Water-Table Swing (JH-1–JH-4)</strong></td>
                 <td>7.55–8.78 ft peak-to-trough</td>
-                <td>1.02–1.12 ft quarterly mean swing</td>
-                <td><span class="hiw-pill hiw-pill-warn">~8&times; Damped (Quarterly Avg)</span></td>
+                <td>1.20–1.22 ft quarterly mean swing (M8a PRISM + EVT)</td>
+                <td><span class="hiw-pill hiw-pill-warn">~7&times; Damped (Quarterly Avg)</span></td>
               </tr>
               <tr>
                 <td><strong>WQP Valley-Wide Nitrate-N (n = ${esc(wqpNo3N)} stations)</strong></td>
@@ -2171,15 +2172,17 @@ export function renderHowItWorksPage(
                 <p>
                   <strong>11 airport monitoring wells:</strong> upgradient non-detects (Control Tower, JH-1, JH-DI1) match
                   modeled 0.0 ppt; downgradient detections (JH-3 peak 382 ppt PFOS Feb 2020; JH-1.5R 21–190 ppt; JH-1.5D ~43 ppt;
-                  JH-2 117 ppt PFOS / 11.5 ppt PFOA; plus JH-3DR, JH-2.5, JH-3.5, JH-4R &gt; 4 ppt EPA limit). 2026 L1 peak
-                  <strong>122.5 ppt</strong> (native 50 m footprint &gt;4 ppt = 9.48 km&sup2;; 100 m display = 11.20 km&sup2;).
+                  JH-2 117 ppt PFOS / 11.5 ppt PFOA; plus JH-3DR, JH-2.5, JH-3.5, JH-4R &gt; 4 ppt EPA limit). Under promoted
+                  <strong>M8a</strong> with <code>snake_upper</code> + <code>spring_creek</code> gaining-reach capture fixed,
+                  2026 L1–L3 peak is <strong>82.0 ppt</strong> (native 50 m footprint &gt;4 ppt = 16.91 km&sup2;; &gt;10 ppt = 6.85 km&sup2;;
+                  West Bank peak <strong>41.1 ppt</strong>; cumulative river capture <strong>63.9%</strong> by 2026 and <strong>78.6%</strong> by 2036).
                 </p>
               </div>
               <div class="hiw-cal-col">
                 <h5>Estimated / Unsampled Gaps</h5>
                 <p>
-                  Exact annual 1979–2018 foam release volumes (inversely estimated from 2020–2024 wells; implied cumulative
-                  ~10.5 kg PFOS), private domestic well sampling south of the Gros Ventre River / Wenzel Lane corridor,
+                  Exact annual 1979–2023 foam release volumes (inversely estimated from 2020–2024 wells; implied cumulative
+                  ~14.9 kg PFOS), private domestic well sampling along the West Bank crossing corridor (John Dodge / Queens / Prince Pl),
                   PFAS precursor transformations, and diffuse non-airport septic/commercial traces (<em>Estimated</em> track).
                 </p>
               </div>

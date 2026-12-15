@@ -700,6 +700,9 @@ export function renderHomePage(
     onOpenWells3D = null,
     onOpenWiki = null,
     onOpenWellTesting = null,
+    onOpenDataSources = null,
+    onOpenModelTesting = null,
+    onOpenStreamflow = null,
   } = {}
 ) {
   if (!rootEl) return;
@@ -731,6 +734,13 @@ export function renderHomePage(
           <button type="button" class="home-btn-secondary" data-home-wiki="records">
             Data Needed to Improve It
           </button>
+        </div>
+        <div class="home-hero-quicklinks" aria-label="Science, streamflow, and open data quick links">
+          <button type="button" class="btn-link" data-home-action="streamflow">10-Yr Streamflow</button>
+          <span class="home-quicklink-sep" aria-hidden="true">·</span>
+          <button type="button" class="btn-link" data-home-action="model-testing">How We Test</button>
+          <span class="home-quicklink-sep" aria-hidden="true">·</span>
+          <button type="button" class="btn-link" data-home-action="data-sources">Data Sources</button>
         </div>
       </header>
 
@@ -794,6 +804,50 @@ export function renderHomePage(
               </p>
               <div class="home-do-foot">
                 <button type="button" class="btn-link" data-home-action="well-testing">Check Well Testing Options →</button>
+              </div>
+            </div>
+          </article>
+
+          <article class="home-do-card" role="listitem">
+            <button type="button" class="home-do-thumb-btn" data-home-action="streamflow" aria-label="Open 10-Year Streamflow Actual vs Predicted Timeline tool">
+              <svg class="home-do-thumb-img" viewBox="0 0 320 200" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Paired horizontal bar chart comparing USGS Actual vs M8a Predicted streamflow across Snake River, Fish Creek, and Flat Creek">
+                <rect width="320" height="200" fill="#f7f6f2"/>
+                <rect x="0" y="0" width="320" height="32" fill="#f0eee7"/>
+                <line x1="0" y1="32" x2="320" y2="32" stroke="#d8d5cd" stroke-width="1"/>
+                <text x="16" y="20" fill="#2c5d7c" font-family="ui-sans-serif, system-ui, sans-serif" font-size="9.5" font-weight="700" letter-spacing="0.8">10-YEAR STREAMFLOW · 2016–2026</text>
+                <text x="304" y="20" text-anchor="end" fill="#5a625e" font-family="ui-sans-serif, system-ui, sans-serif" font-size="9" font-weight="600">ACTUAL vs M8a</text>
+                <rect x="16" y="42" width="288" height="142" rx="3" fill="#ffffff" stroke="#d8d5cd" stroke-width="1"/>
+                <rect x="26" y="51" width="9" height="7" rx="1" fill="#2c5d7c"/>
+                <text x="39" y="58" fill="#434a46" font-family="ui-sans-serif, system-ui, sans-serif" font-size="8.5" font-weight="600">Actual (USGS cfs)</text>
+                <rect x="128" y="51" width="9" height="7" rx="1" fill="#a84a28"/>
+                <text x="141" y="58" fill="#434a46" font-family="ui-sans-serif, system-ui, sans-serif" font-size="8.5" font-weight="600">Predicted (Routed + M8a GW)</text>
+                <line x1="26" y1="65" x2="294" y2="65" stroke="#ebe8df" stroke-width="1"/>
+                <text x="26" y="81" fill="#1d2320" font-family="ui-sans-serif, system-ui, sans-serif" font-size="9" font-weight="600">Snake (Flat)</text>
+                <rect x="96" y="72" width="164" height="7" rx="1.5" fill="#2c5d7c"/>
+                <rect x="96" y="81" width="158" height="7" rx="1.5" fill="#a84a28"/>
+                <text x="292" y="83" text-anchor="end" fill="#5a625e" font-family="ui-sans-serif, system-ui, sans-serif" font-size="8.2">8,420</text>
+                <text x="26" y="109" fill="#1d2320" font-family="ui-sans-serif, system-ui, sans-serif" font-size="9" font-weight="600">Gros Ventre</text>
+                <rect x="96" y="100" width="124" height="7" rx="1.5" fill="#2c5d7c"/>
+                <rect x="96" y="109" width="118" height="7" rx="1.5" fill="#a84a28"/>
+                <text x="292" y="111" text-anchor="end" fill="#5a625e" font-family="ui-sans-serif, system-ui, sans-serif" font-size="8.2">1,490</text>
+                <text x="26" y="137" fill="#1d2320" font-family="ui-sans-serif, system-ui, sans-serif" font-size="9" font-weight="600">Fish Creek</text>
+                <rect x="96" y="128" width="146" height="7" rx="1.5" fill="#2c5d7c"/>
+                <rect x="96" y="137" width="140" height="7" rx="1.5" fill="#a84a28"/>
+                <text x="292" y="139" text-anchor="end" fill="#5a625e" font-family="ui-sans-serif, system-ui, sans-serif" font-size="8.2">214</text>
+                <text x="26" y="165" fill="#1d2320" font-family="ui-sans-serif, system-ui, sans-serif" font-size="9" font-weight="600">Flat Creek</text>
+                <rect x="96" y="156" width="132" height="7" rx="1.5" fill="#2c5d7c"/>
+                <rect x="96" y="165" width="128" height="7" rx="1.5" fill="#a84a28"/>
+                <text x="292" y="167" text-anchor="end" fill="#5a625e" font-family="ui-sans-serif, system-ui, sans-serif" font-size="8.2">64</text>
+              </svg>
+            </button>
+            <div class="home-do-body">
+              <span class="home-do-step">43 QUARTERS · USGS vs M8a</span>
+              <h3 class="home-do-title">10-Year Streamflow Timeline</h3>
+              <p class="home-do-text">
+                Scrub 2016–2026 quarterly discharge comparing USGS gauges against routed + M8a groundwater exchange across 6 Teton County rivers and spring creeks.
+              </p>
+              <div class="home-do-foot">
+                <button type="button" class="btn-link" data-home-action="streamflow">Open Streamflow Timeline →</button>
               </div>
             </div>
           </article>
@@ -932,6 +986,50 @@ export function renderHomePage(
               <div class="home-do-foot">
                 <button type="button" class="btn-link" data-home-focus="mogul">Open Benzene Story →</button>
               </div>
+            </div>
+          </article>
+        </div>
+      </section>
+
+      <section class="home-section" aria-labelledby="home-science-heading">
+        <div class="home-section-head">
+          <h2 id="home-science-heading" class="home-section-title">Science, Testing &amp; Open Data</h2>
+          <p class="home-section-sub">Zero-leakage blind validation, uncertainty bounds, and full public data provenance</p>
+        </div>
+        <div class="home-science-grid">
+          <article class="home-science-card">
+            <span class="home-do-step">BLIND HOLDOUTS · 64-MEMBER ENSEMBLE</span>
+            <h3 class="home-science-title">How We Test the Models</h3>
+            <p class="home-science-text">
+              Inspect the 5 blind test layers, M8a vs. M7 2×2 ablation scorecard (5.55 ft WSEO / 5.57 ft USGS sealed outer),
+              64-member Sobol flow confidence, and the Next-20 highest-value well testing targets.
+            </p>
+            <div class="home-do-foot">
+              <button type="button" class="btn-link" data-home-action="model-testing">Open Validation &amp; Confidence →</button>
+            </div>
+          </article>
+
+          <article class="home-science-card">
+            <span class="home-do-step">OPEN DATA INVENTORY · ZERO PII</span>
+            <h3 class="home-science-title">Data Sources Catalog</h3>
+            <p class="home-science-text">
+              Browse every USGS, WDEQ, WSEO, PRISM, EPA, and Teton County dataset in an expandable catalog showing what is in it,
+              web-app vs. raw cache sizes, and how each layer feeds the model.
+            </p>
+            <div class="home-do-foot">
+              <button type="button" class="btn-link" data-home-action="data-sources">Open Data Sources Catalog →</button>
+            </div>
+          </article>
+
+          <article class="home-science-card">
+            <span class="home-do-step">METHODOLOGY · PUBLIC RECORDS</span>
+            <h3 class="home-science-title">Research Wiki</h3>
+            <p class="home-science-text">
+              Read How the Model Works, watershed briefings, 68 cataloged groundwater risks, 3D model methodology, and
+              copy-ready Wyoming Public Records Act (W.S. § 16-4-201) requests.
+            </p>
+            <div class="home-do-foot">
+              <button type="button" class="btn-link" data-home-action="browse-wiki">Open Research Wiki →</button>
             </div>
           </article>
         </div>
@@ -1138,6 +1236,21 @@ export function renderHomePage(
     }
     if (action === "well-testing") {
       if (typeof onOpenWellTesting === "function") onOpenWellTesting();
+      return;
+    }
+    if (action === "data-sources") {
+      if (typeof onOpenDataSources === "function") onOpenDataSources();
+      else if (typeof window !== "undefined") window.location.hash = "#data-sources";
+      return;
+    }
+    if (action === "model-testing") {
+      if (typeof onOpenModelTesting === "function") onOpenModelTesting();
+      else if (typeof window !== "undefined") window.location.hash = "#model-testing";
+      return;
+    }
+    if (action === "streamflow") {
+      if (typeof onOpenStreamflow === "function") onOpenStreamflow();
+      else if (typeof window !== "undefined") window.location.hash = "#streamflow";
       return;
     }
 

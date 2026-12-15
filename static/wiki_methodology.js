@@ -240,11 +240,11 @@ function ensureMethodologyStyles() {
 
 const FALLBACK_CALIBRATION = [
   {
-    study: "Valley 6-Layer 3D Flow Field (M7 NHD Tributaries)",
-    metric: "De-seasonalized USGS/WSEO heads (nested 4 km CV, 25% sealed outer), 16 NHD L6 creeks & seepage cap",
-    model: "5.63 ft WSEO sealed 4 km MedAE (21.6 ft RMSE) · 5.94 ft USGS outer (10.5 ft RMSE) · 0.00% SS MB",
-    observed: "3,350 WSEO & 163 USGS wells · 9 stream groups (4,368 RIV cells) · 0 flooded B3/C3 flats",
-    status: "Calibrated",
+    study: "Valley 6-Layer 3D Flow Field (M8a Promoted — PRISM + EVT)",
+    metric: "De-seasonalized USGS/WSEO heads (nested 4 km CV, 25% sealed outer), PRISM 800 m SWB & Differentiable EVT",
+    model: "5.55 ft WSEO sealed 4 km MedAE (22.2 ft RMSE) · 5.57 ft USGS outer (10.7 ft RMSE) · 75.0 cfs EVT · 0.00% SS MB",
+    observed: "3,350 WSEO & 163 USGS wells · 9 stream groups (4,368 RIV cells) · 0/0 flooded B3/C3 flats",
+    status: "Promoted",
   },
   {
     study: "Airport PFAS (50 m 3D RWPT)",
@@ -378,11 +378,11 @@ function normalizeCalibrationRows(summaryData) {
   if (cp && typeof cp === "object") {
     const rows = [
       {
-        study: "Valley 6-Layer 3D Flow Field (M7 NHD Tributaries)",
-        metric: "De-seasonalized USGS/WSEO heads (nested 4 km CV, 25% sealed outer), 16 NHD L6 creeks & seepage cap",
-        model: "5.63 ft WSEO sealed 4 km MedAE (21.6 ft RMSE) · 5.94 ft USGS outer (10.5 ft RMSE) · 0.00% SS MB",
-        observed: "3,350 WSEO & 163 USGS wells · 9 stream groups (4,368 RIV cells) · 0 flooded B3/C3 flats",
-        status: "Calibrated",
+        study: "Valley 6-Layer 3D Flow Field (M8a Promoted — PRISM + EVT)",
+        metric: "De-seasonalized USGS/WSEO heads (nested 4 km CV, 25% sealed outer), PRISM 800 m SWB & Differentiable EVT",
+        model: "5.55 ft WSEO sealed 4 km MedAE (22.2 ft RMSE) · 5.57 ft USGS outer (10.7 ft RMSE) · 75.0 cfs EVT · 0.00% SS MB",
+        observed: "3,350 WSEO & 163 USGS wells · 9 stream groups (4,368 RIV cells) · 0/0 flooded B3/C3 flats",
+        status: "Promoted",
       },
     ];
 
@@ -511,7 +511,7 @@ function normalizeCalibrationRows(summaryData) {
 export function renderWikiMethodologyPage(
   rootEl,
   summaryData = null,
-  { onOpenExplore = null, onOpenRecords = null, onOpenHowItWorks = null } = {}
+  { onOpenExplore = null, onOpenRecords = null, onOpenHowItWorks = null, onNavigateView = null } = {}
 ) {
   if (!rootEl) return;
   ensureMethodologyStyles();
@@ -553,6 +553,15 @@ export function renderWikiMethodologyPage(
         <div class="meth-actions-row">
           <button type="button" class="btn-action btn-action-sm" data-meth-action="explore">
             Open 1915–2026 Explorer →
+          </button>
+          <button type="button" class="btn-link" data-meth-view="model-testing">
+            View Blind Validation &amp; 64-Member Ensemble Confidence →
+          </button>
+          <button type="button" class="btn-link" data-meth-view="data-sources">
+            Open Full Data Sources &amp; Sizes Accordion Catalog →
+          </button>
+          <button type="button" class="btn-link" data-meth-view="streamflow">
+            Open 10-Year Streamflow Actual vs. Predicted Tool →
           </button>
           <button type="button" class="btn-link" data-meth-action="how-it-works">
             Flow Vectors, Transport Physics &amp; Glossary →
@@ -800,7 +809,7 @@ export function renderWikiMethodologyPage(
               </tr>
               <tr>
                 <td class="num"><strong>1996–2026</strong></td>
-                <td>Calibrated 6-layer 3D M7 flow field (5.63 ft WSEO / 5.94 ft USGS sealed 4 km MedAE; 4,368 mainstem + 16 NHD L6 tributary RIV cells; 117,959 DEM drains incl. valley seepage cap) + live USGS gauges</td>
+                <td>Calibrated 6-layer 3D M8a flow field (5.55 ft WSEO / 5.57 ft USGS sealed 4 km MedAE; PRISM 800 m SWB + 75.0 cfs Differentiable EVT; 4,368 mainstem + 16 NHD L6 tributary RIV cells) + live USGS gauges</td>
                 <td>Full WDEQ LUST/VRP/UIC/WYPDES registries, 43 valley WQP nitrate stations, 11/11 JAC PFAS wells, 5 high-res (10–50 m) nested sub-models (incl. 25 m Hoback Junction NO₃-N), and 5–10 m site-scale benzene Domenico plumes</td>
                 <td><span class="meth-tier-pill meth-tier-pass">High / Calibrated</span></td>
               </tr>
@@ -1024,6 +1033,12 @@ export function renderWikiMethodologyPage(
                 <td>Added 16 NHD L6 creeks (4,368 RIV cells), valley seepage cap, GHB anchors, Qs butte fix, &amp; sub-loess terrace gravel.</td>
                 <td>Eliminated B3/C3 flooded flats (469/990 → 0/0), fixed Hoback Snake gain, and set new blind records (WSEO outer 5.63 ft, JAC live 1.10 ft).</td>
               </tr>
+              <tr>
+                <td class="num">2026-12-14</td>
+                <td><code>m8a</code> <strong>(Promoted)</strong></td>
+                <td>Upgraded 100 m flow model with PRISM 800 m SWB recharge, Differentiable MODFLOW EVT (75.0 cfs), and <code>is_gaining_reach</code> PFAS river-capture fix; benchmarked against full-valley 50 m <code>M8</code>/<code>M8b</code> and a 64-member Sobol GPU ensemble.</td>
+                <td>Improved sealed 4 km blind heads to <strong>5.55 ft WSEO / 5.57 ft USGS</strong> (0/0 B3/C3 flooded flats), raised <code>snake_upper</code> PFAS capture 6.4× (cutting West Bank peak −62%). Full-valley 50 m <code>M8</code> was kept for local sub-studies because well spacing, not 100 m grid size (0.79 ft discretization diff), limits valley-wide accuracy.</td>
+              </tr>
             </tbody>
           </table>
         </div>
@@ -1046,6 +1061,15 @@ export function renderWikiMethodologyPage(
   `;
 
   rootEl.onclick = (ev) => {
+    const viewBtn = ev.target.closest?.("[data-meth-view]");
+    if (viewBtn) {
+      const targetView = viewBtn.getAttribute("data-meth-view");
+      if (targetView) {
+        if (typeof onNavigateView === "function") onNavigateView(targetView);
+        else if (typeof window !== "undefined") window.location.hash = `#${targetView}`;
+      }
+      return;
+    }
     const btn = ev.target.closest?.("[data-meth-action]");
     if (!btn) return;
     const action = btn.getAttribute("data-meth-action");

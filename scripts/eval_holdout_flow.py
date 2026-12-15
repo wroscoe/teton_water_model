@@ -33,6 +33,7 @@ Ablation Ladder:
 
 from __future__ import annotations
 
+import argparse
 import hashlib
 import json
 import math
@@ -87,15 +88,16 @@ def match_wseo_years(ctx: dict[str, Any]) -> list[int | None]:
     return out
 
 
-def macro_block_role(r: int, c: int, block_cells: int = 40) -> str:
-    """Deterministic 4 km x 4 km (40x40 cell) nested split: 25% outer_test, 15% inner_val, 60% inner_train."""
-    br, bc = r // block_cells, c // block_cells
-    h = int.from_bytes(hashlib.md5(f"jh_macro4km_{br}_{bc}".encode()).digest()[:4], "little") % 20
-    if h < 5:
-        return "outer_test"
-    if h < 8:
-        return "inner_val"
-    return "inner_train"
+def macro_block_role(
+    r: int,
+    c: int,
+    block_cells: int = 40,
+    delr_m: float | None = None,
+    x_m: float | None = None,
+    y_m: float | None = None,
+) -> str:
+    """Deterministic 4 km x 4 km (or 2 km) nested split using physical UTM coords when delr_m/x_m/y_m provided."""
+    return gwf_mod.macro_block_role(r, c, block_cells=block_cells, delr_m=delr_m, x_m=x_m, y_m=y_m)
 
 
 def subbasin_label(area: str, lon: float, lat: float) -> str:
@@ -110,15 +112,20 @@ def subbasin_label(area: str, lon: float, lat: float) -> str:
     return "jackson_flat_creek"
 
 
-def build_gradient_triplets(obs_list: list[tuple], max_dist_m: float = 3000.0, min_dist_m: float = 250.0) -> list[dict[str, Any]]:
+def build_gradient_triplets(
+    obs_list: list[tuple],
+    max_dist_m: float = 3000.0,
+    min_dist_m: float = 250.0,
+    delr_m: float = 100.0,
+) -> list[dict[str, Any]]:
     """Build empirical 3-well triangulation planes to estimate observed local gradient & azimuth."""
     if len(obs_list) < 3:
         return []
-    # Approximate local planar coordinates in meters from (r, c) * 100 m (r increases south -> y = -r*100)
+    # Approximate local planar coordinates in meters from (r, c) * delr_m (r increases south -> y = -r*delr_m)
     pts = []
     for i, o in enumerate(obs_list):
         k, r, c, wt_ft, area, lon, lat = o
-        pts.append((i, k, r, c, float(c) * 100.0, -float(r) * 100.0, float(wt_ft) * FT_TO_M, area))
+        pts.append((i, k, r, c, float(c) * delr_m, -float(r) * delr_m, float(wt_ft) * FT_TO_M, area))
 
     triplets = []
     seen = set()
@@ -215,7 +222,11 @@ def evaluate_head_metrics(h_ft_3d: np.ndarray, obs_list: list[tuple], top_m: np.
     return out
 
 
-def evaluate_gradient_triplets(h_m_3d: np.ndarray, triplets: list[dict[str, Any]]) -> dict[str, Any]:
+def evaluate_gradient_triplets(
+    h_m_3d: np.ndarray,
+    triplets: list[dict[str, Any]],
+    delr_m: float = 100.0,
+) -> dict[str, Any]:
     if not triplets:
         return {"n_triplets": 0}
     ang_errs = []
@@ -223,8 +234,8 @@ def evaluate_gradient_triplets(h_m_3d: np.ndarray, triplets: list[dict[str, Any]
     cos_sims = []
     for tr in triplets:
         c0, c1, c2 = tr["cells"]
-        x1, y1 = (c1[2] - c0[2]) * 100.0, -(c1[1] - c0[1]) * 100.0
-        x2, y2 = (c2[2] - c0[2]) * 100.0, -(c2[1] - c0[1]) * 100.0
+        x1, y1 = (c1[2] - c0[2]) * delr_m, -(c1[1] - c0[1]) * delr_m
+        x2, y2 = (c2[2] - c0[2]) * delr_m, -(c2[1] - c0[1]) * delr_m
         h0 = float(h_m_3d[c0[0], c0[1], c0[2]])
         h1 = float(h_m_3d[c1[0], c1[1], c1[2]])
         h2 = float(h_m_3d[c2[0], c2[1], c2[2]])
@@ -277,14 +288,15 @@ def make_cv_tensors(
 
 def run_naive_m0_baseline(ctx: dict[str, Any], train_obs: list[tuple], eval_sets: dict[str, list[tuple]]) -> dict[str, Any]:
     """M0: Naive IDW interpolation of depth-to-water (DTW) from Dev-only wells."""
+    delr_m = float(ctx.get("delr_m", 100.0))
     top_ft = ctx["top"] * M_TO_FT
-    tr_xy = np.asarray([[o[2] * 100.0, o[1] * 100.0] for o in train_obs], dtype=np.float64)
+    tr_xy = np.asarray([[o[2] * delr_m, o[1] * delr_m] for o in train_obs], dtype=np.float64)
     tr_dtw = np.asarray([float(top_ft[o[1], o[2]]) - float(o[3]) for o in train_obs], dtype=np.float64)
     tree = cKDTree(tr_xy)
 
     # Predict full 2D water table for gradient triplets and well evaluation
     rr, cc = np.indices((ctx["nrow"], ctx["ncol"]))
-    grid_xy = np.column_stack([(cc * 100.0).ravel(), (rr * 100.0).ravel()])
+    grid_xy = np.column_stack([(cc * delr_m).ravel(), (rr * delr_m).ravel()])
     k_nn = min(12, len(train_obs))
     dists, idxs = tree.query(grid_xy, k=k_nn)
     w = 1.0 / np.maximum(dists, 50.0) ** 2
@@ -333,8 +345,9 @@ def compute_loss_custom(
         jac_grad = (h_t[1, r1, c1] - h_t[1, r3, c3]) / model.ctx["jh1_jh3_dist_m"]
         qx, qy, _ = model.compute_spdis(h_t, aux)
         rj, cj = model.ctx["jac_center_rc"]
-        vx_jac_ft = qx[1, rj - 1 : rj + 2, cj - 1 : cj + 2].mean() / 0.30 * M_TO_FT
-        vy_jac_ft = qy[1, rj - 1 : rj + 2, cj - 1 : cj + 2].mean() / 0.30 * M_TO_FT
+        rad = max(1, int(round(100.0 / float(model.ctx.get("delr_m", 100.0)))))
+        vx_jac_ft = qx[1, rj - rad : rj + rad + 1, cj - rad : cj + rad + 1].mean() / 0.30 * M_TO_FT
+        vy_jac_ft = qy[1, rj - rad : rj + rad + 1, cj - rad : cj + rad + 1].mean() / 0.30 * M_TO_FT
         jac_vel_ft = torch.sqrt(vx_jac_ft * vx_jac_ft + vy_jac_ft * vy_jac_ft + 1e-8)
         loss_jac = (
             18.0 * ((jac_grad - 0.0068) / 0.0010) ** 2
@@ -584,12 +597,21 @@ def evaluate_seasonal_swings(ctx: dict[str, Any]) -> dict[str, Any]:
 
 
 def main() -> None:
+    parser = argparse.ArgumentParser(description="Sealed multi-axis holdout vault & flow ablation suite.")
+    parser.add_argument("--mf6-dir", type=Path, default=None, help="Override MF6 root directory (default: /hd2/cache/powjh-water-map/mf6)")
+    parser.add_argument("--grid-dir", type=Path, default=None, help="Override directory containing grid_3d.npz & grid_3d_meta.json")
+    parser.add_argument("--out-dir", type=Path, default=RUN_DIR, help="Output directory for flow_ablation_results.json")
+    args = parser.parse_args()
+
     VAULT_DIR.mkdir(parents=True, exist_ok=True)
-    RUN_DIR.mkdir(parents=True, exist_ok=True)
+    out_dir: Path = args.out_dir
+    out_dir.mkdir(parents=True, exist_ok=True)
+    grid_dir = args.grid_dir if args.grid_dir is not None else args.mf6_dir
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     print(f"[EVAL] Starting sealed holdout vault & flow ablation on {device}")
 
-    ctx = gwf_mod.load_static_context()
+    ctx = gwf_mod.load_static_context(grid_dir=grid_dir)
+    delr_m = float(ctx.get("delr_m", 100.0))
     wseo_years = match_wseo_years(ctx)
 
     # 1. Partition observations across 3 holdout axes
@@ -599,12 +621,12 @@ def main() -> None:
     wseo_by_basin = defaultdict(list)
 
     for o in ctx["usgs_obs"]:
-        usgs_roles[macro_block_role(o[1], o[2], 40)].append(o)
+        usgs_roles[macro_block_role(o[1], o[2], 40, delr_m=delr_m)].append(o)
         usgs_by_basin[subbasin_label(o[4], o[5], o[6])].append(o)
 
     wseo_pre2017, wseo_post2016 = [], []
     for o, yr in zip(ctx["wseo_obs"], wseo_years):
-        wseo_roles[macro_block_role(o[1], o[2], 40)].append(o)
+        wseo_roles[macro_block_role(o[1], o[2], 40, delr_m=delr_m)].append(o)
         wseo_by_basin[subbasin_label(o[4], o[5], o[6])].append(o)
         if yr is not None and yr >= 2017:
             wseo_post2016.append(o)
@@ -614,21 +636,21 @@ def main() -> None:
     # Temporal inner split on pre-2017 wells (80/20 by 2 km blocks)
     wseo_t_tr, wseo_t_va = [], []
     for o in wseo_pre2017:
-        if macro_block_role(o[1], o[2], 20) == "outer_test":
+        if macro_block_role(o[1], o[2], 20, delr_m=delr_m) == "outer_test":
             wseo_t_va.append(o)
         else:
             wseo_t_tr.append(o)
     usgs_t_tr, usgs_t_va = [], []
     for o in ctx["usgs_obs"]:
-        if macro_block_role(o[1], o[2], 20) == "outer_test":
+        if macro_block_role(o[1], o[2], 20, delr_m=delr_m) == "outer_test":
             usgs_t_va.append(o)
         else:
             usgs_t_tr.append(o)
 
     # Empirical 3-well gradient triplets (USGS all, USGS outer_test, WSEO post-2016)
-    triplets_usgs_all = build_gradient_triplets(ctx["usgs_obs"], max_dist_m=3000.0, min_dist_m=250.0)
-    triplets_usgs_outer = build_gradient_triplets(usgs_roles["outer_test"], max_dist_m=4000.0, min_dist_m=250.0)
-    triplets_wseo_post = build_gradient_triplets(wseo_post2016, max_dist_m=2000.0, min_dist_m=300.0)
+    triplets_usgs_all = build_gradient_triplets(ctx["usgs_obs"], max_dist_m=3000.0, min_dist_m=250.0, delr_m=delr_m)
+    triplets_usgs_outer = build_gradient_triplets(usgs_roles["outer_test"], max_dist_m=4000.0, min_dist_m=250.0, delr_m=delr_m)
+    triplets_wseo_post = build_gradient_triplets(wseo_post2016, max_dist_m=2000.0, min_dist_m=300.0, delr_m=delr_m)
 
     vault_meta = {
         "macro_4km_counts": {
@@ -685,9 +707,9 @@ def main() -> None:
             "wseo_post2016": evaluate_head_metrics(h_ft_3d, wseo_post2016, ctx["top"]),
             "usgs_all": evaluate_head_metrics(h_ft_3d, ctx["usgs_obs"], ctx["top"]),
             "wseo_all": evaluate_head_metrics(h_ft_3d, ctx["wseo_obs"], ctx["top"]),
-            "gradients_usgs_all": evaluate_gradient_triplets(h_m_3d, triplets_usgs_all),
-            "gradients_usgs_outer": evaluate_gradient_triplets(h_m_3d, triplets_usgs_outer),
-            "gradients_wseo_post2016": evaluate_gradient_triplets(h_m_3d, triplets_wseo_post),
+            "gradients_usgs_all": evaluate_gradient_triplets(h_m_3d, triplets_usgs_all, delr_m=delr_m),
+            "gradients_usgs_outer": evaluate_gradient_triplets(h_m_3d, triplets_usgs_outer, delr_m=delr_m),
+            "gradients_wseo_post2016": evaluate_gradient_triplets(h_m_3d, triplets_wseo_post, delr_m=delr_m),
             "stream_flux_cfs": fluxes,
             "meta": extra,
         }
@@ -784,7 +806,7 @@ def main() -> None:
             "M3_loso_from_M1": {
                 "usgs_holdout": evaluate_head_metrics(h_loso * M_TO_FT, u_ho, ctx["top"]),
                 "wseo_holdout": evaluate_head_metrics(h_loso * M_TO_FT, w_ho, ctx["top"]),
-                "gradients_holdout": evaluate_gradient_triplets(h_loso, build_gradient_triplets(u_ho, 3500.0, 250.0)),
+                "gradients_holdout": evaluate_gradient_triplets(h_loso, build_gradient_triplets(u_ho, 3500.0, 250.0, delr_m=delr_m), delr_m=delr_m),
                 "stream_flux_cfs": fl_loso,
                 "meta": meta_loso,
             },
@@ -795,7 +817,7 @@ def main() -> None:
     h_m4, fl_m4, meta_m4 = run_gpu_inversion_fold("M4_river_bounded", model, kh_m2, kv_m2, bc_m2, h_m2, cv_4km, steps=40, use_jac_target=True, river_upper_bounds=True)
     results["models"]["M4_river_constrained_4km"] = score_model("M4_river_constrained_4km", h_m4, fl_m4, meta_m4)
 
-    out_path = RUN_DIR / "flow_ablation_results.json"
+    out_path = out_dir / "flow_ablation_results.json"
     out_path.write_text(json.dumps(results, indent=2))
     print(f"\n[DONE] Wrote full ablation scorecard -> {out_path}")
 

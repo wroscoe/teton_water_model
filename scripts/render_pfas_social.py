@@ -2578,6 +2578,7 @@ def build_story_json(
 def main() -> None:
     parser = argparse.ArgumentParser(description="Render JAC PFAS social animation from GPU 3D 50 m ppt model")
     parser.add_argument("--qa-only", action="store_true", help="Render only the 4 GPU QA frames for fast visual inspection")
+    parser.add_argument("--skip-video", action="store_true", help="Skip MP4/GIF/poster rendering and only regenerate data/pfas_airport_story.json")
     args = parser.parse_args()
 
     t0 = time.time()
@@ -2606,6 +2607,23 @@ def main() -> None:
             f"drinking wells >4ppt={q['drinking_wells_gt4ppt']} (all WSEO={q['wells_gt4ppt']})",
             flush=True,
         )
+
+    if args.skip_video:
+        prev_story = json.loads(OUT_STORY_JSON.read_text(encoding="utf-8")) if OUT_STORY_JSON.is_file() else {}
+        prev_gif = prev_story.get("media", {}).get("gif", {})
+        gif_w = int(prev_gif.get("width", 480))
+        gif_h = int(prev_gif.get("height", 600))
+        gif_fps = int(prev_gif.get("fps", 6))
+        print(f"2/2 (--skip-video) Writing structured story JSON -> {OUT_STORY_JSON.name}...", flush=True)
+        story = build_story_json(
+            gpu_data=gpu_data,
+            gif_w=gif_w,
+            gif_h=gif_h,
+            gif_fps=gif_fps,
+        )
+        OUT_STORY_JSON.write_text(json.dumps(story, indent=2) + "\n", encoding="utf-8")
+        print(f"Done (--skip-video) in {time.time() - t0:.1f}s!", flush=True)
+        return
 
     print(f"2/6 Building {MASTER_W}x{MASTER_H} 10m DEM master basemap (rivers, creeks, Teton County roads) + streamlines...", flush=True)
     meta = json.loads(FLOW_META_PATH.read_text(encoding="utf-8"))

@@ -1,0 +1,2359 @@
+{
+  "version": 1,
+  "generated_at": "2026-12-14T22:52:30Z",
+  "model_version": "M8a",
+  "window": "2016 Q1 – 2026 Q3",
+  "partial_note": "Covers 43 complete calendar quarters (2016 Q1 – 2026 Q3). 2026 Q4 is excluded because the local NWIS daily archive ends Dec 7, 2026 (incomplete quarter). Gros Ventre at Zenith (13015000) operates seasonally in Q2–Q3 (marked seasonal_offline in Q1/Q4), Hoback near Jackson (13019500) began continuous recording May 12, 2022 (pre_gauge prior to 2022 Q2), and West Bank Spring Creek is an ungauged spring creek benchmarked against 20–35 cfs field estimates.",
+  "quarters": [
+    {
+      "index": 0,
+      "id": "2016Q1",
+      "year": 2016,
+      "quarter": 1,
+      "label": "2016 Q1",
+      "season": "Winter",
+      "snotel_peak_swe_in": 15.98,
+      "jac_precip_mm": 228.4
+    },
+    {
+      "index": 1,
+      "id": "2016Q2",
+      "year": 2016,
+      "quarter": 2,
+      "label": "2016 Q2",
+      "season": "Snowmelt",
+      "snotel_peak_swe_in": 15.98,
+      "jac_precip_mm": 142.3
+    },
+    {
+      "index": 2,
+      "id": "2016Q3",
+      "year": 2016,
+      "quarter": 3,
+      "label": "2016 Q3",
+      "season": "Late Summer",
+      "snotel_peak_swe_in": 15.98,
+      "jac_precip_mm": 113.2
+    },
+    {
+      "index": 3,
+      "id": "2016Q4",
+      "year": 2016,
+      "quarter": 4,
+      "label": "2016 Q4",
+      "season": "Autumn",
+      "snotel_peak_swe_in": 15.98,
+      "jac_precip_mm": 336.7
+    },
+    {
+      "index": 4,
+      "id": "2017Q1",
+      "year": 2017,
+      "quarter": 1,
+      "label": "2017 Q1",
+      "season": "Winter",
+      "snotel_peak_swe_in": 27.55,
+      "jac_precip_mm": 342.2
+    },
+    {
+      "index": 5,
+      "id": "2017Q2",
+      "year": 2017,
+      "quarter": 2,
+      "label": "2017 Q2",
+      "season": "Snowmelt",
+      "snotel_peak_swe_in": 27.55,
+      "jac_precip_mm": 169.9
+    },
+    {
+      "index": 6,
+      "id": "2017Q3",
+      "year": 2017,
+      "quarter": 3,
+      "label": "2017 Q3",
+      "season": "Late Summer",
+      "snotel_peak_swe_in": 27.55,
+      "jac_precip_mm": 133.4
+    },
+    {
+      "index": 7,
+      "id": "2017Q4",
+      "year": 2017,
+      "quarter": 4,
+      "label": "2017 Q4",
+      "season": "Autumn",
+      "snotel_peak_swe_in": 27.55,
+      "jac_precip_mm": 244.8
+    },
+    {
+      "index": 8,
+      "id": "2018Q1",
+      "year": 2018,
+      "quarter": 1,
+      "label": "2018 Q1",
+      "season": "Winter",
+      "snotel_peak_swe_in": 22.15,
+      "jac_precip_mm": 232.6
+    },
+    {
+      "index": 9,
+      "id": "2018Q2",
+      "year": 2018,
+      "quarter": 2,
+      "label": "2018 Q2",
+      "season": "Snowmelt",
+      "snotel_peak_swe_in": 22.15,
+      "jac_precip_mm": 213.8
+    },
+    {
+      "index": 10,
+      "id": "2018Q3",
+      "year": 2018,
+      "quarter": 3,
+      "label": "2018 Q3",
+      "season": "Late Summer",
+      "snotel_peak_swe_in": 22.15,
+      "jac_precip_mm": 32.8
+    },
+    {
+      "index": 11,
+      "id": "2018Q4",
+      "year": 2018,
+      "quarter": 4,
+      "label": "2018 Q4",
+      "season": "Autumn",
+      "snotel_peak_swe_in": 22.15,
+      "jac_precip_mm": 170.8
+    },
+    {
+      "index": 12,
+      "id": "2019Q1",
+      "year": 2019,
+      "quarter": 1,
+      "label": "2019 Q1",
+      "season": "Winter",
+      "snotel_peak_swe_in": 19.3,
+      "jac_precip_mm": 249.5
+    },
+    {
+      "index": 13,
+      "id": "2019Q2",
+      "year": 2019,
+      "quarter": 2,
+      "label": "2019 Q2",
+      "season": "Snowmelt",
+      "snotel_peak_swe_in": 19.3,
+      "jac_precip_mm": 153.6
+    },
+    {
+      "index": 14,
+      "id": "2019Q3",
+      "year": 2019,
+      "quarter": 3,
+      "label": "2019 Q3",
+      "season": "Late Summer",
+      "snotel_peak_swe_in": 19.3,
+      "jac_precip_mm": 126.2
+    },
+    {
+      "index": 15,
+      "id": "2019Q4",
+      "year": 2019,
+      "quarter": 4,
+      "label": "2019 Q4",
+      "season": "Autumn",
+      "snotel_peak_swe_in": 19.3,
+      "jac_precip_mm": 136.9
+    },
+    {
+      "index": 16,
+      "id": "2020Q1",
+      "year": 2020,
+      "quarter": 1,
+      "label": "2020 Q1",
+      "season": "Winter",
+      "snotel_peak_swe_in": 20.55,
+      "jac_precip_mm": 255.7
+    },
+    {
+      "index": 17,
+      "id": "2020Q2",
+      "year": 2020,
+      "quarter": 2,
+      "label": "2020 Q2",
+      "season": "Snowmelt",
+      "snotel_peak_swe_in": 20.55,
+      "jac_precip_mm": 206.7
+    },
+    {
+      "index": 18,
+      "id": "2020Q3",
+      "year": 2020,
+      "quarter": 3,
+      "label": "2020 Q3",
+      "season": "Late Summer",
+      "snotel_peak_swe_in": 20.55,
+      "jac_precip_mm": 52.0
+    },
+    {
+      "index": 19,
+      "id": "2020Q4",
+      "year": 2020,
+      "quarter": 4,
+      "label": "2020 Q4",
+      "season": "Autumn",
+      "snotel_peak_swe_in": 20.55,
+      "jac_precip_mm": 165.0
+    },
+    {
+      "index": 20,
+      "id": "2021Q1",
+      "year": 2021,
+      "quarter": 1,
+      "label": "2021 Q1",
+      "season": "Winter",
+      "snotel_peak_swe_in": 16.08,
+      "jac_precip_mm": 192.7
+    },
+    {
+      "index": 21,
+      "id": "2021Q2",
+      "year": 2021,
+      "quarter": 2,
+      "label": "2021 Q2",
+      "season": "Snowmelt",
+      "snotel_peak_swe_in": 16.08,
+      "jac_precip_mm": 103.3
+    },
+    {
+      "index": 22,
+      "id": "2021Q3",
+      "year": 2021,
+      "quarter": 3,
+      "label": "2021 Q3",
+      "season": "Late Summer",
+      "snotel_peak_swe_in": 16.08,
+      "jac_precip_mm": 140.7
+    },
+    {
+      "index": 23,
+      "id": "2021Q4",
+      "year": 2021,
+      "quarter": 4,
+      "label": "2021 Q4",
+      "season": "Autumn",
+      "snotel_peak_swe_in": 16.08,
+      "jac_precip_mm": 267.2
+    },
+    {
+      "index": 24,
+      "id": "2022Q1",
+      "year": 2022,
+      "quarter": 1,
+      "label": "2022 Q1",
+      "season": "Winter",
+      "snotel_peak_swe_in": 14.38,
+      "jac_precip_mm": 116.3
+    },
+    {
+      "index": 25,
+      "id": "2022Q2",
+      "year": 2022,
+      "quarter": 2,
+      "label": "2022 Q2",
+      "season": "Snowmelt",
+      "snotel_peak_swe_in": 14.38,
+      "jac_precip_mm": 199.7
+    },
+    {
+      "index": 26,
+      "id": "2022Q3",
+      "year": 2022,
+      "quarter": 3,
+      "label": "2022 Q3",
+      "season": "Late Summer",
+      "snotel_peak_swe_in": 14.38,
+      "jac_precip_mm": 113.6
+    },
+    {
+      "index": 27,
+      "id": "2022Q4",
+      "year": 2022,
+      "quarter": 4,
+      "label": "2022 Q4",
+      "season": "Autumn",
+      "snotel_peak_swe_in": 14.38,
+      "jac_precip_mm": 204.8
+    },
+    {
+      "index": 28,
+      "id": "2023Q1",
+      "year": 2023,
+      "quarter": 1,
+      "label": "2023 Q1",
+      "season": "Winter",
+      "snotel_peak_swe_in": 20.83,
+      "jac_precip_mm": 221.4
+    },
+    {
+      "index": 29,
+      "id": "2023Q2",
+      "year": 2023,
+      "quarter": 2,
+      "label": "2023 Q2",
+      "season": "Snowmelt",
+      "snotel_peak_swe_in": 20.83,
+      "jac_precip_mm": 126.9
+    },
+    {
+      "index": 30,
+      "id": "2023Q3",
+      "year": 2023,
+      "quarter": 3,
+      "label": "2023 Q3",
+      "season": "Late Summer",
+      "snotel_peak_swe_in": 20.83,
+      "jac_precip_mm": 114.9
+    },
+    {
+      "index": 31,
+      "id": "2023Q4",
+      "year": 2023,
+      "quarter": 4,
+      "label": "2023 Q4",
+      "season": "Autumn",
+      "snotel_peak_swe_in": 20.83,
+      "jac_precip_mm": 193.2
+    },
+    {
+      "index": 32,
+      "id": "2024Q1",
+      "year": 2024,
+      "quarter": 1,
+      "label": "2024 Q1",
+      "season": "Winter",
+      "snotel_peak_swe_in": 17.35,
+      "jac_precip_mm": 289.4
+    },
+    {
+      "index": 33,
+      "id": "2024Q2",
+      "year": 2024,
+      "quarter": 2,
+      "label": "2024 Q2",
+      "season": "Snowmelt",
+      "snotel_peak_swe_in": 17.35,
+      "jac_precip_mm": 130.7
+    },
+    {
+      "index": 34,
+      "id": "2024Q3",
+      "year": 2024,
+      "quarter": 3,
+      "label": "2024 Q3",
+      "season": "Late Summer",
+      "snotel_peak_swe_in": 17.35,
+      "jac_precip_mm": 50.6
+    },
+    {
+      "index": 35,
+      "id": "2024Q4",
+      "year": 2024,
+      "quarter": 4,
+      "label": "2024 Q4",
+      "season": "Autumn",
+      "snotel_peak_swe_in": 17.35,
+      "jac_precip_mm": 150.7
+    },
+    {
+      "index": 36,
+      "id": "2025Q1",
+      "year": 2025,
+      "quarter": 1,
+      "label": "2025 Q1",
+      "season": "Winter",
+      "snotel_peak_swe_in": 19.08,
+      "jac_precip_mm": 291.4
+    },
+    {
+      "index": 37,
+      "id": "2025Q2",
+      "year": 2025,
+      "quarter": 2,
+      "label": "2025 Q2",
+      "season": "Snowmelt",
+      "snotel_peak_swe_in": 19.08,
+      "jac_precip_mm": 116.5
+    },
+    {
+      "index": 38,
+      "id": "2025Q3",
+      "year": 2025,
+      "quarter": 3,
+      "label": "2025 Q3",
+      "season": "Late Summer",
+      "snotel_peak_swe_in": 19.08,
+      "jac_precip_mm": 70.7
+    },
+    {
+      "index": 39,
+      "id": "2025Q4",
+      "year": 2025,
+      "quarter": 4,
+      "label": "2025 Q4",
+      "season": "Autumn",
+      "snotel_peak_swe_in": 19.08,
+      "jac_precip_mm": 283.0
+    },
+    {
+      "index": 40,
+      "id": "2026Q1",
+      "year": 2026,
+      "quarter": 1,
+      "label": "2026 Q1",
+      "season": "Winter",
+      "snotel_peak_swe_in": 15.28,
+      "jac_precip_mm": 145.3
+    },
+    {
+      "index": 41,
+      "id": "2026Q2",
+      "year": 2026,
+      "quarter": 2,
+      "label": "2026 Q2",
+      "season": "Snowmelt",
+      "snotel_peak_swe_in": 15.28,
+      "jac_precip_mm": 184.0
+    },
+    {
+      "index": 42,
+      "id": "2026Q3",
+      "year": 2026,
+      "quarter": 3,
+      "label": "2026 Q3",
+      "season": "Late Summer",
+      "snotel_peak_swe_in": 15.28,
+      "jac_precip_mm": 149.4
+    }
+  ],
+  "streams": [
+    {
+      "id": "snake_below_flat",
+      "name": "Snake River below Flat Creek",
+      "reach_subtitle": "Valley-wide mainstem balance (Moose -> Flat Creek Confluence)",
+      "gauge_id": "13018750",
+      "gauge_url": "https://waterdata.usgs.gov/monitoring-location/13018750/",
+      "category": "mainstem",
+      "formula_label": "Moose (13013650) + GV@Zenith + Fish Ck + Flat Ck + M8a GW Gain (Snake + Spring Ck)",
+      "gw_role": "Net gaining mainstem (+180 to +240 cfs regional aquifer discharge in lower reach, offsetting upper-reach losses)",
+      "stats": {
+        "n_obs": 43,
+        "medae_cfs": 64.1,
+        "bias_cfs": -70.6,
+        "max_cfs": 11257.5
+      },
+      "series": [
+        {
+          "actual_cfs": 1288.6,
+          "actual_status": "observed",
+          "pred_cfs": 1320.9,
+          "gw_cfs": 219.0,
+          "upstream_cfs": 1101.9
+        },
+        {
+          "actual_cfs": 5200.9,
+          "actual_status": "observed",
+          "pred_cfs": 5133.5,
+          "gw_cfs": 138.3,
+          "upstream_cfs": 4995.3
+        },
+        {
+          "actual_cfs": 3680.0,
+          "actual_status": "observed",
+          "pred_cfs": 3872.8,
+          "gw_cfs": 165.3,
+          "upstream_cfs": 3707.5
+        },
+        {
+          "actual_cfs": 1675.0,
+          "actual_status": "observed",
+          "pred_cfs": 1645.5,
+          "gw_cfs": 236.3,
+          "upstream_cfs": 1409.2
+        },
+        {
+          "actual_cfs": 2172.1,
+          "actual_status": "observed",
+          "pred_cfs": 2067.1,
+          "gw_cfs": 194.8,
+          "upstream_cfs": 1872.3
+        },
+        {
+          "actual_cfs": 11257.5,
+          "actual_status": "observed",
+          "pred_cfs": 10345.8,
+          "gw_cfs": 91.9,
+          "upstream_cfs": 10253.9
+        },
+        {
+          "actual_cfs": 5931.8,
+          "actual_status": "observed",
+          "pred_cfs": 6006.4,
+          "gw_cfs": 175.8,
+          "upstream_cfs": 5830.6
+        },
+        {
+          "actual_cfs": 2237.4,
+          "actual_status": "observed",
+          "pred_cfs": 2224.2,
+          "gw_cfs": 253.4,
+          "upstream_cfs": 1970.8
+        },
+        {
+          "actual_cfs": 1717.8,
+          "actual_status": "observed",
+          "pred_cfs": 1732.1,
+          "gw_cfs": 229.4,
+          "upstream_cfs": 1502.7
+        },
+        {
+          "actual_cfs": 10732.4,
+          "actual_status": "observed",
+          "pred_cfs": 9943.1,
+          "gw_cfs": 96.5,
+          "upstream_cfs": 9846.6
+        },
+        {
+          "actual_cfs": 4237.4,
+          "actual_status": "observed",
+          "pred_cfs": 4280.8,
+          "gw_cfs": 195.1,
+          "upstream_cfs": 4085.7
+        },
+        {
+          "actual_cfs": 1666.5,
+          "actual_status": "observed",
+          "pred_cfs": 1716.5,
+          "gw_cfs": 253.3,
+          "upstream_cfs": 1463.2
+        },
+        {
+          "actual_cfs": 1533.1,
+          "actual_status": "observed",
+          "pred_cfs": 1566.3,
+          "gw_cfs": 221.3,
+          "upstream_cfs": 1345.0
+        },
+        {
+          "actual_cfs": 6809.9,
+          "actual_status": "observed",
+          "pred_cfs": 6114.0,
+          "gw_cfs": 132.0,
+          "upstream_cfs": 5982.1
+        },
+        {
+          "actual_cfs": 4831.0,
+          "actual_status": "observed",
+          "pred_cfs": 4981.0,
+          "gw_cfs": 167.1,
+          "upstream_cfs": 4813.8
+        },
+        {
+          "actual_cfs": 1500.1,
+          "actual_status": "observed",
+          "pred_cfs": 1621.1,
+          "gw_cfs": 256.0,
+          "upstream_cfs": 1365.1
+        },
+        {
+          "actual_cfs": 1188.4,
+          "actual_status": "observed",
+          "pred_cfs": 1227.4,
+          "gw_cfs": 230.8,
+          "upstream_cfs": 996.5
+        },
+        {
+          "actual_cfs": 7170.8,
+          "actual_status": "observed",
+          "pred_cfs": 6763.9,
+          "gw_cfs": 127.5,
+          "upstream_cfs": 6636.4
+        },
+        {
+          "actual_cfs": 3908.8,
+          "actual_status": "observed",
+          "pred_cfs": 3996.3,
+          "gw_cfs": 187.2,
+          "upstream_cfs": 3809.1
+        },
+        {
+          "actual_cfs": 1413.3,
+          "actual_status": "observed",
+          "pred_cfs": 1456.9,
+          "gw_cfs": 253.6,
+          "upstream_cfs": 1203.3
+        },
+        {
+          "actual_cfs": 1371.1,
+          "actual_status": "observed",
+          "pred_cfs": 1417.9,
+          "gw_cfs": 219.2,
+          "upstream_cfs": 1198.7
+        },
+        {
+          "actual_cfs": 5029.5,
+          "actual_status": "observed",
+          "pred_cfs": 4878.0,
+          "gw_cfs": 139.9,
+          "upstream_cfs": 4738.0
+        },
+        {
+          "actual_cfs": 5337.1,
+          "actual_status": "observed",
+          "pred_cfs": 5182.9,
+          "gw_cfs": 133.4,
+          "upstream_cfs": 5049.5
+        },
+        {
+          "actual_cfs": 1268.9,
+          "actual_status": "observed",
+          "pred_cfs": 1280.0,
+          "gw_cfs": 257.1,
+          "upstream_cfs": 1022.9
+        },
+        {
+          "actual_cfs": 1067.6,
+          "actual_status": "observed",
+          "pred_cfs": 1127.6,
+          "gw_cfs": 224.1,
+          "upstream_cfs": 903.6
+        },
+        {
+          "actual_cfs": 5233.3,
+          "actual_status": "observed",
+          "pred_cfs": 5249.3,
+          "gw_cfs": 126.5,
+          "upstream_cfs": 5122.8
+        },
+        {
+          "actual_cfs": 3964.5,
+          "actual_status": "observed",
+          "pred_cfs": 3946.2,
+          "gw_cfs": 163.9,
+          "upstream_cfs": 3782.4
+        },
+        {
+          "actual_cfs": 1242.9,
+          "actual_status": "observed",
+          "pred_cfs": 1307.0,
+          "gw_cfs": 246.2,
+          "upstream_cfs": 1060.8
+        },
+        {
+          "actual_cfs": 1112.2,
+          "actual_status": "observed",
+          "pred_cfs": 1140.3,
+          "gw_cfs": 217.4,
+          "upstream_cfs": 922.9
+        },
+        {
+          "actual_cfs": 4914.3,
+          "actual_status": "observed",
+          "pred_cfs": 4368.1,
+          "gw_cfs": 156.1,
+          "upstream_cfs": 4212.1
+        },
+        {
+          "actual_cfs": 3888.7,
+          "actual_status": "observed",
+          "pred_cfs": 4147.9,
+          "gw_cfs": 169.2,
+          "upstream_cfs": 3978.8
+        },
+        {
+          "actual_cfs": 1362.0,
+          "actual_status": "observed",
+          "pred_cfs": 1390.5,
+          "gw_cfs": 248.9,
+          "upstream_cfs": 1141.6
+        },
+        {
+          "actual_cfs": 1158.0,
+          "actual_status": "observed",
+          "pred_cfs": 1177.0,
+          "gw_cfs": 221.9,
+          "upstream_cfs": 955.1
+        },
+        {
+          "actual_cfs": 6290.5,
+          "actual_status": "observed",
+          "pred_cfs": 5977.4,
+          "gw_cfs": 126.0,
+          "upstream_cfs": 5851.4
+        },
+        {
+          "actual_cfs": 3027.5,
+          "actual_status": "observed",
+          "pred_cfs": 3202.4,
+          "gw_cfs": 190.9,
+          "upstream_cfs": 3011.5
+        },
+        {
+          "actual_cfs": 1255.7,
+          "actual_status": "observed",
+          "pred_cfs": 1262.0,
+          "gw_cfs": 241.8,
+          "upstream_cfs": 1020.2
+        },
+        {
+          "actual_cfs": 1368.3,
+          "actual_status": "observed",
+          "pred_cfs": 1365.5,
+          "gw_cfs": 208.2,
+          "upstream_cfs": 1157.3
+        },
+        {
+          "actual_cfs": 5657.9,
+          "actual_status": "observed",
+          "pred_cfs": 5254.0,
+          "gw_cfs": 131.7,
+          "upstream_cfs": 5122.3
+        },
+        {
+          "actual_cfs": 3322.3,
+          "actual_status": "observed",
+          "pred_cfs": 3587.2,
+          "gw_cfs": 175.9,
+          "upstream_cfs": 3411.3
+        },
+        {
+          "actual_cfs": 1395.1,
+          "actual_status": "observed",
+          "pred_cfs": 1390.1,
+          "gw_cfs": 243.7,
+          "upstream_cfs": 1146.4
+        },
+        {
+          "actual_cfs": 1376.4,
+          "actual_status": "observed",
+          "pred_cfs": 1329.3,
+          "gw_cfs": 216.2,
+          "upstream_cfs": 1113.1
+        },
+        {
+          "actual_cfs": 6234.3,
+          "actual_status": "observed",
+          "pred_cfs": 6167.1,
+          "gw_cfs": 108.2,
+          "upstream_cfs": 6058.9
+        },
+        {
+          "actual_cfs": 5935.4,
+          "actual_status": "observed",
+          "pred_cfs": 5769.3,
+          "gw_cfs": 127.7,
+          "upstream_cfs": 5641.7
+        }
+      ]
+    },
+    {
+      "id": "gros_ventre_zenith",
+      "name": "Gros Ventre River at Zenith",
+      "reach_subtitle": "Alluvial fan losing reach (Kelly 13014500 -> Zenith 13015000)",
+      "gauge_id": "13015000",
+      "gauge_url": "https://waterdata.usgs.gov/monitoring-location/13015000/",
+      "category": "tributary",
+      "formula_label": "Kelly (13014500) + M8a GW Loss (Gros Ventre fan)",
+      "gw_role": "Major losing alluvial fan (~90-140 cfs recharge from river into the Jackson Hole aquifer)",
+      "stats": {
+        "n_obs": 22,
+        "medae_cfs": 179.8,
+        "bias_cfs": 210.6,
+        "max_cfs": 1921.9
+      },
+      "series": [
+        {
+          "actual_cfs": null,
+          "actual_status": "seasonal_offline",
+          "pred_cfs": 121.0,
+          "gw_cfs": -69.9,
+          "upstream_cfs": 191.0
+        },
+        {
+          "actual_cfs": 658.2,
+          "actual_status": "observed",
+          "pred_cfs": 766.4,
+          "gw_cfs": -98.2,
+          "upstream_cfs": 864.6
+        },
+        {
+          "actual_cfs": 31.1,
+          "actual_status": "observed",
+          "pred_cfs": 200.4,
+          "gw_cfs": -68.4,
+          "upstream_cfs": 268.9
+        },
+        {
+          "actual_cfs": null,
+          "actual_status": "seasonal_offline",
+          "pred_cfs": 194.0,
+          "gw_cfs": -74.3,
+          "upstream_cfs": 268.3
+        },
+        {
+          "actual_cfs": null,
+          "actual_status": "seasonal_offline",
+          "pred_cfs": 145.8,
+          "gw_cfs": -71.6,
+          "upstream_cfs": 217.4
+        },
+        {
+          "actual_cfs": 1420.9,
+          "actual_status": "observed",
+          "pred_cfs": 1762.6,
+          "gw_cfs": -109.0,
+          "upstream_cfs": 1871.5
+        },
+        {
+          "actual_cfs": 475.1,
+          "actual_status": "observed",
+          "pred_cfs": 665.5,
+          "gw_cfs": -88.5,
+          "upstream_cfs": 754.0
+        },
+        {
+          "actual_cfs": null,
+          "actual_status": "seasonal_offline",
+          "pred_cfs": 195.9,
+          "gw_cfs": -73.5,
+          "upstream_cfs": 269.4
+        },
+        {
+          "actual_cfs": null,
+          "actual_status": "seasonal_offline",
+          "pred_cfs": 157.4,
+          "gw_cfs": -73.0,
+          "upstream_cfs": 230.4
+        },
+        {
+          "actual_cfs": 1425.0,
+          "actual_status": "observed",
+          "pred_cfs": 1921.9,
+          "gw_cfs": -102.9,
+          "upstream_cfs": 2024.8
+        },
+        {
+          "actual_cfs": 114.6,
+          "actual_status": "observed",
+          "pred_cfs": 505.6,
+          "gw_cfs": -74.3,
+          "upstream_cfs": 579.9
+        },
+        {
+          "actual_cfs": null,
+          "actual_status": "seasonal_offline",
+          "pred_cfs": 181.9,
+          "gw_cfs": -73.0,
+          "upstream_cfs": 254.9
+        },
+        {
+          "actual_cfs": null,
+          "actual_status": "seasonal_offline",
+          "pred_cfs": 139.1,
+          "gw_cfs": -70.9,
+          "upstream_cfs": 210.0
+        },
+        {
+          "actual_cfs": 632.9,
+          "actual_status": "observed",
+          "pred_cfs": 981.4,
+          "gw_cfs": -94.2,
+          "upstream_cfs": 1075.7
+        },
+        {
+          "actual_cfs": 244.0,
+          "actual_status": "observed",
+          "pred_cfs": 407.5,
+          "gw_cfs": -82.1,
+          "upstream_cfs": 489.5
+        },
+        {
+          "actual_cfs": null,
+          "actual_status": "seasonal_offline",
+          "pred_cfs": 135.8,
+          "gw_cfs": -73.7,
+          "upstream_cfs": 209.5
+        },
+        {
+          "actual_cfs": null,
+          "actual_status": "seasonal_offline",
+          "pred_cfs": 107.7,
+          "gw_cfs": -69.4,
+          "upstream_cfs": 177.1
+        },
+        {
+          "actual_cfs": 906.3,
+          "actual_status": "observed",
+          "pred_cfs": 1190.0,
+          "gw_cfs": -98.7,
+          "upstream_cfs": 1288.7
+        },
+        {
+          "actual_cfs": 205.3,
+          "actual_status": "observed",
+          "pred_cfs": 404.1,
+          "gw_cfs": -80.1,
+          "upstream_cfs": 484.2
+        },
+        {
+          "actual_cfs": null,
+          "actual_status": "seasonal_offline",
+          "pred_cfs": 149.2,
+          "gw_cfs": -71.5,
+          "upstream_cfs": 220.6
+        },
+        {
+          "actual_cfs": null,
+          "actual_status": "seasonal_offline",
+          "pred_cfs": 119.2,
+          "gw_cfs": -69.8,
+          "upstream_cfs": 189.1
+        },
+        {
+          "actual_cfs": 443.1,
+          "actual_status": "observed",
+          "pred_cfs": 690.5,
+          "gw_cfs": -91.5,
+          "upstream_cfs": 782.0
+        },
+        {
+          "actual_cfs": 54.3,
+          "actual_status": "observed",
+          "pred_cfs": 170.6,
+          "gw_cfs": -71.7,
+          "upstream_cfs": 242.2
+        },
+        {
+          "actual_cfs": null,
+          "actual_status": "seasonal_offline",
+          "pred_cfs": 98.2,
+          "gw_cfs": -68.8,
+          "upstream_cfs": 167.0
+        },
+        {
+          "actual_cfs": null,
+          "actual_status": "seasonal_offline",
+          "pred_cfs": 67.9,
+          "gw_cfs": -66.9,
+          "upstream_cfs": 134.8
+        },
+        {
+          "actual_cfs": 719.1,
+          "actual_status": "observed",
+          "pred_cfs": 885.8,
+          "gw_cfs": -100.1,
+          "upstream_cfs": 985.9
+        },
+        {
+          "actual_cfs": 151.5,
+          "actual_status": "observed",
+          "pred_cfs": 286.1,
+          "gw_cfs": -79.9,
+          "upstream_cfs": 366.0
+        },
+        {
+          "actual_cfs": null,
+          "actual_status": "seasonal_offline",
+          "pred_cfs": 123.1,
+          "gw_cfs": -70.1,
+          "upstream_cfs": 193.2
+        },
+        {
+          "actual_cfs": null,
+          "actual_status": "seasonal_offline",
+          "pred_cfs": 74.1,
+          "gw_cfs": -67.2,
+          "upstream_cfs": 141.3
+        },
+        {
+          "actual_cfs": 781.3,
+          "actual_status": "observed",
+          "pred_cfs": 1014.4,
+          "gw_cfs": -101.1,
+          "upstream_cfs": 1115.6
+        },
+        {
+          "actual_cfs": 228.5,
+          "actual_status": "observed",
+          "pred_cfs": 340.2,
+          "gw_cfs": -83.8,
+          "upstream_cfs": 424.0
+        },
+        {
+          "actual_cfs": null,
+          "actual_status": "seasonal_offline",
+          "pred_cfs": 136.6,
+          "gw_cfs": -71.0,
+          "upstream_cfs": 207.6
+        },
+        {
+          "actual_cfs": null,
+          "actual_status": "seasonal_offline",
+          "pred_cfs": 87.1,
+          "gw_cfs": -68.0,
+          "upstream_cfs": 155.1
+        },
+        {
+          "actual_cfs": 838.5,
+          "actual_status": "observed",
+          "pred_cfs": 971.7,
+          "gw_cfs": -101.2,
+          "upstream_cfs": 1072.9
+        },
+        {
+          "actual_cfs": 107.1,
+          "actual_status": "observed",
+          "pred_cfs": 230.8,
+          "gw_cfs": -76.7,
+          "upstream_cfs": 307.5
+        },
+        {
+          "actual_cfs": null,
+          "actual_status": "seasonal_offline",
+          "pred_cfs": 90.2,
+          "gw_cfs": -68.1,
+          "upstream_cfs": 158.3
+        },
+        {
+          "actual_cfs": null,
+          "actual_status": "seasonal_offline",
+          "pred_cfs": 79.6,
+          "gw_cfs": -67.5,
+          "upstream_cfs": 147.1
+        },
+        {
+          "actual_cfs": 626.4,
+          "actual_status": "observed",
+          "pred_cfs": 825.0,
+          "gw_cfs": -97.8,
+          "upstream_cfs": 922.8
+        },
+        {
+          "actual_cfs": 35.3,
+          "actual_status": "observed",
+          "pred_cfs": 161.3,
+          "gw_cfs": -69.1,
+          "upstream_cfs": 230.3
+        },
+        {
+          "actual_cfs": null,
+          "actual_status": "seasonal_offline",
+          "pred_cfs": 115.2,
+          "gw_cfs": -69.7,
+          "upstream_cfs": 185.0
+        },
+        {
+          "actual_cfs": null,
+          "actual_status": "seasonal_offline",
+          "pred_cfs": 156.4,
+          "gw_cfs": -74.3,
+          "upstream_cfs": 230.7
+        },
+        {
+          "actual_cfs": 662.0,
+          "actual_status": "observed",
+          "pred_cfs": 860.4,
+          "gw_cfs": -98.8,
+          "upstream_cfs": 959.3
+        },
+        {
+          "actual_cfs": 109.6,
+          "actual_status": "observed",
+          "pred_cfs": 260.4,
+          "gw_cfs": -76.9,
+          "upstream_cfs": 337.3
+        }
+      ]
+    },
+    {
+      "id": "fish_creek_wilson",
+      "name": "Fish Creek at Wilson",
+      "reach_subtitle": "West Bank spring-fed corridor above Wilson gauge",
+      "gauge_id": "13016450",
+      "gauge_url": "https://waterdata.usgs.gov/monitoring-location/13016450/",
+      "category": "tributary",
+      "formula_label": "Pre-2016 Headwater OLS (1996-2015 on Cache Ck + Moose) + M8a GW Gain (Fish Ck)",
+      "gw_role": "Strongly gaining spring creek (~55-75 cfs aquifer discharge sustaining baseflow year-round)",
+      "stats": {
+        "n_obs": 43,
+        "medae_cfs": 17.0,
+        "bias_cfs": -12.1,
+        "max_cfs": 455.7
+      },
+      "series": [
+        {
+          "actual_cfs": 41.7,
+          "actual_status": "observed",
+          "pred_cfs": 37.7,
+          "gw_cfs": 30.1,
+          "upstream_cfs": 7.6
+        },
+        {
+          "actual_cfs": 254.4,
+          "actual_status": "observed",
+          "pred_cfs": 275.0,
+          "gw_cfs": 25.0,
+          "upstream_cfs": 250.0
+        },
+        {
+          "actual_cfs": 316.9,
+          "actual_status": "observed",
+          "pred_cfs": 343.4,
+          "gw_cfs": 21.2,
+          "upstream_cfs": 322.2
+        },
+        {
+          "actual_cfs": 97.0,
+          "actual_status": "observed",
+          "pred_cfs": 80.4,
+          "gw_cfs": 28.9,
+          "upstream_cfs": 51.5
+        },
+        {
+          "actual_cfs": 68.5,
+          "actual_status": "observed",
+          "pred_cfs": 45.3,
+          "gw_cfs": 29.7,
+          "upstream_cfs": 15.5
+        },
+        {
+          "actual_cfs": 380.1,
+          "actual_status": "observed",
+          "pred_cfs": 398.2,
+          "gw_cfs": 27.8,
+          "upstream_cfs": 370.4
+        },
+        {
+          "actual_cfs": 455.7,
+          "actual_status": "observed",
+          "pred_cfs": 390.0,
+          "gw_cfs": 22.1,
+          "upstream_cfs": 367.9
+        },
+        {
+          "actual_cfs": 123.2,
+          "actual_status": "observed",
+          "pred_cfs": 84.8,
+          "gw_cfs": 30.8,
+          "upstream_cfs": 54.0
+        },
+        {
+          "actual_cfs": 48.3,
+          "actual_status": "observed",
+          "pred_cfs": 43.9,
+          "gw_cfs": 32.1,
+          "upstream_cfs": 11.7
+        },
+        {
+          "actual_cfs": 332.0,
+          "actual_status": "observed",
+          "pred_cfs": 344.2,
+          "gw_cfs": 29.1,
+          "upstream_cfs": 315.1
+        },
+        {
+          "actual_cfs": 369.6,
+          "actual_status": "observed",
+          "pred_cfs": 360.1,
+          "gw_cfs": 22.4,
+          "upstream_cfs": 337.8
+        },
+        {
+          "actual_cfs": 123.0,
+          "actual_status": "observed",
+          "pred_cfs": 77.1,
+          "gw_cfs": 28.3,
+          "upstream_cfs": 48.8
+        },
+        {
+          "actual_cfs": 36.8,
+          "actual_status": "observed",
+          "pred_cfs": 40.6,
+          "gw_cfs": 31.9,
+          "upstream_cfs": 8.7
+        },
+        {
+          "actual_cfs": 260.2,
+          "actual_status": "observed",
+          "pred_cfs": 298.1,
+          "gw_cfs": 27.5,
+          "upstream_cfs": 270.6
+        },
+        {
+          "actual_cfs": 421.9,
+          "actual_status": "observed",
+          "pred_cfs": 365.3,
+          "gw_cfs": 20.1,
+          "upstream_cfs": 345.2
+        },
+        {
+          "actual_cfs": 96.3,
+          "actual_status": "observed",
+          "pred_cfs": 78.9,
+          "gw_cfs": 29.8,
+          "upstream_cfs": 49.1
+        },
+        {
+          "actual_cfs": 44.5,
+          "actual_status": "observed",
+          "pred_cfs": 39.7,
+          "gw_cfs": 30.0,
+          "upstream_cfs": 9.7
+        },
+        {
+          "actual_cfs": 283.7,
+          "actual_status": "observed",
+          "pred_cfs": 300.7,
+          "gw_cfs": 27.2,
+          "upstream_cfs": 273.6
+        },
+        {
+          "actual_cfs": 402.2,
+          "actual_status": "observed",
+          "pred_cfs": 354.4,
+          "gw_cfs": 19.7,
+          "upstream_cfs": 334.7
+        },
+        {
+          "actual_cfs": 107.4,
+          "actual_status": "observed",
+          "pred_cfs": 75.3,
+          "gw_cfs": 28.3,
+          "upstream_cfs": 47.0
+        },
+        {
+          "actual_cfs": 35.3,
+          "actual_status": "observed",
+          "pred_cfs": 40.7,
+          "gw_cfs": 31.2,
+          "upstream_cfs": 9.4
+        },
+        {
+          "actual_cfs": 279.4,
+          "actual_status": "observed",
+          "pred_cfs": 255.4,
+          "gw_cfs": 23.6,
+          "upstream_cfs": 231.8
+        },
+        {
+          "actual_cfs": 318.1,
+          "actual_status": "observed",
+          "pred_cfs": 344.6,
+          "gw_cfs": 23.1,
+          "upstream_cfs": 321.4
+        },
+        {
+          "actual_cfs": 73.3,
+          "actual_status": "observed",
+          "pred_cfs": 73.5,
+          "gw_cfs": 30.2,
+          "upstream_cfs": 43.3
+        },
+        {
+          "actual_cfs": 41.1,
+          "actual_status": "observed",
+          "pred_cfs": 37.3,
+          "gw_cfs": 29.4,
+          "upstream_cfs": 7.9
+        },
+        {
+          "actual_cfs": 283.2,
+          "actual_status": "observed",
+          "pred_cfs": 266.6,
+          "gw_cfs": 23.1,
+          "upstream_cfs": 243.5
+        },
+        {
+          "actual_cfs": 395.5,
+          "actual_status": "observed",
+          "pred_cfs": 351.5,
+          "gw_cfs": 18.5,
+          "upstream_cfs": 333.0
+        },
+        {
+          "actual_cfs": 67.7,
+          "actual_status": "observed",
+          "pred_cfs": 75.8,
+          "gw_cfs": 30.0,
+          "upstream_cfs": 45.7
+        },
+        {
+          "actual_cfs": 38.1,
+          "actual_status": "observed",
+          "pred_cfs": 37.4,
+          "gw_cfs": 29.5,
+          "upstream_cfs": 7.9
+        },
+        {
+          "actual_cfs": 298.8,
+          "actual_status": "observed",
+          "pred_cfs": 298.3,
+          "gw_cfs": 23.2,
+          "upstream_cfs": 275.0
+        },
+        {
+          "actual_cfs": 400.9,
+          "actual_status": "observed",
+          "pred_cfs": 357.4,
+          "gw_cfs": 19.0,
+          "upstream_cfs": 338.4
+        },
+        {
+          "actual_cfs": 87.9,
+          "actual_status": "observed",
+          "pred_cfs": 81.2,
+          "gw_cfs": 29.2,
+          "upstream_cfs": 51.9
+        },
+        {
+          "actual_cfs": 46.0,
+          "actual_status": "observed",
+          "pred_cfs": 41.2,
+          "gw_cfs": 29.3,
+          "upstream_cfs": 11.9
+        },
+        {
+          "actual_cfs": 313.1,
+          "actual_status": "observed",
+          "pred_cfs": 318.0,
+          "gw_cfs": 24.0,
+          "upstream_cfs": 294.0
+        },
+        {
+          "actual_cfs": 322.9,
+          "actual_status": "observed",
+          "pred_cfs": 361.1,
+          "gw_cfs": 20.8,
+          "upstream_cfs": 340.3
+        },
+        {
+          "actual_cfs": 65.6,
+          "actual_status": "observed",
+          "pred_cfs": 78.2,
+          "gw_cfs": 29.8,
+          "upstream_cfs": 48.4
+        },
+        {
+          "actual_cfs": 44.0,
+          "actual_status": "observed",
+          "pred_cfs": 40.6,
+          "gw_cfs": 29.5,
+          "upstream_cfs": 11.1
+        },
+        {
+          "actual_cfs": 295.3,
+          "actual_status": "observed",
+          "pred_cfs": 276.4,
+          "gw_cfs": 23.6,
+          "upstream_cfs": 252.8
+        },
+        {
+          "actual_cfs": 421.1,
+          "actual_status": "observed",
+          "pred_cfs": 340.9,
+          "gw_cfs": 16.8,
+          "upstream_cfs": 324.1
+        },
+        {
+          "actual_cfs": 94.3,
+          "actual_status": "observed",
+          "pred_cfs": 73.8,
+          "gw_cfs": 28.6,
+          "upstream_cfs": 45.2
+        },
+        {
+          "actual_cfs": 50.2,
+          "actual_status": "observed",
+          "pred_cfs": 36.0,
+          "gw_cfs": 29.5,
+          "upstream_cfs": 6.5
+        },
+        {
+          "actual_cfs": 369.1,
+          "actual_status": "observed",
+          "pred_cfs": 264.0,
+          "gw_cfs": 20.4,
+          "upstream_cfs": 243.6
+        },
+        {
+          "actual_cfs": 344.4,
+          "actual_status": "observed",
+          "pred_cfs": 345.2,
+          "gw_cfs": 23.0,
+          "upstream_cfs": 322.2
+        }
+      ]
+    },
+    {
+      "id": "flat_creek_cache",
+      "name": "Flat Creek below Cache Creek",
+      "reach_subtitle": "National Elk Refuge & Town of Jackson corridor",
+      "gauge_id": "13018350",
+      "gauge_url": "https://waterdata.usgs.gov/monitoring-location/13018350/",
+      "category": "tributary",
+      "formula_label": "Cache Ck (13018300) + Pre-2016 Upper Flat Headwater OLS (1989-2015) + M8a GW Gain",
+      "gw_role": "Losing upper fan transitioning to strong lower spring-fed gaining reach through Town of Jackson",
+      "stats": {
+        "n_obs": 43,
+        "medae_cfs": 10.3,
+        "bias_cfs": -6.1,
+        "max_cfs": 206.0
+      },
+      "series": [
+        {
+          "actual_cfs": 65.3,
+          "actual_status": "observed",
+          "pred_cfs": 61.3,
+          "gw_cfs": 26.4,
+          "upstream_cfs": 34.9
+        },
+        {
+          "actual_cfs": 124.4,
+          "actual_status": "observed",
+          "pred_cfs": 96.5,
+          "gw_cfs": 29.5,
+          "upstream_cfs": 67.1
+        },
+        {
+          "actual_cfs": 78.3,
+          "actual_status": "observed",
+          "pred_cfs": 78.1,
+          "gw_cfs": 25.3,
+          "upstream_cfs": 52.8
+        },
+        {
+          "actual_cfs": 75.2,
+          "actual_status": "observed",
+          "pred_cfs": 76.6,
+          "gw_cfs": 27.3,
+          "upstream_cfs": 49.3
+        },
+        {
+          "actual_cfs": 89.3,
+          "actual_status": "observed",
+          "pred_cfs": 70.5,
+          "gw_cfs": 28.6,
+          "upstream_cfs": 41.8
+        },
+        {
+          "actual_cfs": 198.8,
+          "actual_status": "observed",
+          "pred_cfs": 206.0,
+          "gw_cfs": 34.2,
+          "upstream_cfs": 171.8
+        },
+        {
+          "actual_cfs": 173.7,
+          "actual_status": "observed",
+          "pred_cfs": 115.0,
+          "gw_cfs": 22.5,
+          "upstream_cfs": 92.5
+        },
+        {
+          "actual_cfs": 103.2,
+          "actual_status": "observed",
+          "pred_cfs": 81.7,
+          "gw_cfs": 30.4,
+          "upstream_cfs": 51.4
+        },
+        {
+          "actual_cfs": 85.3,
+          "actual_status": "observed",
+          "pred_cfs": 66.9,
+          "gw_cfs": 28.4,
+          "upstream_cfs": 38.5
+        },
+        {
+          "actual_cfs": 181.4,
+          "actual_status": "observed",
+          "pred_cfs": 157.3,
+          "gw_cfs": 33.7,
+          "upstream_cfs": 123.7
+        },
+        {
+          "actual_cfs": 131.0,
+          "actual_status": "observed",
+          "pred_cfs": 90.1,
+          "gw_cfs": 23.8,
+          "upstream_cfs": 66.3
+        },
+        {
+          "actual_cfs": 80.8,
+          "actual_status": "observed",
+          "pred_cfs": 75.6,
+          "gw_cfs": 28.7,
+          "upstream_cfs": 46.9
+        },
+        {
+          "actual_cfs": 66.3,
+          "actual_status": "observed",
+          "pred_cfs": 64.0,
+          "gw_cfs": 28.1,
+          "upstream_cfs": 35.9
+        },
+        {
+          "actual_cfs": 155.2,
+          "actual_status": "observed",
+          "pred_cfs": 116.9,
+          "gw_cfs": 32.0,
+          "upstream_cfs": 85.0
+        },
+        {
+          "actual_cfs": 100.1,
+          "actual_status": "observed",
+          "pred_cfs": 100.1,
+          "gw_cfs": 27.3,
+          "upstream_cfs": 72.8
+        },
+        {
+          "actual_cfs": 83.1,
+          "actual_status": "observed",
+          "pred_cfs": 75.1,
+          "gw_cfs": 27.9,
+          "upstream_cfs": 47.2
+        },
+        {
+          "actual_cfs": 77.9,
+          "actual_status": "observed",
+          "pred_cfs": 62.2,
+          "gw_cfs": 25.4,
+          "upstream_cfs": 36.8
+        },
+        {
+          "actual_cfs": 155.1,
+          "actual_status": "observed",
+          "pred_cfs": 121.7,
+          "gw_cfs": 34.2,
+          "upstream_cfs": 87.5
+        },
+        {
+          "actual_cfs": 107.1,
+          "actual_status": "observed",
+          "pred_cfs": 89.5,
+          "gw_cfs": 25.9,
+          "upstream_cfs": 63.7
+        },
+        {
+          "actual_cfs": 75.1,
+          "actual_status": "observed",
+          "pred_cfs": 74.0,
+          "gw_cfs": 28.7,
+          "upstream_cfs": 45.3
+        },
+        {
+          "actual_cfs": 69.7,
+          "actual_status": "observed",
+          "pred_cfs": 62.7,
+          "gw_cfs": 26.1,
+          "upstream_cfs": 36.5
+        },
+        {
+          "actual_cfs": 90.9,
+          "actual_status": "observed",
+          "pred_cfs": 83.8,
+          "gw_cfs": 32.7,
+          "upstream_cfs": 51.2
+        },
+        {
+          "actual_cfs": 41.9,
+          "actual_status": "observed",
+          "pred_cfs": 82.6,
+          "gw_cfs": 30.5,
+          "upstream_cfs": 52.0
+        },
+        {
+          "actual_cfs": 61.6,
+          "actual_status": "observed",
+          "pred_cfs": 70.4,
+          "gw_cfs": 28.3,
+          "upstream_cfs": 42.1
+        },
+        {
+          "actual_cfs": 52.3,
+          "actual_status": "observed",
+          "pred_cfs": 63.6,
+          "gw_cfs": 28.5,
+          "upstream_cfs": 35.2
+        },
+        {
+          "actual_cfs": 74.8,
+          "actual_status": "observed",
+          "pred_cfs": 93.6,
+          "gw_cfs": 32.2,
+          "upstream_cfs": 61.4
+        },
+        {
+          "actual_cfs": 103.3,
+          "actual_status": "observed",
+          "pred_cfs": 82.8,
+          "gw_cfs": 20.6,
+          "upstream_cfs": 62.2
+        },
+        {
+          "actual_cfs": 63.5,
+          "actual_status": "observed",
+          "pred_cfs": 69.9,
+          "gw_cfs": 25.6,
+          "upstream_cfs": 44.2
+        },
+        {
+          "actual_cfs": 56.3,
+          "actual_status": "observed",
+          "pred_cfs": 59.2,
+          "gw_cfs": 24.0,
+          "upstream_cfs": 35.2
+        },
+        {
+          "actual_cfs": 118.9,
+          "actual_status": "observed",
+          "pred_cfs": 122.0,
+          "gw_cfs": 33.1,
+          "upstream_cfs": 88.9
+        },
+        {
+          "actual_cfs": 77.0,
+          "actual_status": "observed",
+          "pred_cfs": 94.0,
+          "gw_cfs": 27.2,
+          "upstream_cfs": 66.9
+        },
+        {
+          "actual_cfs": 71.8,
+          "actual_status": "observed",
+          "pred_cfs": 77.1,
+          "gw_cfs": 27.5,
+          "upstream_cfs": 49.6
+        },
+        {
+          "actual_cfs": 61.2,
+          "actual_status": "observed",
+          "pred_cfs": 64.6,
+          "gw_cfs": 25.9,
+          "upstream_cfs": 38.7
+        },
+        {
+          "actual_cfs": 123.7,
+          "actual_status": "observed",
+          "pred_cfs": 136.6,
+          "gw_cfs": 31.3,
+          "upstream_cfs": 105.3
+        },
+        {
+          "actual_cfs": 74.2,
+          "actual_status": "observed",
+          "pred_cfs": 94.1,
+          "gw_cfs": 25.6,
+          "upstream_cfs": 68.5
+        },
+        {
+          "actual_cfs": 67.5,
+          "actual_status": "observed",
+          "pred_cfs": 72.1,
+          "gw_cfs": 25.6,
+          "upstream_cfs": 46.6
+        },
+        {
+          "actual_cfs": 61.6,
+          "actual_status": "observed",
+          "pred_cfs": 64.2,
+          "gw_cfs": 26.3,
+          "upstream_cfs": 38.0
+        },
+        {
+          "actual_cfs": 117.7,
+          "actual_status": "observed",
+          "pred_cfs": 99.6,
+          "gw_cfs": 30.2,
+          "upstream_cfs": 69.4
+        },
+        {
+          "actual_cfs": 84.8,
+          "actual_status": "observed",
+          "pred_cfs": 77.9,
+          "gw_cfs": 23.5,
+          "upstream_cfs": 54.4
+        },
+        {
+          "actual_cfs": 63.0,
+          "actual_status": "observed",
+          "pred_cfs": 73.3,
+          "gw_cfs": 29.6,
+          "upstream_cfs": 43.8
+        },
+        {
+          "actual_cfs": 57.2,
+          "actual_status": "observed",
+          "pred_cfs": 63.8,
+          "gw_cfs": 29.8,
+          "upstream_cfs": 34.0
+        },
+        {
+          "actual_cfs": 112.5,
+          "actual_status": "observed",
+          "pred_cfs": 87.4,
+          "gw_cfs": 26.0,
+          "upstream_cfs": 61.4
+        },
+        {
+          "actual_cfs": 96.8,
+          "actual_status": "observed",
+          "pred_cfs": 73.8,
+          "gw_cfs": 21.1,
+          "upstream_cfs": 52.7
+        }
+      ]
+    },
+    {
+      "id": "hoback_jackson",
+      "name": "Hoback River near Jackson",
+      "reach_subtitle": "Southern canyon tributary (continuous USGS gauge since May 2022)",
+      "gauge_id": "13019500",
+      "gauge_url": "https://waterdata.usgs.gov/monitoring-location/13019500/",
+      "category": "tributary",
+      "formula_label": "Zero-Parameter Drainage-Area Snowmelt Routing (Kelly + Buffalo Fork) + M8a GW Gain",
+      "gw_role": "Snowmelt-dominated mountain river with modest alluvial-canyon groundwater gain (~4-7 cfs)",
+      "stats": {
+        "n_obs": 18,
+        "medae_cfs": 29.8,
+        "bias_cfs": -61.7,
+        "max_cfs": 2364.0
+      },
+      "series": [
+        {
+          "actual_cfs": null,
+          "actual_status": "pre_gauge",
+          "pred_cfs": 197.5,
+          "gw_cfs": 5.2,
+          "upstream_cfs": 192.4
+        },
+        {
+          "actual_cfs": null,
+          "actual_status": "pre_gauge",
+          "pred_cfs": 1197.0,
+          "gw_cfs": 3.3,
+          "upstream_cfs": 1193.7
+        },
+        {
+          "actual_cfs": null,
+          "actual_status": "pre_gauge",
+          "pred_cfs": 356.5,
+          "gw_cfs": 7.6,
+          "upstream_cfs": 348.9
+        },
+        {
+          "actual_cfs": null,
+          "actual_status": "pre_gauge",
+          "pred_cfs": 303.8,
+          "gw_cfs": 5.5,
+          "upstream_cfs": 298.2
+        },
+        {
+          "actual_cfs": null,
+          "actual_status": "pre_gauge",
+          "pred_cfs": 247.0,
+          "gw_cfs": 4.9,
+          "upstream_cfs": 242.1
+        },
+        {
+          "actual_cfs": null,
+          "actual_status": "pre_gauge",
+          "pred_cfs": 2347.2,
+          "gw_cfs": 2.9,
+          "upstream_cfs": 2344.3
+        },
+        {
+          "actual_cfs": null,
+          "actual_status": "pre_gauge",
+          "pred_cfs": 1062.5,
+          "gw_cfs": 7.8,
+          "upstream_cfs": 1054.7
+        },
+        {
+          "actual_cfs": null,
+          "actual_status": "pre_gauge",
+          "pred_cfs": 329.1,
+          "gw_cfs": 7.2,
+          "upstream_cfs": 321.9
+        },
+        {
+          "actual_cfs": null,
+          "actual_status": "pre_gauge",
+          "pred_cfs": 274.5,
+          "gw_cfs": 5.6,
+          "upstream_cfs": 268.9
+        },
+        {
+          "actual_cfs": null,
+          "actual_status": "pre_gauge",
+          "pred_cfs": 2364.0,
+          "gw_cfs": 3.1,
+          "upstream_cfs": 2360.9
+        },
+        {
+          "actual_cfs": null,
+          "actual_status": "pre_gauge",
+          "pred_cfs": 768.1,
+          "gw_cfs": 8.1,
+          "upstream_cfs": 760.0
+        },
+        {
+          "actual_cfs": null,
+          "actual_status": "pre_gauge",
+          "pred_cfs": 264.1,
+          "gw_cfs": 6.8,
+          "upstream_cfs": 257.3
+        },
+        {
+          "actual_cfs": null,
+          "actual_status": "pre_gauge",
+          "pred_cfs": 216.2,
+          "gw_cfs": 5.4,
+          "upstream_cfs": 210.8
+        },
+        {
+          "actual_cfs": null,
+          "actual_status": "pre_gauge",
+          "pred_cfs": 1280.1,
+          "gw_cfs": 3.7,
+          "upstream_cfs": 1276.4
+        },
+        {
+          "actual_cfs": null,
+          "actual_status": "pre_gauge",
+          "pred_cfs": 653.1,
+          "gw_cfs": 7.1,
+          "upstream_cfs": 646.0
+        },
+        {
+          "actual_cfs": null,
+          "actual_status": "pre_gauge",
+          "pred_cfs": 262.0,
+          "gw_cfs": 6.6,
+          "upstream_cfs": 255.4
+        },
+        {
+          "actual_cfs": null,
+          "actual_status": "pre_gauge",
+          "pred_cfs": 208.0,
+          "gw_cfs": 5.3,
+          "upstream_cfs": 202.7
+        },
+        {
+          "actual_cfs": null,
+          "actual_status": "pre_gauge",
+          "pred_cfs": 1567.6,
+          "gw_cfs": 4.0,
+          "upstream_cfs": 1563.6
+        },
+        {
+          "actual_cfs": null,
+          "actual_status": "pre_gauge",
+          "pred_cfs": 608.6,
+          "gw_cfs": 7.5,
+          "upstream_cfs": 601.0
+        },
+        {
+          "actual_cfs": null,
+          "actual_status": "pre_gauge",
+          "pred_cfs": 237.9,
+          "gw_cfs": 6.6,
+          "upstream_cfs": 231.3
+        },
+        {
+          "actual_cfs": null,
+          "actual_status": "pre_gauge",
+          "pred_cfs": 213.4,
+          "gw_cfs": 5.3,
+          "upstream_cfs": 208.0
+        },
+        {
+          "actual_cfs": null,
+          "actual_status": "pre_gauge",
+          "pred_cfs": 1106.9,
+          "gw_cfs": 3.9,
+          "upstream_cfs": 1103.1
+        },
+        {
+          "actual_cfs": null,
+          "actual_status": "pre_gauge",
+          "pred_cfs": 326.6,
+          "gw_cfs": 7.2,
+          "upstream_cfs": 319.3
+        },
+        {
+          "actual_cfs": null,
+          "actual_status": "pre_gauge",
+          "pred_cfs": 207.2,
+          "gw_cfs": 6.0,
+          "upstream_cfs": 201.2
+        },
+        {
+          "actual_cfs": null,
+          "actual_status": "pre_gauge",
+          "pred_cfs": 172.7,
+          "gw_cfs": 5.0,
+          "upstream_cfs": 167.7
+        },
+        {
+          "actual_cfs": 1735.4,
+          "actual_status": "observed",
+          "pred_cfs": 1231.3,
+          "gw_cfs": 3.4,
+          "upstream_cfs": 1227.9
+        },
+        {
+          "actual_cfs": 446.5,
+          "actual_status": "observed",
+          "pred_cfs": 499.0,
+          "gw_cfs": 6.6,
+          "upstream_cfs": 492.4
+        },
+        {
+          "actual_cfs": 210.3,
+          "actual_status": "observed",
+          "pred_cfs": 208.3,
+          "gw_cfs": 6.2,
+          "upstream_cfs": 202.0
+        },
+        {
+          "actual_cfs": 174.3,
+          "actual_status": "observed",
+          "pred_cfs": 158.0,
+          "gw_cfs": 5.1,
+          "upstream_cfs": 152.9
+        },
+        {
+          "actual_cfs": 1728.6,
+          "actual_status": "observed",
+          "pred_cfs": 1383.8,
+          "gw_cfs": 3.2,
+          "upstream_cfs": 1380.6
+        },
+        {
+          "actual_cfs": 558.7,
+          "actual_status": "observed",
+          "pred_cfs": 527.0,
+          "gw_cfs": 7.4,
+          "upstream_cfs": 519.5
+        },
+        {
+          "actual_cfs": 235.0,
+          "actual_status": "observed",
+          "pred_cfs": 246.2,
+          "gw_cfs": 6.8,
+          "upstream_cfs": 239.4
+        },
+        {
+          "actual_cfs": 196.0,
+          "actual_status": "observed",
+          "pred_cfs": 175.1,
+          "gw_cfs": 5.3,
+          "upstream_cfs": 169.8
+        },
+        {
+          "actual_cfs": 1699.9,
+          "actual_status": "observed",
+          "pred_cfs": 1390.0,
+          "gw_cfs": 3.0,
+          "upstream_cfs": 1387.0
+        },
+        {
+          "actual_cfs": 431.2,
+          "actual_status": "observed",
+          "pred_cfs": 407.7,
+          "gw_cfs": 7.7,
+          "upstream_cfs": 400.0
+        },
+        {
+          "actual_cfs": 203.8,
+          "actual_status": "observed",
+          "pred_cfs": 183.8,
+          "gw_cfs": 6.4,
+          "upstream_cfs": 177.4
+        },
+        {
+          "actual_cfs": 172.0,
+          "actual_status": "observed",
+          "pred_cfs": 166.2,
+          "gw_cfs": 5.2,
+          "upstream_cfs": 161.0
+        },
+        {
+          "actual_cfs": 1357.6,
+          "actual_status": "observed",
+          "pred_cfs": 1161.8,
+          "gw_cfs": 3.2,
+          "upstream_cfs": 1158.6
+        },
+        {
+          "actual_cfs": 333.5,
+          "actual_status": "observed",
+          "pred_cfs": 305.7,
+          "gw_cfs": 7.5,
+          "upstream_cfs": 298.1
+        },
+        {
+          "actual_cfs": 216.1,
+          "actual_status": "observed",
+          "pred_cfs": 208.5,
+          "gw_cfs": 6.2,
+          "upstream_cfs": 202.4
+        },
+        {
+          "actual_cfs": 302.4,
+          "actual_status": "observed",
+          "pred_cfs": 252.7,
+          "gw_cfs": 4.5,
+          "upstream_cfs": 248.2
+        },
+        {
+          "actual_cfs": 1037.7,
+          "actual_status": "observed",
+          "pred_cfs": 1313.1,
+          "gw_cfs": 3.6,
+          "upstream_cfs": 1309.5
+        },
+        {
+          "actual_cfs": 347.4,
+          "actual_status": "observed",
+          "pred_cfs": 457.7,
+          "gw_cfs": 6.9,
+          "upstream_cfs": 450.8
+        }
+      ]
+    },
+    {
+      "id": "spring_creek_wb",
+      "name": "West Bank Spring Creek",
+      "reach_subtitle": "Ungauged groundwater-fed spring creek (Wilson / Spring Creek bench)",
+      "gauge_id": "ungauged_benchmark",
+      "gauge_url": "https://waterdata.usgs.gov/wy/nwis/rt",
+      "category": "tributary",
+      "formula_label": "Direct M8a Groundwater Discharge (West Bank Spring Creek gid=8)",
+      "gw_role": "100% groundwater-fed spring creek; compared directly against 20-35 cfs Teton County/USGS field benchmark",
+      "benchmark_range_cfs": [
+        20.0,
+        35.0
+      ],
+      "stats": {
+        "n_obs": 0,
+        "medae_cfs": null,
+        "bias_cfs": null,
+        "max_cfs": 25.2
+      },
+      "series": [
+        {
+          "actual_cfs": null,
+          "actual_status": "ungauged_benchmark",
+          "pred_cfs": 23.2,
+          "gw_cfs": 23.2,
+          "upstream_cfs": 0.0
+        },
+        {
+          "actual_cfs": null,
+          "actual_status": "ungauged_benchmark",
+          "pred_cfs": 18.1,
+          "gw_cfs": 18.1,
+          "upstream_cfs": 0.0
+        },
+        {
+          "actual_cfs": null,
+          "actual_status": "ungauged_benchmark",
+          "pred_cfs": 14.4,
+          "gw_cfs": 14.4,
+          "upstream_cfs": 0.0
+        },
+        {
+          "actual_cfs": null,
+          "actual_status": "ungauged_benchmark",
+          "pred_cfs": 21.8,
+          "gw_cfs": 21.8,
+          "upstream_cfs": 0.0
+        },
+        {
+          "actual_cfs": null,
+          "actual_status": "ungauged_benchmark",
+          "pred_cfs": 23.0,
+          "gw_cfs": 23.0,
+          "upstream_cfs": 0.0
+        },
+        {
+          "actual_cfs": null,
+          "actual_status": "ungauged_benchmark",
+          "pred_cfs": 20.0,
+          "gw_cfs": 20.0,
+          "upstream_cfs": 0.0
+        },
+        {
+          "actual_cfs": null,
+          "actual_status": "ungauged_benchmark",
+          "pred_cfs": 15.3,
+          "gw_cfs": 15.3,
+          "upstream_cfs": 0.0
+        },
+        {
+          "actual_cfs": null,
+          "actual_status": "ungauged_benchmark",
+          "pred_cfs": 23.8,
+          "gw_cfs": 23.8,
+          "upstream_cfs": 0.0
+        },
+        {
+          "actual_cfs": null,
+          "actual_status": "ungauged_benchmark",
+          "pred_cfs": 25.2,
+          "gw_cfs": 25.2,
+          "upstream_cfs": 0.0
+        },
+        {
+          "actual_cfs": null,
+          "actual_status": "ungauged_benchmark",
+          "pred_cfs": 21.3,
+          "gw_cfs": 21.3,
+          "upstream_cfs": 0.0
+        },
+        {
+          "actual_cfs": null,
+          "actual_status": "ungauged_benchmark",
+          "pred_cfs": 15.9,
+          "gw_cfs": 15.9,
+          "upstream_cfs": 0.0
+        },
+        {
+          "actual_cfs": null,
+          "actual_status": "ungauged_benchmark",
+          "pred_cfs": 22.2,
+          "gw_cfs": 22.2,
+          "upstream_cfs": 0.0
+        },
+        {
+          "actual_cfs": null,
+          "actual_status": "ungauged_benchmark",
+          "pred_cfs": 24.9,
+          "gw_cfs": 24.9,
+          "upstream_cfs": 0.0
+        },
+        {
+          "actual_cfs": null,
+          "actual_status": "ungauged_benchmark",
+          "pred_cfs": 20.4,
+          "gw_cfs": 20.4,
+          "upstream_cfs": 0.0
+        },
+        {
+          "actual_cfs": null,
+          "actual_status": "ungauged_benchmark",
+          "pred_cfs": 14.1,
+          "gw_cfs": 14.1,
+          "upstream_cfs": 0.0
+        },
+        {
+          "actual_cfs": null,
+          "actual_status": "ungauged_benchmark",
+          "pred_cfs": 22.8,
+          "gw_cfs": 22.8,
+          "upstream_cfs": 0.0
+        },
+        {
+          "actual_cfs": null,
+          "actual_status": "ungauged_benchmark",
+          "pred_cfs": 23.6,
+          "gw_cfs": 23.6,
+          "upstream_cfs": 0.0
+        },
+        {
+          "actual_cfs": null,
+          "actual_status": "ungauged_benchmark",
+          "pred_cfs": 20.0,
+          "gw_cfs": 20.0,
+          "upstream_cfs": 0.0
+        },
+        {
+          "actual_cfs": null,
+          "actual_status": "ungauged_benchmark",
+          "pred_cfs": 13.9,
+          "gw_cfs": 13.9,
+          "upstream_cfs": 0.0
+        },
+        {
+          "actual_cfs": null,
+          "actual_status": "ungauged_benchmark",
+          "pred_cfs": 21.9,
+          "gw_cfs": 21.9,
+          "upstream_cfs": 0.0
+        },
+        {
+          "actual_cfs": null,
+          "actual_status": "ungauged_benchmark",
+          "pred_cfs": 24.3,
+          "gw_cfs": 24.3,
+          "upstream_cfs": 0.0
+        },
+        {
+          "actual_cfs": null,
+          "actual_status": "ungauged_benchmark",
+          "pred_cfs": 17.2,
+          "gw_cfs": 17.2,
+          "upstream_cfs": 0.0
+        },
+        {
+          "actual_cfs": null,
+          "actual_status": "ungauged_benchmark",
+          "pred_cfs": 15.5,
+          "gw_cfs": 15.5,
+          "upstream_cfs": 0.0
+        },
+        {
+          "actual_cfs": null,
+          "actual_status": "ungauged_benchmark",
+          "pred_cfs": 22.5,
+          "gw_cfs": 22.5,
+          "upstream_cfs": 0.0
+        },
+        {
+          "actual_cfs": null,
+          "actual_status": "ungauged_benchmark",
+          "pred_cfs": 22.6,
+          "gw_cfs": 22.6,
+          "upstream_cfs": 0.0
+        },
+        {
+          "actual_cfs": null,
+          "actual_status": "ungauged_benchmark",
+          "pred_cfs": 16.3,
+          "gw_cfs": 16.3,
+          "upstream_cfs": 0.0
+        },
+        {
+          "actual_cfs": null,
+          "actual_status": "ungauged_benchmark",
+          "pred_cfs": 12.3,
+          "gw_cfs": 12.3,
+          "upstream_cfs": 0.0
+        },
+        {
+          "actual_cfs": null,
+          "actual_status": "ungauged_benchmark",
+          "pred_cfs": 22.2,
+          "gw_cfs": 22.2,
+          "upstream_cfs": 0.0
+        },
+        {
+          "actual_cfs": null,
+          "actual_status": "ungauged_benchmark",
+          "pred_cfs": 22.4,
+          "gw_cfs": 22.4,
+          "upstream_cfs": 0.0
+        },
+        {
+          "actual_cfs": null,
+          "actual_status": "ungauged_benchmark",
+          "pred_cfs": 16.7,
+          "gw_cfs": 16.7,
+          "upstream_cfs": 0.0
+        },
+        {
+          "actual_cfs": null,
+          "actual_status": "ungauged_benchmark",
+          "pred_cfs": 12.6,
+          "gw_cfs": 12.6,
+          "upstream_cfs": 0.0
+        },
+        {
+          "actual_cfs": null,
+          "actual_status": "ungauged_benchmark",
+          "pred_cfs": 22.0,
+          "gw_cfs": 22.0,
+          "upstream_cfs": 0.0
+        },
+        {
+          "actual_cfs": null,
+          "actual_status": "ungauged_benchmark",
+          "pred_cfs": 22.5,
+          "gw_cfs": 22.5,
+          "upstream_cfs": 0.0
+        },
+        {
+          "actual_cfs": null,
+          "actual_status": "ungauged_benchmark",
+          "pred_cfs": 17.2,
+          "gw_cfs": 17.2,
+          "upstream_cfs": 0.0
+        },
+        {
+          "actual_cfs": null,
+          "actual_status": "ungauged_benchmark",
+          "pred_cfs": 13.9,
+          "gw_cfs": 13.9,
+          "upstream_cfs": 0.0
+        },
+        {
+          "actual_cfs": null,
+          "actual_status": "ungauged_benchmark",
+          "pred_cfs": 22.4,
+          "gw_cfs": 22.4,
+          "upstream_cfs": 0.0
+        },
+        {
+          "actual_cfs": null,
+          "actual_status": "ungauged_benchmark",
+          "pred_cfs": 22.6,
+          "gw_cfs": 22.6,
+          "upstream_cfs": 0.0
+        },
+        {
+          "actual_cfs": null,
+          "actual_status": "ungauged_benchmark",
+          "pred_cfs": 16.9,
+          "gw_cfs": 16.9,
+          "upstream_cfs": 0.0
+        },
+        {
+          "actual_cfs": null,
+          "actual_status": "ungauged_benchmark",
+          "pred_cfs": 11.4,
+          "gw_cfs": 11.4,
+          "upstream_cfs": 0.0
+        },
+        {
+          "actual_cfs": null,
+          "actual_status": "ungauged_benchmark",
+          "pred_cfs": 21.6,
+          "gw_cfs": 21.6,
+          "upstream_cfs": 0.0
+        },
+        {
+          "actual_cfs": null,
+          "actual_status": "ungauged_benchmark",
+          "pred_cfs": 22.7,
+          "gw_cfs": 22.7,
+          "upstream_cfs": 0.0
+        },
+        {
+          "actual_cfs": null,
+          "actual_status": "ungauged_benchmark",
+          "pred_cfs": 14.6,
+          "gw_cfs": 14.6,
+          "upstream_cfs": 0.0
+        },
+        {
+          "actual_cfs": null,
+          "actual_status": "ungauged_benchmark",
+          "pred_cfs": 15.2,
+          "gw_cfs": 15.2,
+          "upstream_cfs": 0.0
+        }
+      ]
+    }
+  ]
+}

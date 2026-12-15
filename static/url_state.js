@@ -69,6 +69,8 @@ export const VALID_TESTING_ENTITIES = Object.freeze([
   "nonresident_idaho",
 ]);
 export const VALID_TESTING_SOURCES = Object.freeze(["well", "tap"]);
+export const VALID_STREAMFLOW_SCALES = Object.freeze(["per_stream", "log", "linear"]);
+export const VALID_STREAMFLOW_MODES = Object.freeze(["total", "gw"]);
 
 export const CAPTURE_PRESET_COORDS = Object.freeze({
   wilson: Object.freeze({ lat: 43.4855, lon: -110.8695 }),
@@ -351,7 +353,23 @@ export function parseUrlHash(rawHash = "") {
     lower === "deploy"
   ) {
     base = { view: "wiki", focusView: null, wikiSection: lower };
-  } else if (lower === "data-sources" || lower === "septic") {
+  } else if (lower === "data-sources" || lower === "datasets") {
+    base = { view: "data-sources", focusView: null };
+  } else if (
+    lower === "model-testing" ||
+    lower === "how-we-test" ||
+    lower === "validation" ||
+    lower === "confidence"
+  ) {
+    base = { view: "model-testing", focusView: null };
+  } else if (
+    lower === "streamflow" ||
+    lower === "streams" ||
+    lower === "stream-timeline" ||
+    lower === "rivers-cfs"
+  ) {
+    base = { view: "streamflow", focusView: null };
+  } else if (lower === "septic") {
     base = { view: "wiki", focusView: null, wikiSection: "our-data" };
   } else if (lower === "data-requests" || lower === "prr") {
     base = { view: "wiki", focusView: null, wikiSection: "records" };
@@ -600,6 +618,20 @@ export function parseUrlHash(rawHash = "") {
     };
     base.testing = testing;
     Object.assign(params, testing);
+  } else if (base.view === "streamflow") {
+    const qRaw = String(sp.get("q") || "").trim().toUpperCase();
+    const qMatch = /^(\d{4})-?Q([1-4])$/.exec(qRaw);
+    const q = qMatch ? `${qMatch[1]}-Q${qMatch[2]}` : "";
+    const streamRaw = String(sp.get("stream") || "").trim().toLowerCase();
+    const stream = /^[a-z0-9_-]{1,48}$/.test(streamRaw) ? streamRaw : "";
+    const scaleRaw = String(sp.get("scale") || "").trim().toLowerCase();
+    const scale = VALID_STREAMFLOW_SCALES.includes(scaleRaw) ? scaleRaw : "per_stream";
+    const modeRaw = String(sp.get("mode") || "").trim().toLowerCase();
+    const mode = VALID_STREAMFLOW_MODES.includes(modeRaw) ? modeRaw : "total";
+
+    const streamflow = { q, stream, scale, mode };
+    base.streamflow = streamflow;
+    Object.assign(params, streamflow);
   }
 
   return {
@@ -623,7 +655,29 @@ export function serializeUrlState(state = {}) {
     return sec ? `#wiki/${encodeURIComponent(sec)}` : "#wiki";
   }
 
+  if (view === "data-sources") return "#data-sources";
+  if (view === "model-testing") return "#model-testing";
+
   const sp = new URLSearchParams();
+
+  if (view === "streamflow") {
+    const sf = state.streamflow || {};
+    const qRaw = String(sf.q || "").trim().toUpperCase();
+    const qMatch = /^(\d{4})-?Q([1-4])$/.exec(qRaw);
+    if (qMatch) sp.set("q", `${qMatch[1]}-Q${qMatch[2]}`);
+    const streamRaw = String(sf.stream || "").trim().toLowerCase();
+    if (/^[a-z0-9_-]{1,48}$/.test(streamRaw)) sp.set("stream", streamRaw);
+    const scaleRaw = String(sf.scale || "per_stream").trim().toLowerCase();
+    if (VALID_STREAMFLOW_SCALES.includes(scaleRaw) && scaleRaw !== "per_stream") {
+      sp.set("scale", scaleRaw);
+    }
+    const modeRaw = String(sf.mode || "total").trim().toLowerCase();
+    if (VALID_STREAMFLOW_MODES.includes(modeRaw) && modeRaw !== "total") {
+      sp.set("mode", modeRaw);
+    }
+    const qs = sp.toString();
+    return qs ? `#streamflow?${qs}` : "#streamflow";
+  }
 
   if (view === "testing") {
     const t = state.testing || {};

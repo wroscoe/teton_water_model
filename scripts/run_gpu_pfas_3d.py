@@ -765,7 +765,9 @@ def main() -> None:
                 qr_p = q_riv_sp[rcn2]
                 b0_p = botm_t[0, rcn2]
                 rg_p = riv_group_t[rcn2]
-                is_gaining_reach = (rg_p == 2) | (rg_p == 4) | (rg_p == 5) | (rg_p == 6)
+                is_gaining_reach = (
+                    (rg_p == 1) | (rg_p == 2) | (rg_p == 4) | (rg_p == 5) | (rg_p == 6) | (rg_p == 8)
+                )
                 in_gain_riv = (qr_p < -1e-3) & (
                     (is_gaining_reach & (zn >= b0_p - 2.0))
                     | ((~is_gaining_reach) & (zn >= z_top_cap - 3.0))
@@ -1229,10 +1231,11 @@ def main() -> None:
     # -----------------------------------------------------------------------
     bef = cal_meta["inversion"]["before_metrics"]
     aft = cal_meta["inversion"]["after_metrics"]
+    vs_cpu = cal_meta.get("step0_parity", {}).get("vs_cpu_mf6_hds_sp1", {})
     cal_summary = {
-        "step0_parity_all_active_medae_ft": cal_meta["step0_parity"]["vs_cpu_mf6_hds_sp1"]["all_active_medae_ft"],
-        "step0_parity_usgs_medae_ft": cal_meta["step0_parity"]["vs_cpu_mf6_hds_sp1"]["usgs_wells_medae_ft"],
-        "step0_parity_wseo_medae_ft": cal_meta["step0_parity"]["vs_cpu_mf6_hds_sp1"]["wseo_wells_medae_ft"],
+        "step0_parity_all_active_medae_ft": vs_cpu.get("all_active_medae_ft"),
+        "step0_parity_usgs_medae_ft": vs_cpu.get("usgs_wells_medae_ft"),
+        "step0_parity_wseo_medae_ft": vs_cpu.get("wseo_wells_medae_ft"),
         "ift_max_fd_rel_err_pct": cal_meta["ift_gradient_gate"]["max_fd_rel_err_pct"],
         "ift_passed_lt_2pct": cal_meta["ift_gradient_gate"]["passed_lt_2pct"],
         "adam_steps": cal_meta["inversion"]["adam_steps"],

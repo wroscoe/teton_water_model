@@ -164,14 +164,50 @@ JAC_SWING_SITES = {
 _WORKER_CTX: dict[str, Any] = {}
 
 
-def macro_block_role(r: int, c: int, block_cells: int = 40) -> str:
-    """Canonical 4 km x 4 km (40x40 cell) nested spatial CV split.
+# Grid physical origin constants (UTM 12N EPSG:26912, matches build_mf6_grid.py)
+X_MIN_GRID = 504500.0
+Y_MAX_GRID = 4837000.0
+
+
+def macro_block_role_utm(x_m: float, y_m: float, block_m: float = 4000.0) -> str:
+    """Resolution-invariant physical UTM 12N macro-block CV split (4 km default, 2 km temporal).
+
+    Matches the canonical 100 m (40x40 cell) split with 0 differences across all wells,
+    and guarantees identical physical blocks and held-out wells at 100 m and 50 m.
+    """
+    br = int(math.floor((Y_MAX_GRID - float(y_m)) / float(block_m)))
+    bc = int(math.floor((float(x_m) - X_MIN_GRID) / float(block_m)))
+    h = int.from_bytes(hashlib.md5(f"jh_macro4km_{br}_{bc}".encode("utf-8")).digest()[:4], "little") % 20
+    if h < 5:
+        return "outer_test"
+    if h < 8:
+        return "inner_val"
+    return "inner_train"
+
+
+def macro_block_role(
+    r: int,
+    c: int,
+    block_cells: int = 40,
+    delr_m: float | None = None,
+    x_m: float | None = None,
+    y_m: float | None = None,
+) -> str:
+    """Canonical 4 km x 4 km nested spatial CV split.
 
     Deterministic across Stage 1 (build_mf6_gwf.py) and Stage 2 (build_gpu_flow_3d.py):
       - 60% inner_train (gradient/parameter fitting)
       - 15% inner_val   (checkpoint / early-stopping selection)
       - 25% outer_test  (strictly sealed from Stage 1, Stage 2 & checkpointing)
+    When x_m/y_m or delr_m is supplied, computes blocks from physical UTM coordinates so
+    100 m and 50 m grids seal the exact same physical 4 km (or 2 km) blocks.
     """
+    if x_m is not None and y_m is not None:
+        return macro_block_role_utm(x_m, y_m, block_m=float(block_cells) * 100.0)
+    if delr_m is not None:
+        xm = X_MIN_GRID + (int(c) + 0.5) * float(delr_m)
+        ym = Y_MAX_GRID - (int(r) + 0.5) * float(delr_m)
+        return macro_block_role_utm(xm, ym, block_m=float(block_cells) * 100.0)
     br, bc = int(r) // block_cells, int(c) // block_cells
     h = int.from_bytes(hashlib.md5(f"jh_macro4km_{br}_{bc}".encode("utf-8")).digest()[:4], "little") % 20
     if h < 5:
@@ -192,9 +228,21 @@ def write_atomic(path: Path, payload: bytes) -> None:
     os.replace(tmp, path)
 
 
-def load_static_context() -> dict[str, Any]:
-    """Load grid_3d.npz, forcing_quarterly.json, and head observation targets."""
-    z = np.load(GRID_NPZ)
+def load_static_context(
+    grid_dir: Path | None = None,
+    forcing_json: Path | None = None,
+    use_prism: bool = False,
+) -> dict[str, Any]:
+    """Load grid_3d.npz, forcing_quarterly.json, and head observation targets.
+
+    Supports arbitrary horizontal resolution (100 m default or 50 m via `grid_dir`)
+    and optional PRISM 800 m SWB climate & PET arrays (`use_prism=True`).
+    """
+    grid_npz_path = (Path(grid_dir) / "grid_3d.npz") if grid_dir is not None else GRID_NPZ
+    grid_meta_path = (Path(grid_dir) / "grid_3d_meta.json") if grid_dir is not None else GRID_META_JSON
+    forcing_path = Path(forcing_json) if forcing_json is not None else FORCING_JSON
+
+    z = np.load(grid_npz_path)
     top = z["top_m"].astype(np.float64)
     botm = z["botm_m"].astype(np.float64)
     idomain = z["idomain"].astype(np.int32)
@@ -215,6 +263,13 @@ def load_static_context() -> dict[str, Any]:
     lat_grid = z["lat_grid"].astype(np.float64)
 
     nlay, nrow, ncol = botm.shape
+    delr_m = float(round(abs(xc[1] - xc[0]), 6)) if len(xc) > 1 else 100.0
+    delc_m = float(round(abs(yc[0] - yc[1]), 6)) if len(yc) > 1 else 100.0
+    if grid_meta_path.is_file():
+        gmeta = json.loads(grid_meta_path.read_text(encoding="utf-8"))
+        delr_m = float(gmeta.get("grid", {}).get("delr_m", delr_m))
+        delc_m = float(gmeta.get("grid", {}).get("delc_m", delc_m))
+    cell_area_m2 = delr_m * delc_m
     act2d = idomain[0] == 1
 
     # Continuous Newton initial guess purely from topography (decoupled from well heads)
@@ -307,19 +362,28 @@ def load_static_context() -> dict[str, Any]:
 
     def ll_to_rc(lo: float, la: float) -> tuple[int, int]:
         ux, uy = to_utm.transform(lo, la)
-        r = int(round((yc[0] - uy) / 100.0))
-        c = int(round((ux - xc[0]) / 100.0))
+        r = int(round((yc[0] - uy) / delc_m))
+        c = int(round((ux - xc[0]) / delr_m))
+        return max(0, min(nrow - 1, r)), max(0, min(ncol - 1, c))
+
+    def utm_to_rc(ux: float, uy: float) -> tuple[int, int]:
+        r = int(round((yc[0] - uy) / delc_m))
+        c = int(round((ux - xc[0]) / delr_m))
         return max(0, min(nrow - 1, r)), max(0, min(ncol - 1, c))
 
     # Spread the 5 Town of Jackson Elk Refuge municipal wells across their true
-    # alluvial-gravel wellfield cells (Zone 3 across L1-L4) rather than stacking
-    # 3 PLSS-centroid permits into a single Zone 5 colluvium cell.
-    elk_rc = [(222, 161), (222, 160), (223, 160), (224, 159), (225, 158)]
+    # alluvial-gravel wellfield cells (Zone 3 across L1-L4) using physical UTM coords
+    # matching the canonical 100 m cells [(222,161), (222,160), (223,160), (224,159), (225,158)].
+    elk_utm_pts = [
+        (X_MIN_GRID + (c100 + 0.5) * 100.0, Y_MAX_GRID - (r100 + 0.5) * 100.0)
+        for r100, c100 in [(222, 161), (222, 160), (223, 160), (224, 159), (225, 158)]
+    ]
+    elk_rc = [utm_to_rc(ux, uy) for ux, uy in elk_utm_pts]
     wsk_rc = ll_to_rc(WEST_SNOW_KING_WELL[1], WEST_SNOW_KING_WELL[2])
     tvwsd_rc = ll_to_rc(TVWSD_UIC_WELL[1], TVWSD_UIC_WELL[2])
 
     # Load forcing
-    forcing = json.loads(FORCING_JSON.read_text(encoding="utf-8"))
+    forcing = json.loads(forcing_path.read_text(encoding="utf-8"))
 
     # Load head observation targets from wells_3d.json + gw_levels.json
     wells_doc = json.loads((DATA_DIR / "wells_3d.json").read_text(encoding="utf-8"))
@@ -335,8 +399,8 @@ def load_static_context() -> dict[str, Any]:
         lo = float(row[ci["lon"]])
         la = float(row[ci["lat"]])
         ux, uy = to_utm.transform(lo, la)
-        c = int(round((ux - xc[0]) / 100.0))
-        r = int(round((yc[0] - uy) / 100.0))
+        c = int(round((ux - xc[0]) / delr_m))
+        r = int(round((yc[0] - uy) / delc_m))
         if not (0 <= r < nrow and 0 <= c < ncol and idomain[0, r, c] == 1):
             continue
         d_ft = row[ci["total_depth_ft"]]
@@ -404,7 +468,7 @@ def load_static_context() -> dict[str, Any]:
         & (top <= 2120.0) & (zone[0] <= 4)
     )
 
-    return {
+    ctx_out: dict[str, Any] = {
         "top": top,
         "botm": botm,
         "thick": thick,
@@ -440,6 +504,9 @@ def load_static_context() -> dict[str, Any]:
         "nlay": nlay,
         "nrow": nrow,
         "ncol": ncol,
+        "delr_m": delr_m,
+        "delc_m": delc_m,
+        "cell_area_m2": cell_area_m2,
         "elk_rc": elk_rc,
         "wsk_rc": wsk_rc,
         "tvwsd_rc": tvwsd_rc,
@@ -451,7 +518,24 @@ def load_static_context() -> dict[str, Any]:
         "jac_start_utm": jac_start_utm,
         "jh1_jh3_dist_m": jh1_jh3_dist_m,
         "jac_obs_swings_ft": jac_obs_swings_ft,
+        "use_prism": bool(use_prism),
     }
+
+    if use_prism:
+        import fetch_prism_climate as prism_mod
+        ctx_out["prism"] = prism_mod.build_prism_grid_arrays(ctx_out)
+        # Precompute mean quarterly rch_mult from forcing_quarterly.json so interannual anomalies
+        # can scale PRISM's seasonal SWB climatology without distorting its seasonal cycle.
+        q_lists: dict[int, list[float]] = {1: [], 2: [], 3: [], 4: []}
+        for qrec in forcing.get("quarters", []):
+            qq = int(qrec["quarter"])
+            if qq in q_lists:
+                q_lists[qq].append(float(qrec["rch_mult"]))
+        ctx_out["forcing_q_rch_mean"] = {
+            qq: max(float(np.mean(vals)), 0.05) if vals else 1.0 for qq, vals in q_lists.items()
+        }
+
+    return ctx_out
 
 
 def _init_worker() -> None:
@@ -624,6 +708,7 @@ def build_ghb_spd_for_period(
     dn = 0.85 * float(stage_anom["13013650"]) if stage_anom is not None else 0.0
     ds = 0.85 * float(stage_anom["13018750"]) if stage_anom is not None else 0.0
 
+    delr_m = float(ctx.get("delr_m", 100.0))
     spd: list[tuple[tuple[int, int, int], float, float]] = []
     for r, c, h0 in ctx["ghb_n_cells"]:
         h_ghb = h0 + dn
@@ -631,7 +716,7 @@ def build_ghb_spd_for_period(
             if k == 0 and (r, c) in riv_set:
                 continue
             if idom[k, r, c] == 1:
-                cond = float(kh[k, r, c] * 100.0 * max(float(thick[k, r, c]), 1.0) / 800.0)
+                cond = float(kh[k, r, c] * delr_m * max(float(thick[k, r, c]), 1.0) / 800.0)
                 spd.append(((k, r, c), h_ghb, cond))
     for r, c, h0 in ctx["ghb_s_cells"]:
         h_ghb = h0 + ds
@@ -639,7 +724,7 @@ def build_ghb_spd_for_period(
             if k == 0 and (r, c) in riv_set:
                 continue
             if idom[k, r, c] == 1:
-                cond = float(kh[k, r, c] * 100.0 * max(float(thick[k, r, c]), 1.0) / 500.0)
+                cond = float(kh[k, r, c] * delr_m * max(float(thick[k, r, c]), 1.0) / 500.0)
                 spd.append(((k, r, c), h_ghb, cond))
     return spd
 
@@ -677,11 +762,35 @@ def build_rch_array(
     p: dict[str, float],
     rch_mult: float,
     irrig_mult: float,
+    quarter: int | None = None,
+    use_prism: bool | None = None,
 ) -> np.ndarray:
-    """Build 2D recharge array (m/d) = base*(1 + orog_boost*elev_norm)*rch_mult
-    + mountain-front fan inflow (Teton Pass/Trail Creek & Cache Creek) * rch_mult
-    + seasonal irrigation seepage * irrig_mult."""
+    """Build 2D recharge array (m/d).
+
+    Default (M7): base*(1 + orog_boost*elev_norm)*rch_mult + Cache Creek MFR + seasonal irrigation.
+    PRISM SWB mode (`use_prism=True` or `ctx["use_prism"]`):
+      rch_scale * swb_rch_m_d + Cache Creek MFR + seasonal irrigation,
+      preserving the true east-west Teton rain shadow and seasonal snowmelt wave.
+    """
     act2d = ctx["act2d"]
+    prism_active = bool(ctx.get("use_prism", False)) if use_prism is None else bool(use_prism)
+    if prism_active and "prism" in ctx:
+        pr = ctx["prism"]
+        rch_scale = float(p.get("rch_scale", 1.0))
+        if quarter is None:
+            base_field = rch_scale * pr["swb_rch_annual_m_d"]
+            rch = np.where(act2d, base_field * rch_mult, 0.0)
+        else:
+            # Quarterly climatology SWB recharge scaled by interannual anomaly relative to that quarter's mean
+            q_mean = float(ctx.get("forcing_q_rch_mean", {}).get(int(quarter), 1.0))
+            anom = float(np.clip(rch_mult / max(q_mean, 0.05), 0.35, 2.25))
+            base_field = rch_scale * pr["swb_rch_q_m_d"][int(quarter) - 1]
+            rch = np.where(act2d, base_field * anom, 0.0)
+        rch = np.where(ctx["cache_creek_mfr_mask"], rch + 0.0050 * rch_mult, rch)
+        if irrig_mult > 0.0:
+            rch = np.where(act2d & ctx["irrig_mask"], rch + p["irrig_rate"] * irrig_mult, rch)
+        return rch
+
     base_field = p["rch_base"] * (1.0 + p["orog_boost"] * ctx["elev_norm"])
     rch = np.where(act2d, base_field * rch_mult, 0.0)
     rch = np.where(ctx["zone6_rch_mask"], rch * 0.85, rch)
@@ -705,6 +814,8 @@ def trace_jac_streamline_l2(
     """Trace an RK2 particle in Layer 2 from JAC (-110.7370, 43.6030) over `years` with R=1.4."""
     nrow, ncol = ctx["nrow"], ctx["ncol"]
     xc, yc = ctx["xc"], ctx["yc"]
+    delr_m = float(ctx.get("delr_m", 100.0))
+    delc_m = float(ctx.get("delc_m", 100.0))
     ne_l2 = ctx["ne_3d"][1]
     vx_l2 = np.where(ctx["idomain"][1] == 1, qx_3d[1] / ne_l2, 0.0)
     vy_l2 = np.where(ctx["idomain"][1] == 1, qy_3d[1] / ne_l2, 0.0)
@@ -712,8 +823,8 @@ def trace_jac_streamline_l2(
     to_ll = pyproj.Transformer.from_crs("EPSG:26912", "EPSG:4326", always_xy=True)
 
     def sample_v(ux: float, uy: float) -> tuple[float, float]:
-        cf = (ux - xc[0]) / 100.0
-        rf = (yc[0] - uy) / 100.0
+        cf = (ux - xc[0]) / delr_m
+        rf = (yc[0] - uy) / delc_m
         r0 = int(math.floor(rf))
         c0 = int(math.floor(cf))
         if not (0 <= r0 < nrow - 1 and 0 <= c0 < ncol - 1):
@@ -755,8 +866,8 @@ def trace_jac_streamline_l2(
             uy += dy
             dist_m += math.hypot(dx, dy)
         lo, la = to_ll.transform(ux, uy)
-        ri = max(0, min(nrow - 1, int(round((yc[0] - uy) / 100.0))))
-        ci = max(0, min(ncol - 1, int(round((ux - xc[0]) / 100.0))))
+        ri = max(0, min(nrow - 1, int(round((yc[0] - uy) / delc_m))))
+        ci = max(0, min(ncol - 1, int(round((ux - xc[0]) / delr_m))))
         pts.append({
             "year": yr,
             "lon": round(lo, 5),
@@ -830,6 +941,7 @@ def evaluate_steady_state_metrics(
     q_by_stream_cfs = {RIV_GROUP_NAMES[g]: round(q_by_grp_m3d[g] * M3D_TO_CFS, 2) for g in sorted(RIV_GROUP_NAMES)}
 
     # Head residuals (strictly Dev 75% 4 km blocks for calibration loss; outer 25% reported only)
+    delr_m = float(ctx.get("delr_m", 100.0))
     usgs_err, usgs_signed, usgs_dev_err = [], [], []
     wseo_err, wseo_signed, wseo_dev_err = [], [], []
     for k, r, c, obs_ft, _, _, _ in ctx["usgs_obs"]:
@@ -838,7 +950,7 @@ def evaluate_steady_state_metrics(
             diff = h_m * M_TO_FT - obs_ft
             usgs_signed.append(diff)
             usgs_err.append(abs(diff))
-            if macro_block_role(r, c) != "outer_test":
+            if macro_block_role(r, c, 40, delr_m=delr_m) != "outer_test":
                 usgs_dev_err.append(abs(diff))
     for k, r, c, obs_ft, _, _, _ in ctx["wseo_obs"]:
         h_m = float(hds[k, r, c])
@@ -846,7 +958,7 @@ def evaluate_steady_state_metrics(
             diff = h_m * M_TO_FT - obs_ft
             wseo_signed.append(diff)
             wseo_err.append(abs(diff))
-            if macro_block_role(r, c) != "outer_test":
+            if macro_block_role(r, c, 40, delr_m=delr_m) != "outer_test":
                 wseo_dev_err.append(abs(diff))
 
     usgs_mae = float(np.mean(usgs_err)) if usgs_err else 999.0
@@ -868,9 +980,10 @@ def evaluate_steady_state_metrics(
 
     qx_3d, qy_3d, _ = extract_spdis_3d(cbc, nlay, nrow, ncol)
     rj, cj = ctx["jac_center_rc"]
-    # Average over 3x3 JAC ramp footprint in Layer 2 (matching Zone 7)
-    sub_qx = qx_3d[1, rj - 1 : rj + 2, cj - 1 : cj + 2]
-    sub_qy = qy_3d[1, rj - 1 : rj + 2, cj - 1 : cj + 2]
+    # Average over ~300 m JAC ramp footprint in Layer 2 (matching Zone 7; rad=1 @ 100m, rad=2 @ 50m)
+    rad = max(1, int(round(100.0 / delr_m)))
+    sub_qx = qx_3d[1, rj - rad : rj + rad + 1, cj - rad : cj + rad + 1]
+    sub_qy = qy_3d[1, rj - rad : rj + rad + 1, cj - rad : cj + rad + 1]
     vx_jac_ft = float(np.mean(sub_qx) / 0.30 * M_TO_FT)
     vy_jac_ft = float(np.mean(sub_qy) / 0.30 * M_TO_FT)
     jac_vel_ft_d = float(math.hypot(vx_jac_ft, vy_jac_ft))
@@ -985,8 +1098,8 @@ def _eval_candidate_worker(args: tuple[int, np.ndarray, str]) -> dict[str, Any]:
             nlay=ctx["nlay"],
             nrow=ctx["nrow"],
             ncol=ctx["ncol"],
-            delr=100.0,
-            delc=100.0,
+            delr=float(ctx.get("delr_m", 100.0)),
+            delc=float(ctx.get("delc_m", 100.0)),
             top=ctx["top"],
             botm=ctx["botm"],
             idomain=ctx["idomain"],

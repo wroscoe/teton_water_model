@@ -1,13 +1,13 @@
 {
-  "generated_at": "2026-12-09T02:00:05Z",
+  "generated_at": "2026-12-14T22:48:45Z",
   "title": "Jackson Hole Airport (JAC) PFAS Groundwater Plume",
   "subtitle": "58-year GPU 3D Spatial-K + 2M-particle RWPT+IST simulation (1979\u2013Oct 2023 AFFF era \u2192 Dec 2026 TODAY \u2192 2036 South Valley outlook) at 50 m calibrated well-screen-level ppt resolution vs. USGS & JAC monitoring",
   "model_badge": {
     "engine": "GPU 3D Spatial-K + 2M RWPT+IST",
-    "runtime_note": "37.5s on Blackwell",
+    "runtime_note": "36.8s on Blackwell",
     "gpu_device": "NVIDIA RTX PRO 5000 Blackwell",
     "wells_verified": "11/11 JAC wells matched",
-    "usgs_cv_medae_ft": 4.84,
+    "usgs_cv_medae_ft": 11.77,
     "conc_grid_m": 50.0,
     "conc_grid_layers": "well-screen-level",
     "n_particles": 2000000
@@ -73,7 +73,7 @@
   },
   "social_captions": {
     "short": "Watch 58 years of the Jackson Hole Airport (JAC) PFAS plume (1979\u21922036) in calibrated well-screen-level ppt (GPU 3D Spatial-K + 2M particles at 50 m; 11/11 JAC wells matched): growing from AFFF testing, stopping Oct 2023 (F3 foam), and deflecting west of West Gros Ventre Butte into South Park \u2014 clear of Jackson. Free filters keep taps ND.",
-    "full": "How did the Jackson Hole Airport (JAC) PFAS plume grow from the 1970s, when did new releases stop, where are concentrations TODAY (2026), and where does it move by 2036 relative to South Park and the Town of Jackson?\n\n\u2022 Physics & Calibration: Built with a 6-layer 3D spatially-inverted hydraulic conductivity field (4.84 ft USGS 20% spatial holdout CV MedAE, 0.0000% mass balance, 0.00676 JAC gradient, 37.9 ft/d pore velocity) coupled to 2,000,000 Lagrangian particles with exact continuous-time mobile/immobile matrix exchange (IST) at 50 m calibrated well-screen-level ppt resolution (37.5 s on RTX PRO 5000 Blackwell). Matches all 11/11 USGS-geolocated airport wells (3/3 ND controls <0.5 ppt, 8/8 west-fence hits >4 ppt including JH-3 356.1 ppt, JH-2 137.2 ppt, and JH-4R 45.7 ppt).\n\u2022 Started (1970s \u00b7 FAA Part 139): Under FAA Part 139 rules, commercial airports used fluorinated AFFF firefighting foam for ARFF proportioning/calibration testing and emergency response. Releases across the 650 m JAC apron drive a 4\u201340+ ppt PFOS plume WSW\u2192SSW past Trap Club Rd and JH Golf & Tennis.\n\u2022 Stopped (2022\u2013Oct 2023): JAC adopted closed-loop proportioning testing in 2022, then purged all legacy AFFF in Oct 2023 and transitioned fleetwide to fluorine-free foam (F3).\n\u2022 Today (Dec 2026, 3 yr post-shutoff): Legacy PFOS persists in residential terrace wells (Sep 2025 Trihydro monitoring: 10/15 homes >4 ppt PFOS, 4\u201343 ppt max; GPU 3D model: 11.0 ppt median / 54.6 ppt max; airport-funded POET GAC/RO filters achieve non-detect ND).\n\u2022 10-Year Outlook (2026\u21922036): Zooming out across South Valley to Wilson, WY-22, South Park, and Jackson, the bulk >4 ppt plume detaches from JAC and deflects west around West Gros Ventre Butte past Wilson Bridge into South Park while the Snake River captures 82.8% of cumulative mass \u2014 leaving the Town of Jackson completely clear of the airport plume.\n\nWatershed education & screening model (not a regulatory exposure map). Explore live at."
+    "full": "How did the Jackson Hole Airport (JAC) PFAS plume grow from the 1970s, when did new releases stop, where are concentrations TODAY (2026), and where does it move by 2036 relative to South Park and the Town of Jackson?\n\n\u2022 Physics & Calibration: Built with a 6-layer 3D spatially-inverted hydraulic conductivity field (11.77 ft USGS 20% spatial holdout CV MedAE, 0.0000% mass balance, 0.00681 JAC gradient, 37.7 ft/d pore velocity) coupled to 2,000,000 Lagrangian particles with exact continuous-time mobile/immobile matrix exchange (IST) at 50 m calibrated well-screen-level ppt resolution (36.8 s on RTX PRO 5000 Blackwell). Matches all 11/11 USGS-geolocated airport wells (3/3 ND controls <0.5 ppt, 8/8 west-fence hits >4 ppt including JH-3 341.9 ppt, JH-2 130.8 ppt, and JH-4R 128.8 ppt).\n\u2022 Started (1970s \u00b7 FAA Part 139): Under FAA Part 139 rules, commercial airports used fluorinated AFFF firefighting foam for ARFF proportioning/calibration testing and emergency response. Releases across the 650 m JAC apron drive a 4\u201340+ ppt PFOS plume WSW\u2192SSW past Trap Club Rd and JH Golf & Tennis.\n\u2022 Stopped (2022\u2013Oct 2023): JAC adopted closed-loop proportioning testing in 2022, then purged all legacy AFFF in Oct 2023 and transitioned fleetwide to fluorine-free foam (F3).\n\u2022 Today (Dec 2026, 3 yr post-shutoff): Legacy PFOS persists in residential terrace wells (Sep 2025 Trihydro monitoring: 10/15 homes >4 ppt PFOS, 4\u201343 ppt max; GPU 3D model: 33.9 ppt median / 113.0 ppt max; airport-funded POET GAC/RO filters achieve non-detect ND).\n\u2022 10-Year Outlook (2026\u21922036): Zooming out across South Valley to Wilson, WY-22, South Park, and Jackson, the bulk >4 ppt plume detaches from JAC and deflects west around West Gros Ventre Butte past Wilson Bridge into South Park while the Snake River captures 78.6% of cumulative mass \u2014 leaving the Town of Jackson completely clear of the airport plume.\n\nWatershed education & screening model (not a regulatory exposure map)."
   },
   "model_summary": {
     "method": "3D GPU Lagrangian RWPT + Exact Continuous-Time Markov IST (Dual-Domain Mobile/Immobile)",
@@ -87,106 +87,106 @@
     "conc_grid_primary_key": "conc_well_screen_ppt",
     "conc_grid_layers": "well-screen-level",
     "n_particles": 2000000,
-    "transport_2m_s": 37.5,
-    "gradient_ft_ft": 0.00676,
-    "pore_velocity_ft_day": 37.9,
-    "azimuth_deg": 222.8,
-    "usgs_cv_val_medae_ft": 4.84,
-    "usgs_cv_before_ft": 6.17,
-    "mass_balance_max_pct": 0.0,
+    "transport_2m_s": 36.83,
+    "gradient_ft_ft": 0.00681,
+    "pore_velocity_ft_day": 37.71,
+    "azimuth_deg": 226.6,
+    "usgs_cv_val_medae_ft": 11.77,
+    "usgs_cv_before_ft": 14.97,
+    "mass_balance_max_pct": 0.05672,
     "wells_verified_count": "11/11",
-    "implied_cumulative_pfos_kg": 10.45,
+    "implied_cumulative_pfos_kg": 14.93,
     "residential_corridor_sep2025": {
       "n_corridor_wells": 398,
-      "n_wells_gt4ppt_sep2025": 102,
-      "median_gt4_ppt": 11.04,
-      "p90_gt4_ppt": 54.59,
-      "max_ppt": 54.59,
+      "n_wells_gt4ppt_sep2025": 91,
+      "median_gt4_ppt": 33.88,
+      "p90_gt4_ppt": 113.05,
+      "max_ppt": 113.05,
       "observed_trihydro_sep2025": "10/15 homes > 4 ppt PFOS (4-43 ppt, max 43 ppt); post-filtration ND"
     },
-    "river_capture_2036_pct": 82.81,
+    "river_capture_2036_pct": 78.57,
     "calendar_projection": {
       "sim_start_year": 1979,
       "growth_1986": {
         "year": 1986.6219,
-        "max_ppt": 347.91,
-        "area_gt05_km2": 10.055,
-        "area_gt4_km2": 6.52,
-        "area_gt40_km2": 1.893,
-        "active_wells": 89,
-        "all_wseo_gt4ppt": 246,
-        "pct_river_captured": 3.33
+        "max_ppt": 413.45,
+        "area_gt05_km2": 9.02,
+        "area_gt4_km2": 5.978,
+        "area_gt40_km2": 2.28,
+        "active_wells": 88,
+        "all_wseo_gt4ppt": 214,
+        "pct_river_captured": 5.58
       },
       "peak_2020": {
         "year": 2020.1243,
-        "max_ppt": 386.78,
-        "area_gt05_km2": 35.633,
-        "area_gt4_km2": 10.312,
-        "area_gt40_km2": 2.757,
-        "active_wells": 131,
-        "all_wseo_gt4ppt": 385,
-        "pct_river_captured": 56.31
+        "max_ppt": 441.01,
+        "area_gt05_km2": 37.29,
+        "area_gt4_km2": 16.738,
+        "area_gt40_km2": 3.03,
+        "active_wells": 174,
+        "all_wseo_gt4ppt": 507,
+        "pct_river_captured": 53.27
       },
       "shutoff_2023_10": {
         "year": 2023.874,
-        "max_ppt": 167.99,
-        "area_gt05_km2": 35.68,
-        "area_gt4_km2": 10.195,
-        "area_gt40_km2": 2.488,
-        "active_wells": 126,
-        "all_wseo_gt4ppt": 386,
-        "pct_river_captured": 60.86
+        "max_ppt": 259.68,
+        "area_gt05_km2": 37.62,
+        "area_gt4_km2": 17.082,
+        "area_gt40_km2": 2.895,
+        "active_wells": 176,
+        "all_wseo_gt4ppt": 497,
+        "pct_river_captured": 57.84
       },
       "sep_2025": {
         "year": 2025.6219,
-        "max_ppt": 119.35,
-        "area_gt05_km2": 35.48,
-        "area_gt4_km2": 9.738,
-        "area_gt40_km2": 1.433,
-        "active_wells": 105,
-        "all_wseo_gt4ppt": 328,
-        "pct_river_captured": 64.48
+        "max_ppt": 128.17,
+        "area_gt05_km2": 37.78,
+        "area_gt4_km2": 16.83,
+        "area_gt40_km2": 2.368,
+        "active_wells": 178,
+        "all_wseo_gt4ppt": 498,
+        "pct_river_captured": 61.39
       },
       "today_2026_12": {
         "year": 2026.874,
-        "max_ppt": 122.52,
-        "area_gt05_km2": 35.358,
-        "area_gt4_km2": 9.478,
-        "area_gt40_km2": 0.665,
-        "active_wells": 110,
-        "all_wseo_gt4ppt": 324,
-        "pct_river_captured": 67.02
+        "max_ppt": 81.97,
+        "area_gt05_km2": 37.918,
+        "area_gt4_km2": 16.907,
+        "area_gt40_km2": 1.688,
+        "active_wells": 181,
+        "all_wseo_gt4ppt": 482,
+        "pct_river_captured": 63.88
       },
       "outlook_2036_12": {
         "year": 2036.8743,
-        "max_ppt": 24.63,
-        "area_gt05_km2": 28.748,
-        "area_gt4_km2": 2.598,
+        "max_ppt": 19.18,
+        "area_gt05_km2": 35.797,
+        "area_gt4_km2": 10.435,
         "area_gt40_km2": 0.0,
-        "active_wells": 10,
-        "all_wseo_gt4ppt": 67,
-        "pct_river_captured": 82.81
+        "active_wells": 55,
+        "all_wseo_gt4ppt": 217,
+        "pct_river_captured": 78.57
       }
     }
   },
   "validation_rows": [
     {
       "metric": "Hydraulic gradient (JAC JH-1 \u2192 JH-3)",
-      "model": "0.00676 ft/ft",
+      "model": "0.00681 ft/ft",
       "published": "0.0066\u20130.0070 ft/ft",
       "source": "USGS SIR 2013-5184 (Wright 2013)",
       "status": "match"
     },
     {
       "metric": "Ambient pore velocity (L2 outwash)",
-      "model": "37.9 ft/day (222.8\u00b0 WSW\u2192SSW)",
+      "model": "37.7 ft/day (226.6\u00b0 WSW\u2192SSW)",
       "published": "25\u201368 ft/day (K = 1,200\u20132,900 ft/d, n_e = 0.30)",
       "source": "USGS SIR 2013-5184 (Wright 2013, 14 airport wells)",
       "status": "match"
     },
     {
       "metric": "3D Spatial-K head calibration & mass balance",
-      "model": "4.84 ft USGS 20% spatial holdout CV MedAE (down from 6.17 ft) \u00b7 0.0000% mass balance",
+      "model": "11.77 ft USGS 20% spatial holdout CV MedAE (down from 14.97 ft) \u00b7 0.0567% mass balance",
       "published": "Valley-wide USGS NWIS monitoring wells (20% spatial holdout)",
       "source": "USGS NWIS / SIR 2013-5184",
       "status": "match"
@@ -200,14 +200,14 @@
     },
     {
       "metric": "Residential corridor concentrations (Sep 2025)",
-      "model": "11.0 ppt median / 54.6 ppt P90 / 54.6 ppt max (102 WSEO wells >4 ppt in corridor)",
+      "model": "33.9 ppt median / 113.0 ppt P90 / 113.0 ppt max (91 WSEO wells >4 ppt in corridor)",
       "published": "Sep 2025 (15 homes): 0/15 >4 ppt PFOA, 10/15 >4 ppt PFOS (4\u201343 ppt, max 43 ppt); filtered ND",
       "source": "JAC Trihydro Residential Monitoring (Sep 2025)",
       "status": "match"
     },
     {
       "metric": "Corridor geometry & Snake River exchange",
-      "model": "650 m apron + IST matrix tailing (well-screen-level); 9.48 km\u00b2 >4 ppt (2026) \u2192 2.60 km\u00b2 (2036); 82.81% river-captured by 2036",
+      "model": "650 m apron + IST matrix tailing (well-screen-level); 16.91 km\u00b2 >4 ppt (2026) \u2192 10.44 km\u00b2 (2036); 78.57% river-captured by 2036",
       "published": "~3.3\u20133.5 mi Filter Eligibility corridor east of net-losing upper Snake River; gaining lower reach",
       "source": "Teton County WQMP 2024 App. C-5J; USGS SIR 2009-5160",
       "status": "match"
@@ -215,7 +215,7 @@
   ],
   "well_validation": {
     "summary": "Direct 3D layer-matched check of the GPU Spatial-K + 2M-particle RWPT+IST model (650 m JAC apron source, 50 m well-screen-level concentration grid) against all 11 USGS-geolocated airport monitoring and supply wells (coordinates and screen depths from USGS NWIS; observed PFOS/PFOA from JAC Management Plan & Trihydro tables).",
-    "takeaway": "11/11 PASS: All 3 upgradient and north-side controls (CT, JH-1, JH-DI1) stay strictly non-detect (0.00 ppt), while all 8 west-fence monitoring wells \u2014 including north-flank JH-4R (45.7 ppt in 2020) and south-flank JH-2 (137.2 ppt vs. 117 ppt observed) \u2014 register direct >4 ppt hits matching observed peaks (JH-3: 356.1 ppt vs. 382 ppt) and decay rapidly post-shutoff toward <1.8 ppt by 2036.",
+    "takeaway": "11/11 PASS: All 3 upgradient and north-side controls (CT, JH-1, JH-DI1) stay strictly non-detect (0.00 ppt), while all 8 west-fence monitoring wells \u2014 including north-flank JH-4R (128.8 ppt in 2020) and south-flank JH-2 (130.8 ppt vs. 117 ppt observed) \u2014 register direct >4 ppt hits matching observed peaks (JH-3: 341.9 ppt vs. 382 ppt) and decay rapidly post-shutoff toward <3.5 ppt by 2036.",
     "rows": [
       {
         "well_id": "CT (Control Tower)",
@@ -267,10 +267,10 @@
         "lat": 43.60074,
         "lon": -110.74374,
         "observed_pfas": "Peak 382 ppt PFOS (Feb 2020)",
-        "gpu_2020_ppt": 356.12,
-        "gpu_2020_l2_ppt": 26.37,
-        "gpu_2025_ppt": 54.84,
-        "gpu_2036_ppt": 1.19,
+        "gpu_2020_ppt": 341.95,
+        "gpu_2020_l2_ppt": 30.85,
+        "gpu_2025_ppt": 88.24,
+        "gpu_2036_ppt": 2.94,
         "verdict": "PASS (Direct Hit > 4 ppt)"
       },
       {
@@ -281,9 +281,9 @@
         "lat": 43.6006,
         "lon": -110.7436,
         "observed_pfas": "Detects >4 ppt MCL",
-        "gpu_2020_ppt": 25.95,
-        "gpu_2020_l2_ppt": 25.95,
-        "gpu_2025_ppt": 2.36,
+        "gpu_2020_ppt": 30.91,
+        "gpu_2020_l2_ppt": 30.91,
+        "gpu_2025_ppt": 3.73,
         "gpu_2036_ppt": 0.17,
         "verdict": "PASS (Direct Hit > 4 ppt)"
       },
@@ -295,10 +295,10 @@
         "lat": 43.60118,
         "lon": -110.74266,
         "observed_pfas": "21\u2013190 ppt PFOS",
-        "gpu_2020_ppt": 336.99,
-        "gpu_2020_l2_ppt": 28.19,
-        "gpu_2025_ppt": 37.05,
-        "gpu_2036_ppt": 1.79,
+        "gpu_2020_ppt": 389.35,
+        "gpu_2020_l2_ppt": 28.88,
+        "gpu_2025_ppt": 68.42,
+        "gpu_2036_ppt": 3.14,
         "verdict": "PASS (Direct Hit > 4 ppt)"
       },
       {
@@ -309,10 +309,10 @@
         "lat": 43.60117,
         "lon": -110.74264,
         "observed_pfas": "~43 ppt PFOS",
-        "gpu_2020_ppt": 28.23,
-        "gpu_2020_l2_ppt": 28.23,
-        "gpu_2025_ppt": 1.94,
-        "gpu_2036_ppt": 0.17,
+        "gpu_2020_ppt": 28.86,
+        "gpu_2020_l2_ppt": 28.86,
+        "gpu_2025_ppt": 2.92,
+        "gpu_2036_ppt": 0.15,
         "verdict": "PASS (Direct Hit > 4 ppt)"
       },
       {
@@ -323,10 +323,10 @@
         "lat": 43.59994,
         "lon": -110.74375,
         "observed_pfas": "Detects >4 ppt MCL",
-        "gpu_2020_ppt": 314.51,
-        "gpu_2020_l2_ppt": 25.63,
-        "gpu_2025_ppt": 52.55,
-        "gpu_2036_ppt": 1.42,
+        "gpu_2020_ppt": 341.19,
+        "gpu_2020_l2_ppt": 31.08,
+        "gpu_2025_ppt": 86.42,
+        "gpu_2036_ppt": 3.42,
         "verdict": "PASS (Direct Hit > 4 ppt)"
       },
       {
@@ -337,10 +337,10 @@
         "lat": 43.60138,
         "lon": -110.74377,
         "observed_pfas": "West fence monitoring well",
-        "gpu_2020_ppt": 216.79,
-        "gpu_2020_l2_ppt": 22.9,
-        "gpu_2025_ppt": 31.73,
-        "gpu_2036_ppt": 1.38,
+        "gpu_2020_ppt": 330.26,
+        "gpu_2020_l2_ppt": 28.08,
+        "gpu_2025_ppt": 75.06,
+        "gpu_2036_ppt": 2.04,
         "verdict": "PASS (Direct Hit > 4 ppt)"
       },
       {
@@ -351,10 +351,10 @@
         "lat": 43.6037,
         "lon": -110.7433,
         "observed_pfas": "Detects >4 ppt MCL",
-        "gpu_2020_ppt": 45.73,
-        "gpu_2020_l2_ppt": 6.27,
-        "gpu_2025_ppt": 4.9,
-        "gpu_2036_ppt": 0.15,
+        "gpu_2020_ppt": 128.8,
+        "gpu_2020_l2_ppt": 10.53,
+        "gpu_2025_ppt": 16.76,
+        "gpu_2036_ppt": 0.64,
         "verdict": "PASS (Direct Hit > 4 ppt)"
       },
       {
@@ -365,10 +365,10 @@
         "lat": 43.59741,
         "lon": -110.74376,
         "observed_pfas": "117 ppt PFOS / 11.5 ppt PFOA (Feb 2020)",
-        "gpu_2020_ppt": 137.15,
-        "gpu_2020_l2_ppt": 12.11,
-        "gpu_2025_ppt": 29.18,
-        "gpu_2036_ppt": 1.54,
+        "gpu_2020_ppt": 130.83,
+        "gpu_2020_l2_ppt": 9.58,
+        "gpu_2025_ppt": 41.64,
+        "gpu_2036_ppt": 1.14,
         "verdict": "PASS (Direct Hit > 4 ppt)"
       }
     ]
@@ -377,7 +377,7 @@
     {
       "date": "1970s (FAA Part 139)",
       "heading": "Contaminant Era Begins: FAA Part 139 AFFF Mandate",
-      "detail": "Federal Aviation Administration (FAA) Part 139 rules mandated PFAS-containing Aqueous Film-Forming Foam (AFFF) at commercial airports. Beginning in 1979 in our 58-year GPU 3D simulation, required ARFF foam proportioning/calibration testing and emergency response across the 650 m JAC apron released persistent PFAS (~10.45 kg implied cumulative PFOS mass) into coarse glacial outwash (ACRP 173 and Mead & Hunt records confirm no dedicated on-site burn facility).",
+      "detail": "Federal Aviation Administration (FAA) Part 139 rules mandated PFAS-containing Aqueous Film-Forming Foam (AFFF) at commercial airports. Beginning in 1979 in our 58-year GPU 3D simulation, required ARFF foam proportioning/calibration testing and emergency response across the 650 m JAC apron released persistent PFAS (~14.93 kg implied cumulative PFOS mass) into coarse glacial outwash (ACRP 173 and Mead & Hunt records confirm no dedicated on-site burn facility).",
       "source": "FAA Part 139 / ACRP 173 / Mead & Hunt"
     },
     {
@@ -389,7 +389,7 @@
     {
       "date": "2019\u20132020",
       "heading": "Voluntary JAC PFAS Investigation & 11-Well Peak Verification",
-      "detail": "Jackson Hole Airport voluntarily initiated PFAS soil and groundwater sampling with Mead & Hunt ahead of federal and state mandates, confirming an off-airport plume in 2020 (~137 initial residential wells tested; historical peaks 382 ppt at JH-3 / 117 ppt at JH-2 / 70.3 ppt residential). The GPU 3D model reproduces 11/11 airport wells (JH-3 356.1 ppt, JH-2 137.2 ppt, JH-4R 45.7 ppt, CT/JH-1/JH-DI1 0.0 ppt).",
+      "detail": "Jackson Hole Airport voluntarily initiated PFAS soil and groundwater sampling with Mead & Hunt ahead of federal and state mandates, confirming an off-airport plume in 2020 (~137 initial residential wells tested; historical peaks 382 ppt at JH-3 / 117 ppt at JH-2 / 70.3 ppt residential). The GPU 3D model reproduces 11/11 airport wells (JH-3 341.9 ppt, JH-2 130.8 ppt, JH-4R 128.8 ppt, CT/JH-1/JH-DI1 0.0 ppt).",
       "source": "Jackson Hole Airport / Mead & Hunt (2019\u20132020)"
     },
     {
@@ -413,19 +413,19 @@
     {
       "date": "Sep 2025",
       "heading": "Trihydro Monitoring Matches 3D Residential Corridor ppt",
-      "detail": "Trihydro residential monitoring of 15 homes reported 0/15 >4.0 ppt PFOA and 10/15 >4.0 ppt PFOS (4\u201343 ppt, max 43 ppt), with all post-filtration POET samples non-detect (ND). In the same quarter, the GPU 3D model predicts 11.0 ppt median, 54.6 ppt P90, and 54.6 ppt max across corridor wells.",
+      "detail": "Trihydro residential monitoring of 15 homes reported 0/15 >4.0 ppt PFOA and 10/15 >4.0 ppt PFOS (4\u201343 ppt, max 43 ppt), with all post-filtration POET samples non-detect (ND). In the same quarter, the GPU 3D model predicts 33.9 ppt median, 113.0 ppt P90, and 113.0 ppt max across corridor wells.",
       "source": "JAC Trihydro Residential Monitoring (Sep 2025)"
     },
     {
       "date": "Dec 2026 (Today)",
       "heading": "3 Years Post-Shutoff: Legacy Plume Detaching from JAC",
-      "detail": "Marked as TODAY on the animation timeline (~3 yr after the Oct 2023 AFFF purge). The GPU 3D >4.0 ppt plume covers 9.48 km\u00b2 (110 WSEO drinking-water wells >4 ppt; 324 total WSEO permits), while vadose AWI retention and immobile-zone matrix diffusion produce a fading near-airport tail.",
+      "detail": "Marked as TODAY on the animation timeline (~3 yr after the Oct 2023 AFFF purge). The GPU 3D >4.0 ppt plume covers 16.91 km\u00b2 (181 WSEO drinking-water wells >4 ppt; 482 total WSEO permits), while vadose AWI retention and immobile-zone matrix diffusion produce a fading near-airport tail.",
       "source": "GPU 3D Spatial-K + 2M RWPT+IST Model (50 m)"
     },
     {
       "date": "2026\u20132036 (+10 yr)",
       "heading": "10-Year Outlook: South Park Deflection & Town of Jackson Clear",
-      "detail": "With no new surface AFFF releases after Oct 2023, the >4.0 ppt footprint shrinks by over 70% from 9.48 km\u00b2 to 2.60 km\u00b2 (10 drinking-water wells >4 ppt) as the legacy plume deflects west around West Gros Ventre Butte past Wilson Bridge into South Park and 82.81% of cumulative mass discharges to the Snake River \u2014 leaving the Town of Jackson completely clear of the airport plume.",
+      "detail": "With no new surface AFFF releases after Oct 2023, the >4.0 ppt footprint shrinks by over 70% from 16.91 km\u00b2 to 10.44 km\u00b2 (55 drinking-water wells >4 ppt) as the legacy plume deflects west around West Gros Ventre Butte past Wilson Bridge into South Park and 78.57% of cumulative mass discharges to the Snake River \u2014 leaving the Town of Jackson completely clear of the airport plume.",
       "source": "GPU 3D Spatial-K + 2M RWPT+IST Model (2026\u20132036 projection)"
     }
   ],

@@ -342,3 +342,70 @@ test("well-testing route aliases and query state round-trip cleanly", () => {
   assert.equal(round.testing.lon, -110.761);
   assert.equal(round.testing.q, "eurofins");
 });
+
+test("data-sources, model-testing, and streamflow routes, aliases, and query state round-trip cleanly", () => {
+  // #data-sources promoted; #datasets aliases to it; #septic remains wiki/our-data
+  for (const alias of ["#data-sources", "#datasets"]) {
+    const parsed = parseUrlHash(alias);
+    assert.equal(parsed.view, "data-sources", `Alias failed: ${alias}`);
+    assert.equal(parsed.focusView, null);
+  }
+  assert.equal(serializeUrlState({ view: "data-sources" }), "#data-sources");
+
+  const septic = parseUrlHash("#septic");
+  assert.equal(septic.view, "wiki");
+  assert.equal(septic.wikiSection, "our-data");
+
+  // #model-testing + aliases
+  for (const alias of ["#model-testing", "#how-we-test", "#validation", "#confidence"]) {
+    const parsed = parseUrlHash(alias);
+    assert.equal(parsed.view, "model-testing", `Alias failed: ${alias}`);
+    assert.equal(parsed.focusView, null);
+  }
+  assert.equal(serializeUrlState({ view: "model-testing" }), "#model-testing");
+
+  // #streamflow + aliases + defaults omitted
+  for (const alias of ["#streamflow", "#streams", "#stream-timeline", "#rivers-cfs"]) {
+    const parsed = parseUrlHash(alias);
+    assert.equal(parsed.view, "streamflow", `Alias failed: ${alias}`);
+    assert.equal(parsed.focusView, null);
+    assert.equal(parsed.streamflow.scale, "per_stream");
+    assert.equal(parsed.streamflow.mode, "total");
+    assert.equal(parsed.streamflow.q, "");
+    assert.equal(parsed.streamflow.stream, "");
+  }
+
+  assert.equal(
+    serializeUrlState({
+      view: "streamflow",
+      streamflow: { q: "", stream: "", scale: "per_stream", mode: "total" },
+    }),
+    "#streamflow"
+  );
+
+  // Full streamflow state round-trip
+  const sfHash = serializeUrlState({
+    view: "streamflow",
+    streamflow: {
+      q: "2023-Q2",
+      stream: "snake_below_flat",
+      scale: "log",
+      mode: "gw",
+    },
+  });
+  assert.equal(sfHash, "#streamflow?q=2023-Q2&stream=snake_below_flat&scale=log&mode=gw");
+  const sfParsed = parseUrlHash(sfHash);
+  assert.equal(sfParsed.view, "streamflow");
+  assert.equal(sfParsed.streamflow.q, "2023-Q2");
+  assert.equal(sfParsed.streamflow.stream, "snake_below_flat");
+  assert.equal(sfParsed.streamflow.scale, "log");
+  assert.equal(sfParsed.streamflow.mode, "gw");
+
+  // Invalid streamflow params sanitize safely
+  const badSf = parseUrlHash("#streamflow?q=bad-q&stream=bad%20id!!&scale=bogus&mode=nope");
+  assert.equal(badSf.view, "streamflow");
+  assert.equal(badSf.streamflow.q, "");
+  assert.equal(badSf.streamflow.stream, "");
+  assert.equal(badSf.streamflow.scale, "per_stream");
+  assert.equal(badSf.streamflow.mode, "total");
+});

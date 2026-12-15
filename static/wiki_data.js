@@ -137,6 +137,9 @@ export function renderDataPage(rootEl, septic, opts = {}) {
           compared with measured wells and streams, but they are not measurements.
         </p>
         <div class="meth-actions-row" style="display:flex;flex-wrap:wrap;gap:8px 12px;margin-top:12px;">
+          <button type="button" class="btn-action btn-action-sm" data-data-view="data-sources">Open Full Data Sources &amp; Sizes Accordion Catalog →</button>
+          <button type="button" class="btn-link" data-data-view="model-testing">View Blind Validation &amp; 64-Member Ensemble Confidence →</button>
+          <button type="button" class="btn-link" data-data-view="streamflow">Open 10-Year Streamflow Actual vs. Predicted Tool →</button>
           <button type="button" class="btn-link" data-data-action="methodology">3D Model Methodology &amp; Calibration →</button>
           <button type="button" class="btn-link" data-data-action="records">Public Records &amp; Data Requests →</button>
         </div>
@@ -273,6 +276,15 @@ export function renderDataPage(rootEl, septic, opts = {}) {
   `;
 
   rootEl.addEventListener("click", (ev) => {
+    const viewBtn = ev.target.closest?.("[data-data-view]");
+    if (viewBtn) {
+      const targetView = viewBtn.getAttribute("data-data-view");
+      if (targetView) {
+        if (typeof opts.onNavigateView === "function") opts.onNavigateView(targetView);
+        else if (typeof window !== "undefined") window.location.hash = `#${targetView}`;
+      }
+      return;
+    }
     const btn = ev.target.closest?.("[data-data-action]");
     if (!btn) return;
     const action = btn.getAttribute("data-data-action");

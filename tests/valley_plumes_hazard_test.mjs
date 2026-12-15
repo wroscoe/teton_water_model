@@ -297,7 +297,7 @@ test("Site-scale Domenico benzene math: 375 N Cache ambient/dewatering, WSK/Walt
     "375 N Cache 2026 ambient L3 must be strictly 0"
   );
 
-  // 2. dewatering_150 & dewatering_400 swap 0-003436 cleanly (10-50 ug/L at 375 N Cache)
+  // 2. dewatering_150 & dewatering_400 swap 0-003436 cleanly (5-50 ug/L at 375 N Cache; M8a 400 gpm = 93% capture)
   for (const scenario of ["dewatering_150", "dewatering_400"]) {
     const dwSample = sampleBenzeneSitesAtLatLng(cacheLat, cacheLon, {
       siteData,
@@ -308,8 +308,8 @@ test("Site-scale Domenico benzene math: 375 N Cache ambient/dewatering, WSK/Walt
     });
     assert.equal(dwSample.dewateringKey, scenario);
     assert.ok(
-      dwSample.conc >= 10 && dwSample.conc <= 50,
-      `Expected ${scenario} at 375 N Cache within 10-50 ug/L, got ${dwSample.conc}`
+      dwSample.conc >= 5 && dwSample.conc <= 50,
+      `Expected ${scenario} at 375 N Cache within 5-50 ug/L, got ${dwSample.conc}`
     );
     assert.equal(dwSample.sitesHit.length, 1, `${scenario} must replace ambient 0-003436 without double-counting`);
     assert.equal(dwSample.sitesHit[0].id, "0-003436");

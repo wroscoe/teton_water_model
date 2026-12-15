@@ -558,15 +558,32 @@ class PeriodBC:
     dt_days: float | None      # None for steady-state, >0 for transient
     h_old_t: torch.Tensor | None = None
     s_old: torch.Tensor | None = None
+    evt_emax: torch.Tensor | None = None  # (R, C) float64 m^3/d on L0 (>= 0)
+    evt_dext: torch.Tensor | None = None  # (R, C) float64 m (> 0)
 
 
 class GPUFlowModel3D:
-    """Differentiable 6x490x355 3D FV Groundwater Flow Model on CUDA."""
+    """Differentiable 3D FV Groundwater Flow Model on CUDA (100 m or 50 m UTM 12N)."""
 
-    def __init__(self, ctx: dict[str, Any], device: torch.device) -> None:
+    def __init__(
+        self,
+        ctx: dict[str, Any],
+        device: torch.device,
+        use_evt: bool = False,
+        drn_t3_scale: float = 1.0,
+        evt_alpha: float = 0.85,
+        evt_dext_scale: float = 1.0,
+    ) -> None:
         self.ctx = ctx
         self.device = device
         self.nlay, self.nrow, self.ncol = ctx["nlay"], ctx["nrow"], ctx["ncol"]
+        self.cell_size = float(ctx.get("delr_m", CELL_SIZE))
+        self.cell_area = self.cell_size * self.cell_size
+        self.n_smooth_fine = 2 if self.cell_size <= 60.0 else 1
+        self.use_evt = bool(use_evt)
+        self.drn_t3_scale = float(drn_t3_scale)
+        self.evt_alpha = float(evt_alpha)
+        self.evt_dext_scale = float(evt_dext_scale)
 
         top = ctx["top"].astype(np.float64)
         botm = ctx["botm"].astype(np.float64)
@@ -609,7 +626,11 @@ class GPUFlowModel3D:
             self.drn_c = torch.tensor(drn_v[:, 1].astype(np.int64), dtype=torch.long, device=device)
             self.drn_type = torch.tensor(drn_v[:, 2].astype(np.int64), dtype=torch.long, device=device)
             self.drn_elev_t = torch.tensor(drn_v[:, 3].astype(np.float64) - H_REF, dtype=torch.float64, device=device)
-            self.drn_cond = torch.tensor(drn_v[:, 4].astype(np.float64), dtype=torch.float64, device=device)
+            drn_cond_np = drn_v[:, 4].astype(np.float64).copy()
+            if self.drn_t3_scale != 1.0:
+                t3_m = drn_v[:, 2].astype(np.int64) == 3
+                drn_cond_np[t3_m] *= self.drn_t3_scale
+            self.drn_cond = torch.tensor(drn_cond_np, dtype=torch.float64, device=device)
             self.drn_flat_l0 = self.drn_r * self.ncol + self.drn_c
         else:
             self.drn_r = torch.empty(0, dtype=torch.long, device=device)
@@ -632,7 +653,7 @@ class GPUFlowModel3D:
                     ghb_k.append(k)
                     ghb_r.append(r)
                     ghb_c.append(c)
-                    ghb_fac.append(100.0 * max(float(thick[k, r, c]), 1.0) / 800.0)
+                    ghb_fac.append(self.cell_size * max(float(thick[k, r, c]), 1.0) / 800.0)
                     ghb_h0.append(float(h0_val))
                     ghb_is_n.append(True)
         for r, c, h0_val in ctx["ghb_s_cells"]:
@@ -643,7 +664,7 @@ class GPUFlowModel3D:
                     ghb_k.append(k)
                     ghb_r.append(r)
                     ghb_c.append(c)
-                    ghb_fac.append(100.0 * max(float(thick[k, r, c]), 1.0) / 500.0)
+                    ghb_fac.append(self.cell_size * max(float(thick[k, r, c]), 1.0) / 500.0)
                     ghb_h0.append(float(h0_val))
                     ghb_is_n.append(False)
 
@@ -671,13 +692,48 @@ class GPUFlowModel3D:
         z_rf = ctx.get("z_riv_floor", np.full((self.nrow, self.ncol), 1880.0, dtype=np.float64))
         from scipy.ndimage import distance_transform_edt as _edt
         mtn_2d = ctx["top"] > (z_rf + 65.0)
-        dist_from_mtn_m = _edt(~mtn_2d) * CELL_SIZE
+        dist_from_mtn_m = _edt(~mtn_2d) * self.cell_size
         taper_2d = np.clip(dist_from_mtn_m / 200.0, 0.0, 1.0)
         taper_t = torch.tensor(taper_2d, dtype=torch.float64, device=device).unsqueeze(0)
         base_free = (self.act & (self.zone != 9) & (self.zone != 6)).to(torch.float64)
         self.m_free = base_free * taper_t
 
-        self.gmg = SemiCoarsenedLineGMG(n_levels=6, pre_sweeps=2, post_sweeps=2)
+        # Precompute Differentiable MODFLOW EVT static masks & PRISM PET arrays if enabled
+        self.evt_w_rip_t: torch.Tensor | None = None
+        self.evt_dext_t: torch.Tensor | None = None
+        self.evt_pet0_annual_m_d_t: torch.Tensor | None = None
+        self.evt_pet0_q_m_d_t: torch.Tensor | None = None
+        if self.use_evt:
+            if "prism" not in ctx:
+                import fetch_prism_climate as prism_mod
+                ctx["prism"] = prism_mod.build_prism_grid_arrays(ctx)
+            z0 = ctx["zone"][0]
+            w_rip = np.full((self.nrow, self.ncol), 0.50, dtype=np.float64)
+            w_rip = np.where(np.isin(z0, [1, 2, 8]), 1.00, w_rip)
+            w_rip = np.where(np.isin(z0, [3, 7]), 0.70, w_rip)
+            w_rip = np.where(np.isin(z0, [4, 5]), 0.50, w_rip)
+            w_rip = np.where(np.isin(z0, [6, 9]), 0.25, w_rip)
+            # Exclude RIV open-water cells & inactive cells from terrestrial EVT
+            riv_2d = np.zeros((self.nrow, self.ncol), dtype=bool)
+            if len(riv_arr) > 0:
+                riv_2d[riv_arr[:, 0].astype(int), riv_arr[:, 1].astype(int)] = True
+            w_rip = np.where(ctx["act2d"] & (~riv_2d), w_rip, 0.0)
+            # Extinction depth: 2.5 m alluvial/riparian (Zones 1,2,8), 1.2 m uplands/terraces (Zones 3-7,9)
+            d_ext = np.where(np.isin(z0, [1, 2, 8]), 2.5, 1.2) * self.evt_dext_scale
+            self.evt_w_rip_t = torch.tensor(w_rip, dtype=torch.float64, device=device)
+            self.evt_dext_t = torch.tensor(d_ext, dtype=torch.float64, device=device)
+            self.evt_pet0_annual_m_d_t = torch.tensor(
+                ctx["prism"]["pet0_annual_mm_d"] * 1e-3, dtype=torch.float64, device=device
+            )
+            self.evt_pet0_q_m_d_t = torch.tensor(
+                ctx["prism"]["pet0_q_m_d"] * 1e-3, dtype=torch.float64, device=device
+            )
+
+        # Dynamic GMG hierarchy depth: 6 levels @ 100m (16x12 coarse), 7 levels @ 50m (16x12 coarse = 1,152 unknowns)
+        is_fine = max(self.nrow, self.ncol) > 600
+        n_gmg_levels = 7 if is_fine else 6
+        self.default_lin_max_iter = 140 if is_fine else 80
+        self.gmg = SemiCoarsenedLineGMG(n_levels=n_gmg_levels, pre_sweeps=2, post_sweeps=2)
 
     def make_period_bc(
         self,
@@ -699,11 +755,23 @@ class GPUFlowModel3D:
         ds = 0.85 * float(stage_anom["13018750"]) if stage_anom is not None else 0.0
         ghb_h_t = self.ghb_h0_t + torch.where(self.ghb_is_north, dn, ds)
 
-        rch_2d = gwf_mod.build_rch_array(self.ctx, params, rch_mult=rch_mult, irrig_mult=irrig_mult)
-        rch_q = torch.tensor(rch_2d * CELL_AREA, dtype=torch.float64, device=self.device)
+        rch_2d = gwf_mod.build_rch_array(
+            self.ctx, params, rch_mult=rch_mult, irrig_mult=irrig_mult, quarter=quarter
+        )
+        rch_q = torch.tensor(rch_2d * self.cell_area, dtype=torch.float64, device=self.device)
 
         wel_map = dict(gwf_mod.build_wel_spd_for_quarter(self.ctx, quarter))
         wel_q = torch.tensor([wel_map[krc] for krc in self.wel_cells], dtype=torch.float64, device=self.device)
+
+        evt_emax = None
+        evt_dext = None
+        if self.use_evt and self.evt_w_rip_t is not None and self.evt_dext_t is not None:
+            assert self.evt_pet0_annual_m_d_t is not None and self.evt_pet0_q_m_d_t is not None
+            evt_scale = float(params.get("evt_scale", 1.0))
+            dext_scale = float(params.get("d_ext_scale", 1.0))
+            pet_m_d = self.evt_pet0_annual_m_d_t if quarter is None else self.evt_pet0_q_m_d_t[int(quarter) - 1]
+            evt_emax = (self.evt_alpha * evt_scale) * pet_m_d * self.evt_w_rip_t * self.cell_area
+            evt_dext = self.evt_dext_t * dext_scale
 
         return PeriodBC(
             riv_stg_t=torch.tensor(riv_stg - H_REF, dtype=torch.float64, device=self.device),
@@ -715,6 +783,8 @@ class GPUFlowModel3D:
             dt_days=dt_days,
             h_old_t=h_old_t,
             s_old=s_old,
+            evt_emax=evt_emax,
+            evt_dext=evt_dext,
         )
 
     def _compute_fluxes_and_residual(
@@ -742,7 +812,7 @@ class GPUFlowModel3D:
         # Vertical conductance Cv = 2*A / (dz_k/kv_k + dz_{k+1}/kv_{k+1})
         C_v = torch.where(
             self.act_z,
-            (2.0 * CELL_AREA) / (self.dz[:-1] / (kv[:-1] + 1e-30) + self.dz[1:] / (kv[1:] + 1e-30)),
+            (2.0 * self.cell_area) / (self.dz[:-1] / (kv[:-1] + 1e-30) + self.dz[1:] / (kv[1:] + 1e-30)),
             torch.zeros_like(self.dz[:-1]),
         )
 
@@ -824,12 +894,27 @@ class GPUFlowModel3D:
         F_wel_flat = F_wel_flat.scatter_add(0, self.wel_flat, -q_wel_eff)
         F_res = F_res + F_wel_flat.view_as(h_t)
 
+        # EVT (L0, Differentiable MODFLOW Evapotranspiration with C^1 smooth ramp du=0.05)
+        dF_evt_dh = None
+        if bc.evt_emax is not None and bc.evt_dext is not None:
+            du_evt = 0.05
+            u_evt = 1.0 + (h_t[0] - self.top_t) / bc.evt_dext
+            eta_evt = (F.softplus(u_evt / du_evt) - F.softplus((u_evt - 1.0) / du_evt)) * du_evt
+            q_evt_out = bc.evt_emax * eta_evt * self.act_f[0]  # >= 0 m^3/d outflow from L0
+            q_evt_in = -q_evt_out
+            F_res = F_res + F.pad(q_evt_out.unsqueeze(0), (0, 0, 0, 0, 0, self.nlay - 1))
+            if build_jacobian:
+                deta_du = torch.sigmoid(u_evt / du_evt) - torch.sigmoid((u_evt - 1.0) / du_evt)
+                dF_evt_dh = (bc.evt_emax / bc.evt_dext) * deta_du * self.act_f[0]
+        else:
+            q_evt_in = torch.zeros((self.nrow, self.ncol), dtype=h_t.dtype, device=self.device)
+
         # STO (transient stress periods)
         dF_sto_dh = None
         q_sto_in = None
         if bc.dt_days is not None:
             assert bc.h_old_t is not None and bc.s_old is not None
-            inv_dt = CELL_AREA / bc.dt_days
+            inv_dt = self.cell_area / bc.dt_days
             # Exact MF6 STO match: Sy * dz * (s - s_old) + Ss * dz * 0.5 * (s + s_old) * (h - h_old)
             sy_term = torch.zeros_like(h_t)
             sy_term[:5] = inv_dt * self.sy_3d[:5] * self.dz[:5] * (s[:5] - bc.s_old[:5])
@@ -903,6 +988,9 @@ class GPUFlowModel3D:
                 d_wel_flat.scatter_add_(0, self.wel_flat, -bc.wel_q_in * dred_dh)
                 D += d_wel_flat.view_as(h_t)
 
+                if dF_evt_dh is not None:
+                    D[0] += dF_evt_dh
+
                 if dF_sto_dh is not None:
                     D += dF_sto_dh
 
@@ -926,6 +1014,7 @@ class GPUFlowModel3D:
             "wy": wy,
             "q_riv_in": q_riv_in,
             "q_drn_in": q_drn_in,
+            "q_evt_in": q_evt_in,
             "q_ghb_in": q_ghb_in,
             "q_wel_eff": q_wel_eff,
             "q_sto_in": q_sto_in if q_sto_in is not None else torch.zeros(1, dtype=h_t.dtype, device=self.device),
@@ -937,6 +1026,7 @@ class GPUFlowModel3D:
         q_rch = bc.rch_q_in * self.act_f[0]
         q_riv = aux["q_riv_in"]
         q_drn = aux["q_drn_in"]
+        q_evt = aux.get("q_evt_in")
         q_ghb = aux["q_ghb_in"]
         q_wel = aux["q_wel_eff"]
 
@@ -954,6 +1044,9 @@ class GPUFlowModel3D:
             + torch.clamp(-q_ghb, min=0.0).sum()
             + torch.clamp(-q_wel, min=0.0).sum()
         )
+        if q_evt is not None:
+            tot_in = tot_in + torch.clamp(q_evt, min=0.0).sum()
+            tot_out = tot_out + torch.clamp(-q_evt, min=0.0).sum()
         if bc.dt_days is not None:
             q_sto = aux["q_sto_in"] * self.act_f
             tot_in = tot_in + torch.clamp(q_sto, min=0.0).sum()
@@ -980,8 +1073,8 @@ class GPUFlowModel3D:
         # Face-upstream saturated thickness (m), floored at 1e-4 * dz to prevent 0/0
         b_up_x = torch.clamp(wx * b_cell[:, :, :-1] + (1.0 - wx) * b_cell[:, :, 1:], min=1e-4)
         b_up_y = torch.clamp(wy * b_cell[:, :-1, :] + (1.0 - wy) * b_cell[:, 1:, :], min=1e-4)
-        qx_face = Q_x / (CELL_SIZE * b_up_x)
-        qy_face = -Q_y / (CELL_SIZE * b_up_y)
+        qx_face = Q_x / (self.cell_size * b_up_x)
+        qy_face = -Q_y / (self.cell_size * b_up_y)
 
         # Mask dry cells (h <= botm in convertible L0-L4) to 0.0 horizontal specific discharge (matching MF6)
         s_true = torch.ones_like(h_t)
@@ -990,7 +1083,7 @@ class GPUFlowModel3D:
 
         qx = 0.5 * (F.pad(qx_face, (1, 0)) + F.pad(qx_face, (0, 1))) * wet
         qy = 0.5 * (F.pad(qy_face, (0, 0, 0, 1)) + F.pad(qy_face, (0, 0, 1, 0))) * wet
-        qz = -0.5 * (F.pad(Q_z, (0, 0, 0, 0, 0, 1)) + F.pad(Q_z, (0, 0, 0, 0, 1, 0))) * (self.act_f / CELL_AREA)
+        qz = -0.5 * (F.pad(Q_z, (0, 0, 0, 0, 0, 1)) + F.pad(Q_z, (0, 0, 0, 0, 1, 0))) * (self.act_f / self.cell_area)
         return qx, qy, qz
 
     @torch.no_grad()
@@ -1006,10 +1099,13 @@ class GPUFlowModel3D:
         dh_tol: float = 1e-4,
         mb_tol: float = 0.05,
         lin_rtol: float = 1e-8,
+        lin_max_iter: int | None = None,
         verbose: bool = False,
     ) -> tuple[torch.Tensor, Stencil7, dict[str, Any]]:
-        """Damped Newton-Raphson with float64 BiCGSTAB + float32 5-level GMG."""
+        """Damped Newton-Raphson with float64 BiCGSTAB + float32 semi-coarsened GMG."""
         t0 = time.perf_counter()
+        if lin_max_iter is None:
+            lin_max_iter = getattr(self, "default_lin_max_iter", 80)
         h_t = (h_init_t * self.act_f).clone()
         total_lin_iters = 0
         last_J: Stencil7 | None = None
@@ -1039,7 +1135,7 @@ class GPUFlowModel3D:
             self.gmg.setup(J)
             # Eisenstat-Walker adaptive inner tol: fast early globalization, exact lin_rtol near root
             cur_rtol = lin_rtol if res_l2 < 1e3 else (min(1e-6, max(lin_rtol, 1e-6)) if res_l2 < 1e5 else max(lin_rtol, 1e-4))
-            dh, lin_it, lin_rel = solve_bicgstab_gmg(J, -F_res, self.gmg, rtol=cur_rtol, max_iter=80)
+            dh, lin_it, lin_rel = solve_bicgstab_gmg(J, -F_res, self.gmg, rtol=cur_rtol, max_iter=lin_max_iter)
             total_lin_iters += lin_it
 
             raw_max_dh = float(dh.abs().max().item())
@@ -1117,12 +1213,14 @@ def build_spatial_cv_split(ctx: dict[str, Any], device: torch.device) -> dict[st
     - 25% outer (outer_test) : strictly sealed from Stage 1, Stage 2 & checkpointing
     """
 
+    delr_m = float(ctx.get("delr_m", 100.0))
+
     def split_list(obs_list: list[tuple[int, int, int, float, str, float, float]]) -> dict[str, Any]:
         tr_k, tr_r, tr_c, tr_obs = [], [], [], []
         va_k, va_r, va_c, va_obs = [], [], [], []
         ou_k, ou_r, ou_c, ou_obs = [], [], [], []
         for k, r, c, wt_ft, _, _, _ in obs_list:
-            role = gwf_mod.macro_block_role(r, c, 40)
+            role = gwf_mod.macro_block_role(r, c, 40, delr_m=delr_m)
             if role == "outer_test":
                 ou_k.append(k); ou_r.append(r); ou_c.append(c); ou_obs.append(wt_ft)
             elif role == "inner_val":
@@ -1165,12 +1263,15 @@ def build_delta_log_k(
     m_free: torch.Tensor,
     nrow: int = 490,
     ncol: int = 355,
+    n_smooth_fine: int = 1,
 ) -> torch.Tensor:
     """Multi-scale smooth delta_log_K bounded to (-1.2, +1.2) and STRICTLY 0 on Bedrock Buttes."""
     up_c = F.interpolate(
         u_coarse.unsqueeze(0), size=(nrow, ncol), mode="bilinear", align_corners=False
     ).squeeze(0)
-    sm_f = gaussian_smooth_3x3(u_fine)
+    sm_f = u_fine
+    for _ in range(max(1, int(n_smooth_fine))):
+        sm_f = gaussian_smooth_3x3(sm_f)
     raw = up_c + 0.35 * sm_f
     return 1.2 * torch.tanh(raw / 1.2) * m_free
 
@@ -1199,6 +1300,8 @@ def apply_riv_cond_mult(
         dt_days=bc.dt_days,
         h_old_t=bc.h_old_t,
         s_old=bc.s_old,
+        evt_emax=bc.evt_emax,
+        evt_dext=bc.evt_dext,
     )
 
 
@@ -1245,8 +1348,9 @@ def compute_inversion_loss(
 
     qx, qy, _ = model.compute_spdis(h_t, aux)
     rj, cj = model.ctx["jac_center_rc"]
-    vx_jac_ft = qx[1, rj - 1 : rj + 2, cj - 1 : cj + 2].mean() / 0.30 * M_TO_FT
-    vy_jac_ft = qy[1, rj - 1 : rj + 2, cj - 1 : cj + 2].mean() / 0.30 * M_TO_FT
+    rad = max(1, int(round(100.0 / model.cell_size)))
+    vx_jac_ft = qx[1, rj - rad : rj + rad + 1, cj - rad : cj + rad + 1].mean() / 0.30 * M_TO_FT
+    vy_jac_ft = qy[1, rj - rad : rj + rad + 1, cj - rad : cj + rad + 1].mean() / 0.30 * M_TO_FT
     jac_vel_ft = torch.sqrt(vx_jac_ft * vx_jac_ft + vy_jac_ft * vy_jac_ft + 1e-8)
 
     # Smooth target + soft band penalty
@@ -1308,10 +1412,11 @@ def compute_inversion_loss(
     dy_d = delta_log_k[:, 1:, :] - delta_log_k[:, :-1, :]
     dz_d = delta_log_k[1:, :, :] - delta_log_k[:-1, :, :]
 
+    lam_h_eff = lam_h * (100.0 / model.cell_size) ** 2
     reg_h = ((dx_d * dx_d * mx).sum() + (dy_d * dy_d * my).sum()) / (mx.sum() + my.sum() + 1e-12)
     reg_v = (dz_d * dz_d * mz).sum() / (mz.sum() + 1e-12)
     reg_0 = (delta_log_k * delta_log_k * mf).sum() / (mf.sum() + 1e-12)
-    loss_reg = lam_h * reg_h + lam_v * reg_v + lam_0 * reg_0
+    loss_reg = lam_h_eff * reg_h + lam_v * reg_v + lam_0 * reg_0
     if delta_log_c_riv is not None and lam_riv > 0.0:
         loss_reg = loss_reg + lam_riv * (delta_log_c_riv * delta_log_c_riv).mean()
 
@@ -1375,8 +1480,9 @@ def evaluate_full_metrics(
 
     qx, qy, _ = model.compute_spdis(h_t, aux)
     rj, cj = model.ctx["jac_center_rc"]
-    vx_jac_ft = float((qx[1, rj - 1 : rj + 2, cj - 1 : cj + 2].mean() / 0.30 * M_TO_FT).item())
-    vy_jac_ft = float((qy[1, rj - 1 : rj + 2, cj - 1 : cj + 2].mean() / 0.30 * M_TO_FT).item())
+    rad = max(1, int(round(100.0 / model.cell_size)))
+    vx_jac_ft = float((qx[1, rj - rad : rj + rad + 1, cj - rad : cj + rad + 1].mean() / 0.30 * M_TO_FT).item())
+    vy_jac_ft = float((qy[1, rj - rad : rj + rad + 1, cj - rad : cj + rad + 1].mean() / 0.30 * M_TO_FT).item())
     jac_vel_ft = float(math.hypot(vx_jac_ft, vy_jac_ft))
     jac_az_deg = float((math.degrees(math.atan2(vx_jac_ft, vy_jac_ft)) + 360.0) % 360.0)
 
@@ -1384,6 +1490,8 @@ def evaluate_full_metrics(
     stream_flux = {}
     for gid, name in gwf_mod.RIV_GROUP_NAMES.items():
         stream_flux[name] = round(float(q_riv_cfs[model.riv_gid == gid].sum().item()), 2)
+    q_evt_cfs = round(float((-aux["q_evt_in"]).sum().item() * M3D_TO_CFS), 2) if "q_evt_in" in aux else 0.0
+    q_drn_cfs = round(float((-aux["q_drn_in"]).sum().item() * M3D_TO_CFS), 2) if "q_drn_in" in aux else 0.0
 
     out: dict[str, Any] = {
         "usgs_all": head_stats(u_all_k, u_all_r, u_all_c, u_all_o),
@@ -1398,6 +1506,8 @@ def evaluate_full_metrics(
         "jac_vel_l2_ft_d": round(jac_vel_ft, 2),
         "jac_az_l2_deg": round(jac_az_deg, 1),
         "stream_flux_cfs": stream_flux,
+        "evt_outflow_cfs": q_evt_cfs,
+        "drn_outflow_cfs": q_drn_cfs,
     }
 
     if trace_streamline:
@@ -1434,7 +1544,7 @@ def compute_ift_gradient(
     """Exact Implicit Function Theorem adjoint gradient dL/d(u_coarse, u_fine[, u_riv])."""
     # 1. Partial derivative g_h = dL/dh at (h*, theta)
     with torch.no_grad():
-        delta_det = build_delta_log_k(u_coarse, u_fine, model.m_free, model.nrow, model.ncol)
+        delta_det = build_delta_log_k(u_coarse, u_fine, model.m_free, model.nrow, model.ncol, n_smooth_fine=model.n_smooth_fine)
         exp_d = torch.exp(delta_det)
         kh_det = kh_base * exp_d
         kv_det = kv_base * exp_d
@@ -1453,13 +1563,14 @@ def compute_ift_gradient(
     t_adj = time.perf_counter()
     Jt = J_star.transpose()
     model.gmg.setup(Jt)
-    lam, adj_iters, adj_rel = solve_bicgstab_gmg(Jt, g_h, model.gmg, rtol=1e-9, max_iter=100)
+    adj_max_it = 180 if max(model.nrow, model.ncol) > 600 else 100
+    lam, adj_iters, adj_rel = solve_bicgstab_gmg(Jt, g_h, model.gmg, rtol=1e-9, max_iter=adj_max_it)
     adj_s = time.perf_counter() - t_adj
 
     # 3. Single reverse-mode VJP: dL/dtheta = dL/dtheta|_{h*} - lam^T (dF/dtheta)|_{h*}
     u_c_var = u_coarse.detach().clone().requires_grad_(True)
     u_f_var = u_fine.detach().clone().requires_grad_(True)
-    delta_var = build_delta_log_k(u_c_var, u_f_var, model.m_free, model.nrow, model.ncol)
+    delta_var = build_delta_log_k(u_c_var, u_f_var, model.m_free, model.nrow, model.ncol, n_smooth_fine=model.n_smooth_fine)
     exp_var = torch.exp(delta_var)
     kh_var = kh_base * exp_var
     kv_var = kv_base * exp_var
@@ -1553,7 +1664,8 @@ def verify_ift_gradient_gate(
     )
     g_h = torch.autograd.grad(L_h, h_var)[0] * model.act_f
     model.gmg.setup(Jt)
-    lam, adj_it, adj_rel = solve_bicgstab_gmg(Jt, g_h, model.gmg, rtol=1e-10, max_iter=120)
+    gate_adj_max = 200 if max(model.nrow, model.ncol) > 600 else 120
+    lam, adj_it, adj_rel = solve_bicgstab_gmg(Jt, g_h, model.gmg, rtol=1e-10, max_iter=gate_adj_max)
 
     d_var = torch.zeros_like(h_star_t, requires_grad=True)
     driv_var = torch.zeros(len(gwf_mod.RIV_GROUP_NAMES), dtype=torch.float64, device=model.device, requires_grad=True)
@@ -1599,7 +1711,7 @@ def verify_ift_gradient_gate(
             h_p, _, _ = model.solve_newton(
                 kh_p, kv_p, bc_ss, h_star_t,
                 smooth_dh=smooth_dh, s_min=s_min,
-                max_newton=15, dh_tol=1e-9, mb_tol=1e-3, lin_rtol=1e-11, verbose=False,
+                max_newton=25, dh_tol=1e-9, mb_tol=1e-3, lin_rtol=1e-11, verbose=False,
             )
             with torch.no_grad():
                 Lp, _ = compute_inversion_loss(
@@ -1631,7 +1743,7 @@ def verify_ift_gradient_gate(
             h_p, _, _ = model.solve_newton(
                 kh_base, kv_base, bc_p, h_star_t,
                 smooth_dh=smooth_dh, s_min=s_min,
-                max_newton=15, dh_tol=1e-9, mb_tol=1e-3, lin_rtol=1e-11, verbose=False,
+                max_newton=25, dh_tol=1e-9, mb_tol=1e-3, lin_rtol=1e-11, verbose=False,
             )
             with torch.no_grad():
                 Lp, _ = compute_inversion_loss(
@@ -1749,7 +1861,7 @@ def render_qa_gpu_spatial_k(
 
     im3 = ax3.pcolormesh(lon, lat, spd_ft, cmap="YlGnBu", shading="auto", vmin=0, vmax=60)
     ax3.pcolormesh(lon, lat, butte_l2, cmap="Purples", vmin=0, vmax=1.5, alpha=0.68, shading="auto")
-    step = 6
+    step = max(6, int(round(6.0 * (100.0 / float(ctx.get("delr_m", 100.0))))))
     ax3.quiver(
         lon[::step, ::step], lat[::step, ::step],
         vx_ft[::step, ::step], vy_ft[::step, ::step],
@@ -2163,7 +2275,17 @@ def export_gpu_flow_field_bin() -> dict[str, Any]:
         "contaminant_presets": prev_meta.get("contaminant_presets", bff.CONTAMINANT_PRESETS),
         "release_scenarios": release_scenarios,
         "calibration_stats": {
-            "engine": "Blackwell GPU 3D Spatial-K (MODFLOW 6 Parity + IFT Adjoint)",
+            "model_version": "M8a" if (cal_meta.get("use_prism") and cal_meta.get("use_evt")) else "M7",
+            "engine": (
+                "Blackwell GPU 3D Spatial-K M8a (100 m + PRISM 800 m SWB + Differentiable EVT)"
+                if (cal_meta.get("use_prism") and cal_meta.get("use_evt"))
+                else "Blackwell GPU 3D Spatial-K (MODFLOW 6 Parity + IFT Adjoint)"
+            ),
+            "use_prism": bool(cal_meta.get("use_prism", False)),
+            "use_evt": bool(cal_meta.get("use_evt", False)),
+            "drn_t3_scale": float(cal_meta.get("drn_t3_scale", 1.0)),
+            "evt_outflow_cfs": float(cal_after.get("evt_outflow_cfs", 0.0)),
+            "drn_outflow_cfs": float(cal_after.get("drn_outflow_cfs", 0.0)),
             "grid_3d_shape": [int(nlay), int(nrow_mf), int(ncol_mf)],
             "transient_stress_periods": int(cal_meta.get("nper", 233)),
             "active_cells": active_count,
@@ -2207,6 +2329,12 @@ def export_gpu_flow_field_bin() -> dict[str, Any]:
             "scenario_trajectories": scenario_trajectories,
             "calibration_notes": [
                 (
+                    "Blackwell GPU 3D Spatial-K M8a flow model (6x490x355, 100 m UTM 12N, PRISM 800 m SWB "
+                    "recharge + Differentiable MODFLOW EVT with drn_t3_scale=0.25, IFT adjoint spatial K "
+                    "inversion, 233 quarterly stress periods SS + 1979 Q1..2036 Q4) resampled via "
+                    "transmissivity-weighted Layers 1-3 pore velocities onto the 560x430 browser grid."
+                    if (cal_meta.get("use_prism") and cal_meta.get("use_evt"))
+                    else
                     "Blackwell GPU 3D Spatial-K flow model (6x490x355, 100 m UTM 12N, exact MODFLOW 6 "
                     "Step-0 parity MedAE=0.006 ft + IFT adjoint spatial K inversion, 233 quarterly stress "
                     "periods SS + 1979 Q1..2036 Q4) resampled via transmissivity-weighted Layers 1-3 pore "
@@ -2238,9 +2366,12 @@ def export_gpu_flow_field_bin() -> dict[str, Any]:
                 "sim_pore_velocity_l2_ft_day": float(cal_after["jac_vel_l2_ft_d"]),
             },
             "model_caveats": (
-                "Regional 6-layer 3D Blackwell GPU Spatial-K groundwater flow model (100 m horizontal grid, "
-                "MODFLOW 6 finite-volume parity + IFT adjoint inversion, 233 quarterly stress periods 1979-2036) "
-                "calibrated to 3,623 WSEO/USGS water levels using nested 4 km macro-block CV (60% train / 15% val / 25% sealed outer holdout), "
+                "Regional 6-layer 3D Blackwell GPU Spatial-K M8a groundwater flow model (100 m horizontal grid, "
+                "PRISM 800 m SWB recharge + Differentiable MODFLOW EVT, drn_t3_scale=0.25, IFT adjoint inversion, "
+                "233 quarterly stress periods 1979-2036) calibrated to 3,513 WSEO/USGS water levels using nested "
+                "4 km macro-block CV (60% train / 15% val / 25% sealed outer holdout: WSEO outer MedAE="
+                f"{(cal_after.get('wseo_outer') or cal_after['wseo_val'])['medae_ft']:.2f} ft, USGS outer MedAE="
+                f"{(cal_after.get('usgs_outer') or cal_after['usgs_val'])['medae_ft']:.2f} ft), "
                 "two-sided USGS empirical river baseflow bounds, USGS SIR 2013-5184 (Wright 2013) JAC aquifer tests, "
                 "and cell-level river gaining/losing exchange (Q_riv < -1e-3 m^3/d). "
                 "Interactive browser plume layer uses the transmissivity-weighted steady-state Layers 1-3 pore "
@@ -2274,9 +2405,23 @@ def main() -> int:
     parser.add_argument("--smooth-dh", type=float, default=0.01, help="Smooth upwind transition width (m) during IFT")
     parser.add_argument("--skip-transient", action="store_true", help="Stop after Step 0 parity + IFT inversion (debug)")
     parser.add_argument(
+        "--mode",
+        choices=("full_233sp", "ss_only", "ss_and_4q"),
+        default="full_233sp",
+        help="Execution mode: full_233sp (M7 default), ss_only, or ss_and_4q (SS + 4Q climatology + 2023-2025 12Q replay)",
+    )
+    parser.add_argument("--grid-dir", type=Path, default=None, help="Directory with grid_3d.npz & grid_3d_meta.json (default: mf6 root)")
+    parser.add_argument("--out-dir", type=Path, default=GPU_OUT_DIR, help="Output directory for NPZ, calibration JSON, and QA PNG")
+    parser.add_argument("--params-json", type=Path, default=BEST_PARAMS_JSON, help="Input Stage-1 params JSON (default: mf6/gwf/gwf_best_params.json)")
+    parser.add_argument("--use-prism", action="store_true", help="Use PRISM 800 m SWB diffuse recharge instead of M7 orog_boost ramp")
+    parser.add_argument("--use-evt", action="store_true", help="Enable Differentiable MODFLOW EVT package using PRISM PET0")
+    parser.add_argument("--drn-t3-scale", type=float, default=1.0, help="Conductance multiplier on Tier-3 valley seepage DRN (default: 1.0)")
+    parser.add_argument("--evt-alpha", type=float, default=0.85, help="Baseline EVT scaling coefficient alpha_evt (default: 0.85)")
+    parser.add_argument("--evt-dext-scale", type=float, default=1.0, help="Multiplier on EVT extinction depth d_ext (default: 1.0)")
+    parser.add_argument(
         "--recalibrate-stage1",
         action="store_true",
-        help="Re-optimize Stage-1 river conductances & recharge on Dev 75% 4 km blocks + empirical river bounds before IFT",
+        help="Re-optimize Stage-1 river conductances & recharge on Dev 75%% 4 km blocks + empirical river bounds before IFT",
     )
     parser.add_argument(
         "--export-flow-field",
@@ -2292,16 +2437,38 @@ def main() -> int:
     t_wall0 = time.perf_counter()
     assert torch.cuda.is_available(), "CUDA GPU required!"
     device = torch.device("cuda:0")
+    torch.cuda.set_device(device)
     gpu_name = torch.cuda.get_device_name(0)
+    torch.cuda.reset_peak_memory_stats(0)
     print(f"[GPU] Device: {gpu_name} | PyTorch {torch.__version__} | sm_120={'sm_120' in torch.cuda.get_arch_list()}")
 
-    GPU_OUT_DIR.mkdir(parents=True, exist_ok=True)
-    ctx = gwf_mod.load_static_context()
-    best_rec = json.loads(BEST_PARAMS_JSON.read_text(encoding="utf-8"))
-    params = best_rec["params"]
-    print(f"[INIT] Loaded 6x490x355 grid & CPU mf6 calibrated params from {BEST_PARAMS_JSON}")
+    out_dir: Path = args.out_dir
+    out_dir.mkdir(parents=True, exist_ok=True)
+    is_custom_run = (
+        args.grid_dir is not None
+        or out_dir.resolve() != GPU_OUT_DIR.resolve()
+        or args.use_prism
+        or args.use_evt
+        or args.drn_t3_scale != 1.0
+    )
 
-    model = GPUFlowModel3D(ctx, device)
+    ctx = gwf_mod.load_static_context(grid_dir=args.grid_dir, use_prism=(args.use_prism or args.use_evt))
+    ctx["use_prism"] = bool(args.use_prism)
+    best_rec = json.loads(args.params_json.read_text(encoding="utf-8"))
+    params = dict(best_rec["params"])
+    print(
+        f"[INIT] Loaded {ctx['nlay']}x{ctx['nrow']}x{ctx['ncol']} (@ {ctx['delr_m']:.0f} m) grid & params from {args.params_json} | "
+        f"use_prism={args.use_prism} use_evt={args.use_evt} drn_t3_scale={args.drn_t3_scale} mode={args.mode}"
+    )
+
+    model = GPUFlowModel3D(
+        ctx,
+        device,
+        use_evt=args.use_evt,
+        drn_t3_scale=args.drn_t3_scale,
+        evt_alpha=args.evt_alpha,
+        evt_dext_scale=args.evt_dext_scale,
+    )
     cv = build_spatial_cv_split(ctx, device)
     print(
         f"[CV] Nested 4 km x 4 km Macro-Block Split (60% train / 15% val / 25% sealed outer_test) | "
@@ -2391,8 +2558,9 @@ def main() -> int:
         best_rec["params"] = params
         best_rec["recalibrated_at"] = utc_now_iso()
         best_rec["recalibration_note"] = "Stage-1 river/recharge recalibrated on Dev 75% 4 km blocks + empirical USGS river baseflow bounds (zero outer_test leakage)"
-        write_atomic(BEST_PARAMS_JSON, json.dumps(best_rec, indent=2).encode("utf-8"))
-        print(f"[STAGE 1 GPU] Saved leak-free Stage-1 params -> {BEST_PARAMS_JSON}")
+        params_save_path = (out_dir / "stage1_params.json") if is_custom_run else BEST_PARAMS_JSON
+        write_atomic(params_save_path, json.dumps(best_rec, indent=2).encode("utf-8"))
+        print(f"[STAGE 1 GPU] Saved leak-free Stage-1 params -> {params_save_path}")
 
     kh_np, kv_np = gwf_mod.build_kh_kv(ctx, params)
     kh_base = torch.tensor(kh_np, dtype=torch.float64, device=device)
@@ -2405,9 +2573,10 @@ def main() -> int:
     print("\n[STEP 0] Solving Steady-State SP 1 on GPU (hard upwind, exact MF6 zone K)...")
     torch.cuda.synchronize()
     t_s0 = time.perf_counter()
+    step0_max_n = 75 if max(model.nrow, model.ncol) > 600 else 40
     h_ss_parity_t, J_parity, info_s0 = model.solve_newton(
         kh_base, kv_base, bc_ss, model.h_init_t,
-        smooth_dh=None, s_min=args.s_min, max_newton=40, dh_tol=1e-4, mb_tol=0.05, lin_rtol=1e-8, verbose=True,
+        smooth_dh=None, s_min=args.s_min, max_newton=step0_max_n, dh_tol=1e-4, mb_tol=0.05, lin_rtol=1e-8, verbose=True,
     )
     torch.cuda.synchronize()
     s0_elapsed = time.perf_counter() - t_s0
@@ -2426,8 +2595,8 @@ def main() -> int:
         "gpu_metrics": m_before,
     }
 
-    # Compare directly against CPU mf6 gwf.hds SP 1 if available & non-empty
-    if MF6_HDS_PATH.is_file() and MF6_HDS_PATH.stat().st_size > 1_000_000:
+    # Compare directly against CPU mf6 gwf.hds SP 1 if available & non-empty (only for standard M7 100 m run)
+    if (not is_custom_run) and MF6_HDS_PATH.is_file() and MF6_HDS_PATH.stat().st_size > 1_000_000:
         try:
             h_mf6_ss = flopy.utils.HeadFile(str(MF6_HDS_PATH)).get_data(kstpkper=(0, 0))
             act_np = ctx["idomain"] == 1
@@ -2472,16 +2641,18 @@ def main() -> int:
     )
 
     # -------------------------------------------------------------------------
-    # STEP 4A: Smooth-Upwind Baseline & Pre-Optimization IFT Gradient Gate
+    # STEP 4A: Baseline & Pre-Optimization IFT Gradient Gate
     # -------------------------------------------------------------------------
-    print(f"\n[STEP 4A] Solving smooth-upwind (delta_h={args.smooth_dh} m) baseline & running IFT Gradient Gate...")
+    smooth_dh_eff = None if args.smooth_dh <= 0.0 else float(args.smooth_dh)
+    print(f"\n[STEP 4A] Solving IFT baseline (smooth_dh={smooth_dh_eff}) & running IFT Gradient Gate...")
     h_smooth0, J_smooth0, info_sm0 = model.solve_newton(
         kh_base, kv_base, bc_ss, h_ss_parity_t,
-        smooth_dh=args.smooth_dh, s_min=args.s_min, max_newton=40, dh_tol=1e-9, mb_tol=1e-3, lin_rtol=1e-11, verbose=False,
+        smooth_dh=smooth_dh_eff, s_min=args.s_min, max_newton=step0_max_n, dh_tol=1e-9, mb_tol=1e-3, lin_rtol=1e-11, verbose=False,
     )
+    print(f"  [STEP 4A] root: converged={info_sm0['converged']} iters={info_sm0['newton_iters']} ||F||_2={info_sm0['final_res_l2']:.3e} max|dh|={info_sm0['final_max_dh_m']:.3e}")
     ift_gate = verify_ift_gradient_gate(
         model, h_smooth0, J_smooth0, kh_base, kv_base, bc_ss, cv,
-        smooth_dh=args.smooth_dh, s_min=args.s_min,
+        smooth_dh=smooth_dh_eff, s_min=args.s_min,
         lam_h=args.lam_h, lam_v=args.lam_v, lam_0=args.lam_0,
         eps=1e-4, n_checks=5,
     )
@@ -2583,7 +2754,7 @@ def main() -> int:
     for step in range(1, args.adam_steps + 1):
         t_st = time.perf_counter()
         with torch.no_grad():
-            delta_k = build_delta_log_k(u_coarse, u_fine, model.m_free, model.nrow, model.ncol)
+            delta_k = build_delta_log_k(u_coarse, u_fine, model.m_free, model.nrow, model.ncol, n_smooth_fine=model.n_smooth_fine)
             exp_dk = torch.exp(delta_k)
             kh_cur = kh_base * exp_dk
             kv_cur = kv_base * exp_dk
@@ -2593,7 +2764,7 @@ def main() -> int:
         # Forward solve (warm-started from previous Adam step!)
         h_curr, J_cur, fwd_info = model.solve_newton(
             kh_cur, kv_cur, bc_cur, h_curr,
-            smooth_dh=args.smooth_dh, s_min=args.s_min,
+            smooth_dh=smooth_dh_eff, s_min=args.s_min,
             max_newton=20, dh_tol=1e-5, mb_tol=0.05, lin_rtol=1e-8, verbose=False,
         )
 
@@ -2601,14 +2772,14 @@ def main() -> int:
         if opt_riv:
             grad_uc, grad_uf, grad_ur, adj_info = compute_ift_gradient(
                 model, h_curr, J_cur, kh_base, kv_base, u_coarse, u_fine, bc_ss, cv,
-                smooth_dh=args.smooth_dh, s_min=args.s_min,
+                smooth_dh=smooth_dh_eff, s_min=args.s_min,
                 lam_h=args.lam_h, lam_v=args.lam_v, lam_0=args.lam_0,
                 u_riv=u_riv, lam_riv=args.lam_riv,
             )
         else:
             grad_uc, grad_uf, adj_info = compute_ift_gradient(
                 model, h_curr, J_cur, kh_base, kv_base, u_coarse, u_fine, bc_ss, cv,
-                smooth_dh=args.smooth_dh, s_min=args.s_min,
+                smooth_dh=smooth_dh_eff, s_min=args.s_min,
                 lam_h=args.lam_h, lam_v=args.lam_v, lam_0=args.lam_0,
             )
             grad_ur = None
@@ -2690,7 +2861,7 @@ def main() -> int:
 
     # Restore best 15% inner-val 4 km CV checkpoint & re-solve final SS with hard upwind & tight tol!
     with torch.no_grad():
-        delta_best = build_delta_log_k(best_uc, best_uf, model.m_free, model.nrow, model.ncol)
+        delta_best = build_delta_log_k(best_uc, best_uf, model.m_free, model.nrow, model.ncol, n_smooth_fine=model.n_smooth_fine)
         exp_best = torch.exp(delta_best)
         kh_inv = kh_base * exp_best
         kv_inv = kv_base * exp_best
@@ -2733,12 +2904,14 @@ def main() -> int:
         f"south_park={sl_aft['reached_south_park']}, Y5={sl_aft['yr5']}, Y25={sl_aft['yr25']}"
     )
 
-    if args.skip_transient:
-        GPU_OUT_DIR.mkdir(parents=True, exist_ok=True)
+    if args.skip_transient or args.mode == "ss_only":
+        out_dir.mkdir(parents=True, exist_ok=True)
         qx0, qy0, qz0 = model.compute_spdis(h_ss_inv_t, info_ss_inv["aux"])
         q_drn0 = info_ss_inv["aux"].get("q_drn_in")
         q_drn_np = q_drn0.detach().cpu().numpy().astype(np.float32) if q_drn0 is not None else np.zeros((0,), dtype=np.float32)
-        probe_npz = GPU_OUT_DIR / "gpu_flow_ss_probe.npz"
+        q_evt0 = info_ss_inv["aux"].get("q_evt_in")
+        q_evt_np = q_evt0.detach().cpu().numpy().astype(np.float32) if q_evt0 is not None else np.zeros((model.nrow, model.ncol), dtype=np.float32)
+        probe_npz = out_dir / "gpu_flow_ss_probe.npz"
         np.savez(
             probe_npz,
             h_ss=(h_ss_inv_t + H_REF).detach().cpu().numpy().astype(np.float32),
@@ -2748,15 +2921,23 @@ def main() -> int:
             sat=info_ss_inv["aux"]["s"].detach().cpu().numpy().astype(np.float32),
             q_riv=info_ss_inv["aux"]["q_riv_in"].detach().cpu().numpy().astype(np.float32),
             q_drn_ss=q_drn_np,
+            q_evt_ss=q_evt_np,
             kh=kh_inv.detach().cpu().numpy().astype(np.float32),
             kv=kv_inv.detach().cpu().numpy().astype(np.float32),
             delta_log_k=delta_best.detach().cpu().numpy().astype(np.float32),
         )
-        probe_json = GPU_OUT_DIR / "gpu_calibration_ss.json"
+        peak_vram_gb = torch.cuda.max_memory_allocated(device) / 1e9
+        probe_json = out_dir / "gpu_calibration_ss.json"
         probe_json.write_text(
             json.dumps(
                 {
                     "params": params,
+                    "grid_shape": [model.nlay, model.nrow, model.ncol],
+                    "delr_m": model.cell_size,
+                    "use_prism": args.use_prism,
+                    "use_evt": args.use_evt,
+                    "drn_t3_scale": args.drn_t3_scale,
+                    "peak_vram_gb": round(peak_vram_gb, 3),
                     "best_cv_step": int(best_step),
                     "best_cv_score": round(float(best_cv_score), 4),
                     "before_metrics": m_before,
@@ -2767,7 +2948,252 @@ def main() -> int:
             ) + "\n",
             encoding="utf-8",
         )
-        print(f"[PROBE] Saved steady-state probe -> {probe_npz} & {probe_json}")
+        print(f"[PROBE] Saved steady-state probe -> {probe_npz} & {probe_json} (peak VRAM={peak_vram_gb:.2f} GB)")
+        return 0
+
+    if args.mode == "ss_and_4q":
+        # ---------------------------------------------------------------------
+        # STEP 5 (M8 Fast Mode): 2-Cycle 4Q Seasonal Climatology + 2023-2025 12Q Replay
+        # ---------------------------------------------------------------------
+        quarters_all = ctx["forcing"]["quarters"]
+        # Build representative climatological Q1..Q4 forcing (1979-2025 mean per quarter)
+        hist_qs = [q for q in quarters_all if int(q["year"]) <= 2025]
+        gage_keys = list(hist_qs[0]["stage_anom_m"].keys())
+        clim_4q = []
+        clim_ndays = [90.25, 91.0, 92.0, 92.0]
+        for qq in (1, 2, 3, 4):
+            sub_q = [q for q in hist_qs if int(q["quarter"]) == qq]
+            stg_mean = {gk: float(np.mean([float(q["stage_anom_m"][gk]) for q in sub_q])) for gk in gage_keys}
+            rch_m = float(np.mean([float(q["rch_mult"]) for q in sub_q]))
+            irr_m = float(np.mean([float(q["irrig_mult"]) for q in sub_q]))
+            clim_4q.append({"quarter": qq, "ndays": clim_ndays[qq - 1], "stage_anom_m": stg_mean, "rch_mult": rch_m, "irrig_mult": irr_m})
+
+        print("\n[STEP 5-4Q] Running 2-cycle periodic Q1..Q4 climatology + 12-quarter 2023-2025 replay on GPU...")
+        t_tr0 = time.perf_counter()
+        h_prev_t = h_ss_inv_t.clone()
+        s_prev = info_ss_inv["aux"]["s"].clone()
+
+        h_l1_4q = np.empty((4, model.nrow, model.ncol), dtype=np.float32)
+        h_l2_4q = np.empty((4, model.nrow, model.ncol), dtype=np.float32)
+        q_riv_4q = np.empty((4, model.n_riv), dtype=np.float32)
+        q_evt_4q_cfs = []
+        q_drn_4q_cfs = []
+        q_rch_4q_cfs = []
+        clim_mb_pcts = []
+        clim_stream_flux: dict[str, dict[str, float]] = {}
+        jac_4q_ft: dict[str, list[float]] = {name: [] for name in gwf_mod.JAC_SWING_SITES}
+
+        for cyc in range(2):
+            for qi, cq in enumerate(clim_4q):
+                bc_q = model.make_period_bc(
+                    params,
+                    stage_anom=cq["stage_anom_m"],
+                    quarter=int(cq["quarter"]),
+                    rch_mult=float(cq["rch_mult"]),
+                    irrig_mult=float(cq["irrig_mult"]),
+                    dt_days=float(cq["ndays"]),
+                    h_old_t=h_prev_t,
+                    s_old=s_prev,
+                )
+                if d_riv_best is not None:
+                    bc_q = apply_riv_cond_mult(bc_q, d_riv_best, model.riv_gid)
+                h_q_t, _, info_q = model.solve_newton(
+                    kh_inv, kv_inv, bc_q, h_prev_t,
+                    smooth_dh=None, s_min=args.s_min, max_newton=22, dh_tol=1e-4, mb_tol=0.05, lin_rtol=1e-8, verbose=False,
+                )
+                h_prev_t = h_q_t
+                s_prev = info_q["aux"]["s"]
+                if cyc == 1:
+                    h_l1_4q[qi] = (h_q_t[0] + H_REF).detach().cpu().numpy().astype(np.float32)
+                    h_l2_4q[qi] = (h_q_t[1] + H_REF).detach().cpu().numpy().astype(np.float32)
+                    q_riv_4q[qi] = info_q["aux"]["q_riv_in"].detach().cpu().numpy().astype(np.float32)
+                    q_evt_4q_cfs.append(round(float((-info_q["aux"]["q_evt_in"]).sum().item() * M3D_TO_CFS), 2))
+                    q_drn_4q_cfs.append(round(float((-info_q["aux"]["q_drn_in"]).sum().item() * M3D_TO_CFS), 2))
+                    q_rch_4q_cfs.append(round(float((bc_q.rch_q_in * model.act_f[0]).sum().item() * M3D_TO_CFS), 2))
+                    clim_mb_pcts.append(round(float(info_q["pct_discrepancy"]), 5))
+                    qr_cfs = info_q["aux"]["q_riv_in"] * M3D_TO_CFS
+                    clim_stream_flux[f"Q{qi + 1}"] = {
+                        gwf_mod.RIV_GROUP_NAMES[gid]: round(float(qr_cfs[model.riv_gid == gid].sum().item()), 2)
+                        for gid in sorted(gwf_mod.RIV_GROUP_NAMES)
+                    }
+                    for name, (r, c) in ctx["jac_rc"].items():
+                        jac_4q_ft[name].append(round(float((h_q_t[1, r, c] + H_REF).item()) * M_TO_FT, 3))
+                    print(
+                        f"  [CLIM Q{qi + 1}] N={info_q['newton_iters']:2d} lin={info_q['total_lin_iters']:3d} "
+                        f"MB={info_q['pct_discrepancy']:+.4f}% | RCH={q_rch_4q_cfs[-1]:.1f} EVT={q_evt_4q_cfs[-1]:.1f} "
+                        f"DRN={q_drn_4q_cfs[-1]:.1f} cfs"
+                    )
+
+        # Recent 2023-2025 12-quarter replay (warm-started from Cycle-2 Q4!)
+        q_2023_2025 = [q for q in quarters_all if 2023 <= int(q["year"]) <= 2025]
+        jac_recent_ts: dict[str, list[float]] = {name: [] for name in gwf_mod.JAC_SWING_SITES}
+        recent_mb_pcts: list[float] = []
+        recent_evt_cfs: list[float] = []
+        for q in q_2023_2025:
+            bc_sp = model.make_period_bc(
+                params,
+                stage_anom=q["stage_anom_m"],
+                quarter=int(q["quarter"]),
+                rch_mult=float(q["rch_mult"]),
+                irrig_mult=float(q["irrig_mult"]),
+                dt_days=float(q["ndays"]),
+                h_old_t=h_prev_t,
+                s_old=s_prev,
+            )
+            if d_riv_best is not None:
+                bc_sp = apply_riv_cond_mult(bc_sp, d_riv_best, model.riv_gid)
+            h_sp_t, _, info_sp = model.solve_newton(
+                kh_inv, kv_inv, bc_sp, h_prev_t,
+                smooth_dh=None, s_min=args.s_min, max_newton=22, dh_tol=1e-4, mb_tol=0.05, lin_rtol=1e-8, verbose=False,
+            )
+            h_prev_t = h_sp_t
+            s_prev = info_sp["aux"]["s"]
+            recent_mb_pcts.append(round(float(info_sp["pct_discrepancy"]), 5))
+            recent_evt_cfs.append(round(float((-info_sp["aux"]["q_evt_in"]).sum().item() * M3D_TO_CFS), 2))
+            for name, (r, c) in ctx["jac_rc"].items():
+                jac_recent_ts[name].append(round(float((h_sp_t[1, r, c] + H_REF).item()) * M_TO_FT, 3))
+
+        torch.cuda.synchronize()
+        tr_4q_elapsed = time.perf_counter() - t_tr0
+        q_nums_rec = np.asarray([int(q["quarter"]) for q in q_2023_2025], dtype=np.int32)
+        jac_sim_swings_23_25: dict[str, dict[str, Any]] = {}
+        for name, vals in jac_recent_ts.items():
+            hv = np.asarray(vals, dtype=np.float64)
+            yr_sw = [float(np.max(hv[4 * y : 4 * y + 4]) - np.min(hv[4 * y : 4 * y + 4])) for y in range(len(hv) // 4)]
+            q1_med = float(np.median(hv[q_nums_rec == 1]))
+            q23_med = float(np.median(hv[(q_nums_rec == 2) | (q_nums_rec == 3)]))
+            c_vals = np.asarray(jac_4q_ft[name], dtype=np.float64)
+            jac_sim_swings_23_25[name] = {
+                "median_annual_swing_ft": round(float(np.median(yr_sw)), 2),
+                "mean_annual_swing_ft": round(float(np.mean(yr_sw)), 2),
+                "q23_minus_q1_ft": round(q23_med - q1_med, 2),
+                "clim_4q_swing_ft": round(float(np.max(c_vals) - np.min(c_vals)), 2),
+                "obs_q23_minus_q1_ft": ctx["jac_obs_swings_ft"].get(name),
+            }
+
+        qx0, qy0, qz0 = model.compute_spdis(h_ss_inv_t, info_ss_inv["aux"])
+        h_ss_out = (h_ss_inv_t + H_REF).detach().cpu().numpy().astype(np.float32)
+        qx0_np = qx0.detach().cpu().numpy().astype(np.float32)
+        qy0_np = qy0.detach().cpu().numpy().astype(np.float32)
+        qz0_np = qz0.detach().cpu().numpy().astype(np.float32)
+        q_riv0_np = info_ss_inv["aux"]["q_riv_in"].detach().cpu().numpy().astype(np.float32)
+        q_drn0_np = info_ss_inv["aux"]["q_drn_in"].detach().cpu().numpy().astype(np.float32)
+        q_evt0_np = info_ss_inv["aux"]["q_evt_in"].detach().cpu().numpy().astype(np.float32)
+        kh_out = kh_inv.detach().cpu().numpy().astype(np.float32)
+        kv_out = kv_inv.detach().cpu().numpy().astype(np.float32)
+        dlk_out = delta_best.detach().cpu().numpy().astype(np.float32)
+
+        npz_path = out_dir / "gpu_flow_ss_and_4q.npz"
+        np.savez(
+            npz_path,
+            h_ss=h_ss_out,
+            qx_ss=qx0_np,
+            qy_ss=qy0_np,
+            qz_ss=qz0_np,
+            sat_ss=info_ss_inv["aux"]["s"].detach().cpu().numpy().astype(np.float32),
+            q_riv_ss=q_riv0_np,
+            q_drn_ss=q_drn0_np,
+            q_evt_ss=q_evt0_np,
+            kh=kh_out,
+            kv=kv_out,
+            delta_log_k=dlk_out,
+            h_l1_4q=h_l1_4q,
+            h_l2_4q=h_l2_4q,
+            q_riv_4q=q_riv_4q,
+        )
+        peak_vram_gb = torch.cuda.max_memory_allocated(device) / 1e9
+        rch_ss_cfs = float((bc_ss_best.rch_q_in * model.act_f[0]).sum().item() * M3D_TO_CFS)
+        evt_ss_cfs = float((-info_ss_inv["aux"]["q_evt_in"]).sum().item() * M3D_TO_CFS)
+        drn_ss_cfs = float((-info_ss_inv["aux"]["q_drn_in"]).sum().item() * M3D_TO_CFS)
+        ghb_ss_cfs = float(info_ss_inv["aux"]["q_ghb_in"].sum().item() * M3D_TO_CFS)
+        total_wall = time.perf_counter() - t_wall0
+
+        report_4q = {
+            "generated_at": utc_now_iso(),
+            "mode": "ss_and_4q",
+            "gpu_device": gpu_name,
+            "pytorch_version": torch.__version__,
+            "grid_shape": [model.nlay, model.nrow, model.ncol],
+            "delr_m": model.cell_size,
+            "use_prism": args.use_prism,
+            "use_evt": args.use_evt,
+            "drn_t3_scale": args.drn_t3_scale,
+            "evt_alpha": args.evt_alpha if args.use_evt else 0.0,
+            "evt_dext_scale": args.evt_dext_scale if args.use_evt else 0.0,
+            "peak_vram_gb": round(peak_vram_gb, 3),
+            "h_ref_m": H_REF,
+            "s_min": args.s_min,
+            "smooth_dh_m": args.smooth_dh,
+            "step0_parity": parity_report,
+            "ift_gradient_gate": ift_gate,
+            "ss_water_budget_cfs": {
+                "rch_in_cfs": round(rch_ss_cfs, 2),
+                "evt_out_cfs": round(evt_ss_cfs, 2),
+                "drn_out_cfs": round(drn_ss_cfs, 2),
+                "ghb_net_in_cfs": round(ghb_ss_cfs, 2),
+                "ss_pct_discrepancy": round(float(info_ss_inv["pct_discrepancy"]), 5),
+            },
+            "inversion": {
+                "adam_steps": args.adam_steps,
+                "lr": args.lr,
+                "lam_h": args.lam_h,
+                "lam_h_eff": round(args.lam_h * (100.0 / model.cell_size) ** 2, 2),
+                "lam_v": args.lam_v,
+                "lam_0": args.lam_0,
+                "optimize_riv_cond": opt_riv,
+                "riv_cond_mult_by_group": riv_mult_dict,
+                "elapsed_s": round(inv_elapsed, 2),
+                "best_cv_step": best_step,
+                "best_cv_score": round(best_cv_score, 3),
+                "delta_log_k_stats": {
+                    "min": round(float(dlk_out.min()), 4),
+                    "max": round(float(dlk_out.max()), 4),
+                    "std_active": round(float(dlk_out[ctx["idomain"] == 1].std()), 4),
+                    "zone9_butte_max_abs": butte_max_delta,
+                    "zone9_butte_max_kh_m_d": round(butte_max_kh, 4),
+                },
+                "before_metrics": m_before,
+                "after_metrics": m_after,
+                "history": history,
+            },
+            "seasonal_4q_and_2023_2025": {
+                "elapsed_s": round(tr_4q_elapsed, 2),
+                "clim_q_rch_cfs": q_rch_4q_cfs,
+                "clim_q_evt_cfs": q_evt_4q_cfs,
+                "clim_q_drn_cfs": q_drn_4q_cfs,
+                "clim_q_mb_pct": clim_mb_pcts,
+                "clim_q_stream_flux_cfs": clim_stream_flux,
+                "jac_4q_heads_ft": jac_4q_ft,
+                "recent_2023_2025_mb_pct": recent_mb_pcts,
+                "recent_2023_2025_evt_cfs": recent_evt_cfs,
+                "jac_recent_2023_2025_ts_ft": jac_recent_ts,
+                "jac_seasonal_swings_ft": jac_sim_swings_23_25,
+            },
+            "artifacts": {
+                "npz_path": str(npz_path),
+                "npz_mb": round(npz_path.stat().st_size / 1e6, 2),
+                "qa_png_path": str(out_dir / "qa_gpu_spatial_k.png"),
+            },
+            "total_wall_seconds": round(total_wall, 2),
+        }
+        cal_json_path = out_dir / "gpu_calibration.json"
+        write_atomic(cal_json_path, (json.dumps(report_4q, indent=2) + "\n").encode("utf-8"))
+        render_qa_gpu_spatial_k(
+            ctx,
+            h_ss_out.astype(np.float64),
+            dlk_out.astype(np.float64),
+            qx0_np.astype(np.float64),
+            qy0_np.astype(np.float64),
+            q_riv0_np.astype(np.float64),
+            report_4q,
+            out_dir / "qa_gpu_spatial_k.png",
+        )
+        print(
+            f"[DONE ss_and_4q] Saved {npz_path} ({npz_path.stat().st_size/1e6:.1f} MB) & {cal_json_path} | "
+            f"wall={total_wall:.1f}s | peak VRAM={peak_vram_gb:.2f} GB | "
+            f"EVT_ss={evt_ss_cfs:.1f} cfs (Q1..Q4={q_evt_4q_cfs}) | "
+            f"JAC swings 23-25={ {k: v['median_annual_swing_ft'] for k, v in jac_sim_swings_23_25.items()} }"
+        )
         return 0
 
     # -------------------------------------------------------------------------
@@ -2882,7 +3308,7 @@ def main() -> int:
 
     # Save uncompressed NPZ
     t_save = time.perf_counter()
-    npz_path = GPU_OUT_DIR / "gpu_flow_233sp.npz"
+    npz_path = out_dir / "gpu_flow_233sp.npz"
     kh_out = kh_inv.detach().cpu().numpy().astype(np.float32)
     kv_out = kv_inv.detach().cpu().numpy().astype(np.float32)
     dlk_out = delta_best.detach().cpu().numpy().astype(np.float32)
@@ -2917,9 +3343,17 @@ def main() -> int:
 
     report = {
         "generated_at": utc_now_iso(),
+        "mode": args.mode,
+        "model_version": "M8a" if (args.use_prism and args.use_evt) else "M7",
         "gpu_device": gpu_name,
         "pytorch_version": torch.__version__,
         "grid_shape": [model.nlay, model.nrow, model.ncol],
+        "delr_m": float(ctx["delr_m"]),
+        "use_prism": bool(args.use_prism),
+        "use_evt": bool(args.use_evt),
+        "drn_t3_scale": float(args.drn_t3_scale),
+        "evt_alpha": float(args.evt_alpha),
+        "evt_dext_scale": float(args.evt_dext_scale),
         "nper": nper,
         "h_ref_m": H_REF,
         "s_min": args.s_min,
@@ -2967,12 +3401,12 @@ def main() -> int:
         "artifacts": {
             "npz_path": str(npz_path),
             "npz_gib": round(npz_gb, 3),
-            "qa_png_path": str(GPU_OUT_DIR / "qa_gpu_spatial_k.png"),
+            "qa_png_path": str(out_dir / "qa_gpu_spatial_k.png"),
         },
         "total_wall_seconds": round(total_wall, 2),
     }
 
-    cal_json_path = GPU_OUT_DIR / "gpu_calibration.json"
+    cal_json_path = out_dir / "gpu_calibration.json"
     write_atomic(cal_json_path, (json.dumps(report, indent=2) + "\n").encode("utf-8"))
     print(f"[EXPORT] Saved {cal_json_path}")
 
@@ -2985,7 +3419,7 @@ def main() -> int:
         qy_all[0].astype(np.float64),
         q_riv_all[0].astype(np.float64),
         report,
-        GPU_OUT_DIR / "qa_gpu_spatial_k.png",
+        out_dir / "qa_gpu_spatial_k.png",
     )
 
     print(f"[DONE] Neon GPU-1 complete in {time.perf_counter() - t_wall0:.1f}s!")

@@ -27,6 +27,10 @@ import { createInspector } from "./inspector.js";
 import { renderHomePage } from "./home.js";
 import { createWikiView } from "./wiki.js";
 import { createWellTestingView } from "./well_testing.js";
+import { mountDocsSubnav } from "./docs_subnav.js";
+import { createDataSourcesView } from "./data_sources.js";
+import { createModelTestingView } from "./model_testing.js";
+import { createStreamflowView } from "./streamflow.js";
 import {
   AMMONIA_HAZARD_BAND_TIERS,
   HAZARD_BAND_TIERS,
@@ -54,7 +58,16 @@ import {
 const $ = (id) => document.getElementById(id);
 
 const PHONE_MEDIA_QUERY = "(max-width: 759px)";
-const VALID_VIEWS = ["home", "explore", "wells3d", "wiki", "testing"];
+const VALID_VIEWS = [
+  "home",
+  "explore",
+  "wells3d",
+  "wiki",
+  "testing",
+  "data-sources",
+  "model-testing",
+  "streamflow",
+];
 const PLUME_IDS = ["nitrate", "pfas", "ammonia", "benzene", "pesticides", "ecoli"];
 
 const SCENARIO_EXPLORE_PRESETS = {
@@ -485,6 +498,9 @@ function init() {
   const loadTerrain3d = createMemoLoader("data/terrain_3d.json");
   const loadWells3dRaw = createMemoLoader("data/wells_3d.json");
   const loadValleySummary = createMemoLoader("data/valley_30yr_summary.json");
+  const loadDataSourcesCatalog = createMemoLoader("data/data_sources_catalog.json");
+  const loadModelTestingSummary = createMemoLoader("data/model_testing_summary.json");
+  const loadStreamflow10yr = createMemoLoader("data/streamflow_10yr.json");
 
   const views = Object.fromEntries(VALID_VIEWS.map((k) => [k, $(`view-${k}`)]));
   const tabs = Object.fromEntries(VALID_VIEWS.map((k) => [k, $(`tab-${k}`)]));
@@ -1116,6 +1132,10 @@ function init() {
       testing:
         currentView === "testing"
           ? wellTestingView?.getState?.() || {}
+          : null,
+      streamflow:
+        currentView === "streamflow"
+          ? streamflowView?.getState?.() || {}
           : null,
       focusView: currentView === "explore" ? focusedView : null,
     };
@@ -4611,6 +4631,9 @@ function init() {
       onOpenWells3D: () => setActiveView("wells3d", { updateHash: true }),
       onOpenWiki: (sec) => setActiveView("wiki", { wikiSection: sec || "how-it-works", updateHash: true }),
       onOpenWellTesting: () => setActiveView("testing", { updateHash: true }),
+      onOpenDataSources: () => setActiveView("data-sources", { updateHash: true }),
+      onOpenModelTesting: () => setActiveView("model-testing", { updateHash: true }),
+      onOpenStreamflow: () => setActiveView("streamflow", { updateHash: true }),
     });
   }
   function ensureHomeRendered() {
@@ -4633,6 +4656,10 @@ function init() {
     }
   }
 
+  const navigateDocView = (targetView) => {
+    setActiveView(targetView, { updateHash: true, focusView: null });
+  };
+
   const wikiView = createWikiView($("wiki-root"), {
     loadBriefing,
     loadDocsSynthesis,
@@ -4642,6 +4669,7 @@ function init() {
     loadDeployManifest,
     onOpenExplore: (opts) => openExplore(opts),
     onOpenPost: (slug) => openLegacyStoryTarget(slug),
+    onNavigateView: navigateDocView,
     onSectionChange: (sec) => {
       const nextHash = sec ? `#wiki/${encodeURIComponent(sec)}` : "#wiki";
       if (window.location.hash !== nextHash) {
@@ -4650,6 +4678,8 @@ function init() {
       }
     },
   });
+
+  mountDocsSubnav($("testing-docs-subnav"), "testing", navigateDocView);
 
   const wellTestingView = createWellTestingView($("testing-root"), {
     onStateChange: () => {
@@ -4667,6 +4697,31 @@ function init() {
     },
   });
 
+  const dataSourcesView = createDataSourcesView($("data-sources-root"), {
+    loadCatalog: loadDataSourcesCatalog,
+    onNavigateView: navigateDocView,
+    onOpenWikiSection: (sec) => setActiveView("wiki", { wikiSection: sec || "our-data", updateHash: true }),
+    onOpenExplore: (opts) => openExplore(opts || {}),
+  });
+
+  const modelTestingView = createModelTestingView($("model-testing-root"), {
+    loadSummary: loadModelTestingSummary,
+    onNavigateView: navigateDocView,
+    onOpenWellTesting: (ts) => setActiveView("testing", { testingState: ts || {}, updateHash: true }),
+    onOpenExplore: (opts) => openExplore(opts || {}),
+    onOpenWikiSection: (sec) => setActiveView("wiki", { wikiSection: sec || "methodology", updateHash: true }),
+  });
+
+  const streamflowView = createStreamflowView($("streamflow-root"), {
+    loadStreamflow: loadStreamflow10yr,
+    onStateChange: () => {
+      if (currentView === "streamflow" && !isHydrating) {
+        scheduleUrlSync(160);
+      }
+    },
+    onNavigateView: navigateDocView,
+  });
+
   // ---- View Switching & Hash Sync ----
 
   function setActiveView(
@@ -4676,6 +4731,7 @@ function init() {
       postSlug = null,
       wikiSection = null,
       testingState = null,
+      streamflowState = null,
       openTransect = false,
       open3d = false,
       exploreMode: requestedExploreMode = null,
@@ -4694,6 +4750,9 @@ function init() {
     const isWells3D = targetView === "wells3d";
     const isWiki = targetView === "wiki";
     const isTesting = targetView === "testing";
+    const isDataSources = targetView === "data-sources";
+    const isModelTesting = targetView === "model-testing";
+    const isStreamflow = targetView === "streamflow";
     const isHome = targetView === "home";
 
     for (const key of VALID_VIEWS) {
@@ -4737,9 +4796,15 @@ function init() {
     if (!isWells3D) {
       wells3DToolView?.setActive?.(false);
     }
+    if (!isStreamflow) {
+      streamflowView?.deactivate?.();
+    }
 
     if (isTesting && testingState) {
       wellTestingView.applyState(testingState);
+    }
+    if (isStreamflow && streamflowState) {
+      streamflowView.applyState(streamflowState);
     }
 
     if (updateHash && !isHydrating) {
@@ -4748,6 +4813,12 @@ function init() {
         nextHash = "#wells-3d";
       } else if (isTesting) {
         nextHash = serializeUrlState({ view: "testing", testing: wellTestingView.getState() });
+      } else if (isStreamflow) {
+        nextHash = serializeUrlState({ view: "streamflow", streamflow: streamflowView.getState() });
+      } else if (isDataSources) {
+        nextHash = "#data-sources";
+      } else if (isModelTesting) {
+        nextHash = "#model-testing";
       } else if (isExplore && nextFocusView) {
         nextHash = FOCUS_VIEW_META[nextFocusView].hash;
       } else if (isWiki) {
@@ -4766,6 +4837,12 @@ function init() {
       ensureWells3DToolActive(hydratedParams);
     } else if (isTesting) {
       wellTestingView.activate();
+    } else if (isDataSources) {
+      dataSourcesView.activate();
+    } else if (isModelTesting) {
+      modelTestingView.activate();
+    } else if (isStreamflow) {
+      streamflowView.activate();
     } else if (isExplore) {
       ensureExplorerInitialized();
       applyFocusedView(nextFocusView, { skipFly: skipFocusFly, hydratedParams });
@@ -4811,6 +4888,7 @@ function init() {
         postSlug: parsed.postSlug || null,
         wikiSection: parsed.wikiSection || null,
         testingState: parsed.testing || null,
+        streamflowState: parsed.streamflow || null,
         openTransect: Boolean(parsed.openTransect),
         open3d: Boolean(parsed.open3d),
         exploreMode: parsed.exploreMode || null,

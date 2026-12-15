@@ -2,6 +2,7 @@
 // Lazy-loads and delegates to briefing, actions, risks, records, methodology, and deploy pages.
 
 import { createMemoLoader, esc } from "./shared.js";
+import { bindDocsSubnav, renderDocsSubnavHtml } from "./docs_subnav.js";
 import { renderBriefing } from "./briefing.js";
 import { renderActionsPage } from "./actions.js";
 import { renderRisksPage } from "./risks.js";
@@ -318,6 +319,7 @@ export function createWikiView(
     onOpenExplore = null,
     onOpenPost = null,
     onSectionChange = null,
+    onNavigateView = null,
   } = {}
 ) {
   const loadSepticSummary = createMemoLoader("data/septic_summary.json");
@@ -436,12 +438,14 @@ export function createWikiView(
           onOpenExplore: handleExplore,
           onOpenRecords: () => selectSection("records", { notifyParent: true }),
           onOpenHowItWorks: () => selectSection("how-it-works", { notifyParent: true }),
+          onNavigateView,
         });
       } else if (sectionId === "our-data") {
         const septic = await loadSepticSummary().catch(() => null);
         renderDataPage(panel, septic, {
           onOpenRecords: () => selectSection("records", { notifyParent: true }),
           onOpenMethodology: () => selectSection("methodology", { notifyParent: true }),
+          onNavigateView,
         });
       } else if (sectionId === "deploy") {
         const manifest =
@@ -541,6 +545,7 @@ export function createWikiView(
     ).join("");
 
     rootEl.innerHTML = `
+      <div class="wiki-top-subnav">${renderDocsSubnavHtml("wiki")}</div>
       <div class="wiki-shell">
         <nav class="wiki-mobile-nav" aria-label="Wiki sections">
           ${mobilePills}
@@ -570,6 +575,7 @@ export function createWikiView(
       </div>
     `;
 
+    bindDocsSubnav(rootEl, onNavigateView);
     rootEl.addEventListener("click", (ev) => {
       const navBtn = ev.target.closest?.("[data-wiki-nav]");
       if (navBtn) {
