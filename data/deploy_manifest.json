@@ -1,17 +1,17 @@
 {
   "version": 1,
-  "generated_at": "2026-12-15T06:09:03Z",
+  "generated_at": "2026-12-15T06:18:51Z",
   "bundle_dir": "./dist/spaces_dist",
   "target_url": "/water/",
   "spaces_region": "sfo3",
   "include_legacy_geology": true,
   "totals": {
-    "files": 3972,
-    "non_tile_files": 129,
-    "raw_bytes": 57033459,
-    "gzip_transfer_bytes": 24352212,
-    "initial_map_load_raw_bytes": 6427521,
-    "initial_map_load_gzip_bytes": 984630,
+    "files": 3973,
+    "non_tile_files": 130,
+    "raw_bytes": 57259034,
+    "gzip_transfer_bytes": 24575966,
+    "initial_map_load_raw_bytes": 6429480,
+    "initial_map_load_gzip_bytes": 985001,
     "tile_count": 3843,
     "tile_bytes": 11275722,
     "tiles_recompressed": 0,
@@ -49,13 +49,13 @@
   "breakdown": {
     "frontend": {
       "files": 50,
-      "raw_bytes": 3038099,
-      "gzip_bytes": 760517
+      "raw_bytes": 3040058,
+      "gzip_bytes": 760888
     },
     "core_data": {
       "files": 52,
-      "raw_bytes": 29715332,
-      "gzip_bytes": 7167470
+      "raw_bytes": 29715593,
+      "gzip_bytes": 7167498
     },
     "lazy_data": {
       "files": 3,
@@ -63,9 +63,9 @@
       "gzip_bytes": 1746127
     },
     "media": {
-      "files": 24,
-      "raw_bytes": 3402376,
-      "gzip_bytes": 3402376
+      "files": 25,
+      "raw_bytes": 3625731,
+      "gzip_bytes": 3625731
     },
     "mvt_tiles": {
       "files": 3843,
@@ -78,8 +78,8 @@
       "id": "app_shell",
       "label": "App Shell (HTML, CSS, ES Modules)",
       "file_count": 41,
-      "raw_bytes": 2132902,
-      "gzip_bytes": 526955,
+      "raw_bytes": 2134861,
+      "gzip_bytes": 527326,
       "notes": "Zero-build static HTML/CSS and native browser ES modules.",
       "cache_control": "public, max-age=3600 (index.html: 300s)",
       "content_encoding": "CDN gzip / brotli"
@@ -98,8 +98,8 @@
       "id": "core_data",
       "label": "Core Runtime Data (JSON, GeoJSON, Flow Grid)",
       "file_count": 52,
-      "raw_bytes": 29715332,
-      "gzip_bytes": 7167470,
+      "raw_bytes": 29715593,
+      "gzip_bytes": 7167498,
       "notes": "Initial map overlays, 5,847 WSEO wells, 3D MODFLOW 6 flow_field.bin, two-tier VPL1 (452 KB) + 6× compact VPH2 (~3.7 MB raw / ~1.7 MB gzip) valley plumes, 11 risk simulations, 5 cross-section presets, 3D terrain, on-demand 3D GPU & PFAS model datasets, and editorial datasets.",
       "cache_control": "public, max-age=3600",
       "content_encoding": "CDN gzip / brotli"
@@ -127,9 +127,9 @@
     {
       "id": "social_media",
       "label": "Home Card Thumbnails (PNG)",
-      "file_count": 24,
-      "raw_bytes": 3402376,
-      "gzip_bytes": 3402376,
+      "file_count": 25,
+      "raw_bytes": 3625731,
+      "gzip_bytes": 3625731,
       "notes": "Home page Tools and Stories card thumbnails (static/media/card_*.png). Rendered story animations and the flow-vector gallery are kept outside the repo and are not deployed.",
       "cache_control": "public, max-age=86400",
       "content_encoding": "identity (already compressed)"
@@ -299,6 +299,15 @@
       "cache_control": "public, max-age=3600"
     },
     {
+      "path": "index.html",
+      "category": "app_shell",
+      "raw_bytes": 57298,
+      "gzip_bytes": 11148,
+      "load_stage": "initial_map",
+      "content_type": "text/html",
+      "cache_control": "public, max-age=300, must-revalidate"
+    },
+    {
       "path": "wiki_methodology.js",
       "category": "app_shell",
       "raw_bytes": 56194,
@@ -306,15 +315,6 @@
       "load_stage": "initial_map",
       "content_type": "application/javascript",
       "cache_control": "public, max-age=3600"
-    },
-    {
-      "path": "index.html",
-      "category": "app_shell",
-      "raw_bytes": 55339,
-      "gzip_bytes": 10777,
-      "load_stage": "initial_map",
-      "content_type": "text/html",
-      "cache_control": "public, max-age=300, must-revalidate"
     },
     {
       "path": "inspector.js",
@@ -922,8 +922,8 @@
     {
       "path": "data/deploy_manifest.json",
       "category": "core_data",
-      "raw_bytes": 42583,
-      "gzip_bytes": 5786,
+      "raw_bytes": 42844,
+      "gzip_bytes": 5814,
       "load_stage": "on_demand_tab",
       "content_type": "application/json",
       "cache_control": "public, max-age=3600"
@@ -1122,6 +1122,15 @@
       "category": "social_media",
       "raw_bytes": 238427,
       "gzip_bytes": 238427,
+      "load_stage": "on_demand_media",
+      "content_type": "image/png",
+      "cache_control": "public, max-age=86400"
+    },
+    {
+      "path": "media/og_preview.png",
+      "category": "social_media",
+      "raw_bytes": 223355,
+      "gzip_bytes": 223355,
       "load_stage": "on_demand_media",
       "content_type": "image/png",
       "cache_control": "public, max-age=86400"

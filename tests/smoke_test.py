@@ -1609,8 +1609,15 @@ class ServerHttpSmokeTests(unittest.TestCase):
             "view-wiki",
             "view-testing",
             "focus-story-card",
+            'property="og:image"',
+            'name="twitter:card"',
+            "media/og_preview.png",
         ):
             self.assertIn(needle, text)
+        og_status, og_headers, og_body = self._get("/media/og_preview.png")
+        self.assertEqual(og_status, 200)
+        self.assertIn("image/png", og_headers.get("content-type", ""))
+        self.assertGreater(len(og_body), 20_000)
 
     def test_api_health(self) -> None:
         status, _, body = self._get("/api/health")
