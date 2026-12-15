@@ -1019,23 +1019,23 @@ export function renderHomePage(
             <ul class="home-data-bullets">
               <li><strong>${esc(metrics.wellsText)}</strong> (WSEO permits with drill dates, depths, static water levels &amp; completion logs, 1915–2026).</li>
               <li><strong>645 water quality stations</strong> with <strong>5,292 lab sample records</strong> from USGS, WDEQ, EPA, and local monitoring via WQP.</li>
-              <li><strong>465 mapped springs</strong> plus live USGS stream gauges and groundwater observation wells.</li>
+              <li><strong>465 WSGS mapped springs</strong>, <strong>177 USGS groundwater observation wells</strong>, and <strong>12 USGS NWIS stream gauges</strong> (1915–2026).</li>
             </ul>
           </div>
           <div>
             <h3 class="home-data-col-title">Regulatory Sites &amp; Geology</h3>
             <ul class="home-data-bullets">
-              <li><strong>128 public-record regulatory sites</strong> (${esc(metrics.sitesText)}; ${esc(metrics.sitesSub)}, plus JAC AFFF PFAS).</li>
-              <li><strong>6-layer 3D geology &amp; flow model</strong> built from WSGS surficial/bedrock maps, 881 faults, 34 aquifer units, and 1,725 landslides.</li>
-              <li><strong>${esc(metrics.layersText)}</strong> (${esc(metrics.yearsText)}): PFAS, Nitrate, Ammonia, Benzene, Pesticides/Turf, and E. coli.</li>
+              <li><strong>128 public-record regulatory sites</strong> (${esc(metrics.sitesText)}; ${esc(metrics.sitesSub)}, plus JAC AFFF PFAS) and <strong>5 WDEQ 303(d) impaired streams</strong>.</li>
+              <li><strong>2,271 Teton County septic &amp; sewer records</strong> (Teton County GIS &amp; WDEQ permits) plus Teton County parcel &amp; road geometry (zero owner PII).</li>
+              <li><strong>WSGS 1:24k &amp; 1:100k geology maps</strong>, <strong>881 Quaternary faults</strong>, <strong>34 aquifer units</strong>, <strong>1,725 landslides</strong>, and <strong>USGS 10 m 3DEP elevation</strong>.</li>
             </ul>
           </div>
           <div>
-            <h3 class="home-data-col-title">Documents &amp; Public Records</h3>
+            <h3 class="home-data-col-title">Climate, Streams &amp; Reports</h3>
             <ul class="home-data-bullets">
-              <li><strong>36 synthesized technical documents</strong> (USGS hydro studies, WDEQ site investigations, JAC PFAS reports, and local water briefs).</li>
-              <li><strong>80 tracked actions &amp; 68 cataloged risks</strong> organized in the Research Wiki by watershed and contaminant.</li>
-              <li><strong>Public-records request guides</strong> with WDEQ permit IDs and Wyoming Public Records Act citations to fill monitoring gaps.</li>
+              <li><strong>PRISM 800 m 30-year climate normals</strong> (Oregon State, 1991–2020), <strong>4 NRCS SNOTEL snowpack stations</strong>, and <strong>Open-Meteo ERA5</strong> daily weather (1979–2026).</li>
+              <li><strong>USGS National Hydrography Dataset (NHD)</strong> valley rivers, spring creeks, and mountain tributaries.</li>
+              <li><strong>36 primary agency &amp; technical reports</strong> (USGS hydrogeologic studies, WDEQ site investigations, JAC PFAS reports, and TCD / POWJH watershed plans).</li>
             </ul>
           </div>
         </div>
@@ -1047,6 +1047,7 @@ export function renderHomePage(
           is the fastest way to calibrate and improve accuracy into the strongest predictive groundwater tool for Teton County.
         </p>
         <div class="home-data-footer-links">
+          <button type="button" class="btn-link" data-home-action="data-sources">Full Data Sources &amp; Sizes →</button>
           <button type="button" class="btn-link" data-home-wiki="methodology">Model Assumptions &amp; Calibration →</button>
           <button type="button" class="btn-link" data-home-wiki="records">Public Records &amp; Well Data Needed →</button>
           <button type="button" class="btn-link" data-home-action="browse-wiki">Research Wiki →</button>
