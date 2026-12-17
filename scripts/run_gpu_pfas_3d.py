@@ -214,9 +214,11 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--cal-json", type=Path, default=None)
     parser.add_argument("--out-dir", type=Path, default=None)
     parser.add_argument("--m10", action="store_true", default=False, help="Enable M10 clean science metadata mode (zero coordinate or dispersivity overrides)")
+    parser.add_argument("--m10b", action="store_true", default=False, help="Enable M10b clean science metadata mode (implies --m10)")
     parser.add_argument("--priors-dir", type=Path, default=None, help="Optional M10 science priors directory")
     args = parser.parse_args(argv)
-    m10_mode = bool(args.m10)
+    m10b_mode = bool(args.m10b)
+    m10_mode = bool(args.m10 or m10b_mode)
     if args.grid_npz is not None:
         GRID_NPZ = args.grid_npz
     if args.flow_npz is not None:
@@ -1324,6 +1326,7 @@ def main(argv: list[str] | None = None) -> None:
             "ghb_outflow_2036_pct": ghb_outflow_2036_pct,
             "residential_corridor_sep2025": res_stats,
             "m10_mode": m10_mode,
+            "m10b_mode": m10b_mode,
         },
         "calibration_metrics": cal_summary,
         "well_verification_11": well_verification_11,

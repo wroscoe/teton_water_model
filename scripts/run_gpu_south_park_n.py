@@ -606,6 +606,9 @@ def build_six_tag_births(
     q_mag_ss: np.ndarray,
     vadose_ss: np.ndarray,
     m10_vadose_priors: dict | None = None,
+    q_l0_ss: np.ndarray | None = None,
+    kh_l0: np.ndarray | None = None,
+    m10b_mode: bool = False,
 ) -> dict[str, Any]:
     """Pre-generate exact step-ordered 2.4M particle births with direct physical mass (birth_ma, birth_mb)
     across all 6 parcel-grounded source tags (1980 Q1 -> 2036 Q4)."""
@@ -627,6 +630,8 @@ def build_six_tag_births(
         & np.isin(zone_id[1], [1, 2, 3, 4])
         & (q_mag_ss >= 0.15)
     )
+    if m10b_mode and q_l0_ss is not None and kh_l0 is not None:
+        active_alluv_sp &= (q_l0_ss >= 0.06) & (kh_l0 >= 5.0)
     alluv_rc = np.argwhere(active_alluv_sp)
     alluv_xy = np.column_stack([xc[alluv_rc[:, 1]], yc[alluv_rc[:, 0]]])
     alluv_tree = cKDTree(alluv_xy)
@@ -732,6 +737,8 @@ def build_six_tag_births(
             or (zone_id[1, r100, c100] in (5, 6, 9))
             or (q_mag_ss[r100, c100] < 0.15)
         )
+        if m10b_mode and q_l0_ss is not None and kh_l0 is not None:
+            need_snap = need_snap or (q_l0_ss[r100, c100] < 0.06) or (kh_l0[r100, c100] < 5.0)
         if need_snap:
             _, idx_n = alluv_tree.query([ux, uy], k=min(8, len(alluv_xy)))
             cand = np.atleast_1d(idx_n)
@@ -792,6 +799,8 @@ def build_six_tag_births(
     )
     if m10_vadose_priors is not None:
         m_gc &= (~np.isin(zone_id[0], [5, 6, 9])) & (q_mag_ss >= 0.10)
+    if m10b_mode and q_l0_ss is not None and kh_l0 is not None:
+        m_gc &= (q_l0_ss >= 0.10) & (kh_l0 >= 5.0)
     gc_rc = np.argwhere(m_gc)
     GOLF_LOAD_GD = 1050.0  # 1.05 kg N/d (~107 ac inside SP_50m)
     GOLF_SEAS = {1: 0.20, 2: 1.40, 3: 1.80, 4: 0.60}
@@ -816,6 +825,8 @@ def build_six_tag_births(
     m_ag = in_sp_100 & irrig_mask & (idomain[0] > 0) & (~np.isin(zone_id[0], [6, 9]))
     if m10_vadose_priors is not None:
         m_ag &= (~np.isin(zone_id[0], [5, 6, 9])) & (q_mag_ss >= 0.10)
+    if m10b_mode and q_l0_ss is not None and kh_l0 is not None:
+        m_ag &= (q_l0_ss >= 0.10) & (kh_l0 >= 5.0)
     ag_rc = np.argwhere(m_ag)
     m_ag_shal = m_ag & (vadose_ss < 14.0 * 0.3048)
     ag_shal_rc = np.argwhere(m_ag_shal)
@@ -1001,6 +1012,8 @@ def build_six_tag_births(
         bad = (idomain[2, rr, cc] <= 0) | (zone_id[2, rr, cc] == 6) | (zone_id[2, rr, cc] == 9)
         if require_flowing_alluv:
             bad |= (zone_id[0, rr, cc] == 5) | (zone_id[0, rr, cc] == 6) | (zone_id[0, rr, cc] == 9) | (q_mag_ss[rr, cc] < 0.10)
+            if m10b_mode and q_l0_ss is not None and kh_l0 is not None:
+                bad |= (q_l0_ss[rr, cc] < 0.10) | (kh_l0[rr, cc] < 5.0)
         if east_of_fc:
             lo_c, la_c = tr_utm_wgs.transform(xs, ys)
             bad |= (lo_c < np.interp(la_c, fc_lats, fc_lons) + 0.0005)
@@ -1291,9 +1304,11 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--cal-json", type=Path, default=None)
     parser.add_argument("--out-dir", type=Path, default=None)
     parser.add_argument("--m10", action="store_true", default=False, help="Enable M10 TCD 2022 vadose N attenuation and log 2036B forecast diagnostically without failing hard forecast-outcome gates")
+    parser.add_argument("--m10b", action="store_true", default=False, help="Enable M10b low-K wall specular reflection guard (kh < 5 m/d or q < 0.05 m/d) and shallow L0 nonpoint gate (implies --m10)")
     parser.add_argument("--priors-dir", type=Path, default=Path("/hd2/data/powjh-water-map/inputs/m10_science_priors"), help="Directory containing M10 vadose_nitrogen_and_source_priors.json")
     args = parser.parse_args(argv)
-    m10_mode = bool(args.m10)
+    m10b_mode = bool(args.m10b)
+    m10_mode = bool(args.m10 or m10b_mode)
     m10_vadose_priors = None
     if m10_mode:
         vp_path = args.priors_dir / "vadose_nitrogen_and_source_priors.json"
@@ -1375,7 +1390,10 @@ def main(argv: list[str] | None = None) -> None:
     # Steady-state Darcy speed (for snapping stagnant hillside wells cleanly)
     qx_ref = flow["qx"][190].astype(np.float32)
     qy_ref = flow["qy"][190].astype(np.float32)
-    q_mag_ss = np.max(np.hypot(qx_ref[:3], qy_ref[:3]), axis=0)
+    q_3d_ss = np.hypot(qx_ref, qy_ref).astype(np.float32)
+    q_l0_ss = q_3d_ss[0]
+    q_mag_ss = np.max(q_3d_ss[:3], axis=0)
+    kh_3d = flow["kh"].astype(np.float32) if "kh" in flow else np.full((nlay, nrow, ncol), 50.0, dtype=np.float32)
     del qx_ref, qy_ref
 
     k_wet_ss_np = np.full((nrow, ncol), 5, dtype=np.int64)
@@ -1402,7 +1420,30 @@ def main(argv: list[str] | None = None) -> None:
     ne_l1_flat = torch.from_numpy(ne_3d[0]).to(device).reshape(-1).clamp(min=0.05)
     zone_flat = torch.from_numpy(zone_id).to(device).reshape(-1)
     is_bedrock_flat = (zone_flat == 6) | (zone_flat == 9)
-    is_lowk_wall_flat = (zone_flat == 5) | (zone_flat == 6) | (zone_flat == 9)
+    if m10b_mode:
+        kh_flat = torch.from_numpy(kh_3d).to(device).reshape(-1)
+        q_3d_ss_flat = torch.from_numpy(q_3d_ss).to(device).reshape(-1)
+        is_l0_flat = (
+            torch.arange(nlay, device=device)[:, None, None]
+            .expand(nlay, nrow, ncol)
+            .reshape(-1) == 0
+        )
+        is_lowk_wall_flat = (
+            (zone_flat == 5)
+            | (zone_flat == 6)
+            | (zone_flat == 9)
+            | (kh_flat < 5.0)
+            | (q_3d_ss_flat < 0.05)
+            | (is_l0_flat & (q_3d_ss_flat < 0.06))
+        )
+        is_perm_alluv_flat = (~is_lowk_wall_flat) & (kh_flat >= 15.0)
+        print(
+            f"  [M10b] Low-K wall guard enabled: wall_cells={int(is_lowk_wall_flat.sum()):,}, "
+            f"perm_alluv_cells={int(is_perm_alluv_flat.sum()):,}"
+        )
+    else:
+        is_lowk_wall_flat = (zone_flat == 5) | (zone_flat == 6) | (zone_flat == 9)
+        is_perm_alluv_flat = None
     r_nh4_flat = torch.from_numpy(r_nh4_3d).to(device).reshape(-1)
     vvad_flat = torch.from_numpy(vvad_2d).to(device).reshape(-1)
     k_wet_ss_t = torch.from_numpy(k_wet_ss_np).to(device).reshape(-1)
@@ -1448,6 +1489,7 @@ def main(argv: list[str] | None = None) -> None:
         idomain=idomain, zone_id=zone_id, irrig_mask=irrig_mask,
         riv_cells=riv_cells, q_mag_ss=q_mag_ss, vadose_ss=vadose_ss_100,
         m10_vadose_priors=m10_vadose_priors,
+        q_l0_ss=q_l0_ss, kh_l0=kh_3d[0], m10b_mode=m10b_mode,
     )
     print(
         f"Timeline: {n_steps} steps (1980 Q1->1989 Q4 warm-up + 1990 Q1->2036 Q4 = 188 out quarters) | "
@@ -1479,6 +1521,8 @@ def main(argv: list[str] | None = None) -> None:
         ((zone_id[0, RR100, CC100] == 5) & (zone_id[1, RR100, CC100] == 5) & (q_mag_ss[RR100, CC100] < 0.12))
         | (q_mag_ss[RR100, CC100] < 0.04)
     )
+    if m10b_mode:
+        stag_till_50 |= ((q_l0_ss[RR100, CC100] < 0.06) & (kh_3d[0, RR100, CC100] < 5.0))
     aq_ok_50 = (
         act_3d[2, RR100, CC100]
         & (~butte_50)
@@ -1924,7 +1968,11 @@ def main(argv: list[str] | None = None) -> None:
                 alluv_to_wall = (~is_lowk_wall_flat[flat1]) & is_lowk_wall_flat[flat_n]
                 sharp_drop = alluv_to_wall | (flux_ratio < 0.25)
                 if sharp_drop.any():
-                    p_acc = torch.where(alluv_to_bedrock, torch.zeros_like(flux_ratio), flux_ratio.clamp(0.0, 1.0))
+                    if m10b_mode and is_perm_alluv_flat is not None:
+                        hard_reflect = alluv_to_bedrock | (is_perm_alluv_flat[flat1] & is_lowk_wall_flat[flat_n])
+                    else:
+                        hard_reflect = alluv_to_bedrock
+                    p_acc = torch.where(hard_reflect, torch.zeros_like(flux_ratio), flux_ratio.clamp(0.0, 1.0))
                     reject = sharp_drop & (torch.rand(n3, device=device) > p_acc)
                     if reject.any():
                         rc_xk = r1_i * ncol + cn
@@ -2669,6 +2717,7 @@ def main(argv: list[str] | None = None) -> None:
         "well_verification": well_verif,
         "quarterly_summary": quarterly_summary,
         "m10_mode": m10_mode,
+        "m10b_mode": m10b_mode,
     }
 
     OUT_JSON.parent.mkdir(parents=True, exist_ok=True)

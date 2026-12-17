@@ -281,7 +281,7 @@ def sample_tps_prior_wt(
 
 
 def fetch_river_geometries(
-    data_dir: Path, to_utm: pyproj.Transformer
+    data_dir: Path, to_utm: pyproj.Transformer, offline_nhd: bool = False
 ) -> dict[str, list[LineString]]:
     """Load high-res NHD Layer 6 mainstems (Snake, Gros Ventre, Hoback) and
     WDEQ impaired_streams.geojson (Fish Creek, Flat Creek) projected to UTM 12N."""
@@ -328,7 +328,7 @@ def fetch_river_geometries(
         ("Layer 4", "https://hydro.nationalmap.gov/arcgis/rest/services/nhd/MapServer/4/query", "GNIS_NAME IN ('Snake River','Gros Ventre River','Hoback River')", "GNIS_NAME,FTYPE,FCODE", 30),
         ("Layer 6", NHD_L6_URL, "gnis_name IN ('Snake River','Gros Ventre River','Hoback River')", "gnis_name,ftype,fcode", 45),
     ]
-    for label_l, url_l, where_l, fields_l, to_s in nhd_urls:
+    for label_l, url_l, where_l, fields_l, to_s in ([] if offline_nhd else nhd_urls):
         for attempt in range(1, 4):
             try:
                 params = {
@@ -383,6 +383,43 @@ def fetch_river_geometries(
                 continue
             g_utm = project_geom(shapely_shape(feat["geometry"]), to_utm).intersection(clip_utm)
             rivers_utm[key].extend(_extract_lines(g_utm))
+
+    # Offline fallback: if USGS NHD MapServer is unreachable (e.g. 504) and any mainstem river
+    # (such as Gros Ventre) is absent from NHD_CACHE_FALLBACK, reconstruct its UTM polylines
+    # read-only from the canonical NHD-derived riv_cells stored in MF6_DIR/grid_3d.npz.
+    ref_grid_npz = MF6_DIR / "grid_3d.npz"
+    gid_by_key = {"snake": (1, 2), "gros_ventre": (3,), "hoback": (7,)}
+    if ref_grid_npz.is_file() and any(not rivers_utm[k] for k in gid_by_key):
+        with np.load(ref_grid_npz, mmap_mode="r") as zref:
+            rc_ref = np.array(zref["riv_cells"], dtype=np.float64)
+            xc_ref = np.array(zref["xc"], dtype=np.float64)
+            yc_ref = np.array(zref["yc"], dtype=np.float64)
+        for k, gids in gid_by_key.items():
+            if rivers_utm[k]:
+                continue
+            sub = rc_ref[np.isin(rc_ref[:, 2].astype(int), gids)]
+            if len(sub) < 2:
+                continue
+            order = np.argsort(sub[:, 5])
+            sub = sub[order]
+            pts = [(float(xc_ref[int(row[1])]), float(yc_ref[int(row[0])])) for row in sub]
+            seg_pts = [pts[0]]
+            for p_cur in pts[1:]:
+                if math.hypot(p_cur[0] - seg_pts[-1][0], p_cur[1] - seg_pts[-1][1]) <= 260.0:
+                    seg_pts.append(p_cur)
+                else:
+                    if len(seg_pts) >= 2:
+                        rivers_utm[k].append(LineString(seg_pts))
+                    else:
+                        px0, py0 = seg_pts[0]
+                        rivers_utm[k].append(LineString([(px0 - 5.0, py0), (px0 + 5.0, py0)]))
+                    seg_pts = [p_cur]
+            if len(seg_pts) >= 2:
+                rivers_utm[k].append(LineString(seg_pts))
+            elif seg_pts:
+                px0, py0 = seg_pts[0]
+                rivers_utm[k].append(LineString([(px0 - 5.0, py0), (px0 + 5.0, py0)]))
+            print(f"  [RIV] Reconstructed {k} offline from {ref_grid_npz.name} ({len(sub)} canonical NHD cells)")
 
     for k, lines in rivers_utm.items():
         total_km = sum(ln.length for ln in lines) / 1000.0
@@ -589,6 +626,240 @@ def detect_bedrock_buttes(
     return butte_mask, counts
 
 
+def _rasterize_geojson_polygons_mask(
+    geojson_path: Path,
+    sym_keys: tuple[str, ...],
+    target_syms: set[str],
+    to_utm: pyproj.Transformer,
+) -> np.ndarray:
+    """Rasterize polygon features matching target_syms from a GeoJSON onto the UTM grid."""
+    if not geojson_path.is_file():
+        return np.zeros((NROW, NCOL), dtype=bool)
+    doc = json.loads(geojson_path.read_text(encoding="utf-8"))
+    utm_transform = from_bounds(X_MIN, Y_MIN, X_MAX, Y_MAX, NCOL, NROW)
+    shapes_utm = []
+    for feat in doc.get("features") or []:
+        props = feat.get("properties") or {}
+        sym = next((str(props[k]).strip() for k in sym_keys if props.get(k)), "")
+        if sym not in target_syms or not feat.get("geometry"):
+            continue
+        geom = shapely_shape(feat["geometry"])
+        if geom.is_empty:
+            continue
+        if not geom.is_valid:
+            geom = geom.buffer(0)
+        g_utm = project_geom(geom, to_utm)
+        if not g_utm.is_empty:
+            shapes_utm.append((g_utm, 1))
+    if not shapes_utm:
+        return np.zeros((NROW, NCOL), dtype=bool)
+    arr = rasterize(
+        shapes=shapes_utm,
+        out_shape=(NROW, NCOL),
+        transform=utm_transform,
+        fill=0,
+        dtype=np.uint8,
+        all_touched=False,
+    )
+    return arr > 0
+
+
+def _rasterize_fault_lines_mask(
+    faults_path: Path,
+    to_utm: pyproj.Transformer,
+    pred_fn,
+) -> np.ndarray:
+    """Rasterize selected fault line features from data/faults.geojson onto the UTM grid."""
+    if not faults_path.is_file():
+        return np.zeros((NROW, NCOL), dtype=bool)
+    doc = json.loads(faults_path.read_text(encoding="utf-8"))
+    utm_transform = from_bounds(X_MIN, Y_MIN, X_MAX, Y_MAX, NCOL, NROW)
+    shapes_utm = []
+    for feat in doc.get("features") or []:
+        props = feat.get("properties") or {}
+        if not pred_fn(props) or not feat.get("geometry"):
+            continue
+        geom = shapely_shape(feat["geometry"])
+        if geom.is_empty:
+            continue
+        g_utm = project_geom(geom, to_utm)
+        if not g_utm.is_empty:
+            shapes_utm.append((g_utm, 1))
+    if not shapes_utm:
+        return np.zeros((NROW, NCOL), dtype=bool)
+    arr = rasterize(
+        shapes=shapes_utm,
+        out_shape=(NROW, NCOL),
+        transform=utm_transform,
+        fill=0,
+        dtype=np.uint8,
+        all_touched=True,
+    )
+    return arr > 0
+
+
+def compute_m10b_alluvial_base_depth(
+    data_dir: Path,
+    base_zone: np.ndarray,
+    geol_idx: np.ndarray,
+    palette: list[dict[str, str]],
+    butte_mask: np.ndarray,
+    active: np.ndarray,
+    x_2d: np.ndarray,
+    y_2d: np.ndarray,
+    to_utm: pyproj.Transformer,
+    m10_priors_dir: Path | None = None,
+) -> np.ndarray:
+    """M10b bounded half-graben + Matern-3/2 + Teewinot structural dip alluvial base depth B_alluv_m (m).
+
+    Eliminates thin-plate-spline dipole overshoot/undershoot with zero lat/lon boxes or manual sills:
+      1. Bedrock-base TDEM + deep AMT soundings within 3 km of active UTM bbox (clipped [35, 240] m).
+      2. Strictly convex Matern-3/2 Nadaraya-Watson kernel (Lc = 5,500 m).
+      3. Tte (base_zone == 5 + bedrock Tte) included in outcrop_mask + 2.8 deg (0.048 m/m) dip ceiling.
+      4. Asymmetric Teton-fault hanging-wall (350 m) vs eastern footwall (1,400 m) margin taper.
+      5. Outcrop-tapered alluvial borehole 90th-percentile lower bounds.
+    """
+    p_dir = m10_priors_dir or Path("/hd2/data/powjh-water-map/inputs/m10_science_priors")
+    bt_path = p_dir / "basin_thickness_and_stratigraphy_priors.json"
+    bt_doc = json.loads(bt_path.read_text(encoding="utf-8"))
+    soundings = bt_doc.get("amt_tdem_soundings") or []
+    if len(soundings) < 6:
+        raise RuntimeError(f"Expected >= 6 AMT/TDEM soundings in {bt_path}, found {len(soundings)}")
+
+    # 1. Bedrock-base sounding filter within 3,000 m of active UTM grid bbox
+    act_x = x_2d[active]
+    act_y = y_2d[active]
+    ax_min, ax_max = float(act_x.min()) - 3000.0, float(act_x.max()) + 3000.0
+    ay_min, ay_max = float(act_y.min()) - 3000.0, float(act_y.max()) + 3000.0
+
+    tdem_kept: list[tuple[float, float, float, str]] = []
+    for s in soundings:
+        sx, sy = float(s["utm_e_m"]), float(s["utm_n_m"])
+        if not (ax_min <= sx <= ax_max and ay_min <= sy <= ay_max):
+            continue
+        if s.get("record_type") == "wrir95_table6_tdem_sounding":
+            b_val = float(np.clip(min(float(s["aquifer_base_best_m"]), 240.0), 35.0, 240.0))
+            tdem_kept.append((sx, sy, b_val, str(s.get("sounding_id", ""))))
+
+    kept_anchors = list(tdem_kept)
+    for s in soundings:
+        if s.get("record_type") != "nolan1998_amt_subarea_control":
+            continue
+        sx, sy = float(s["utm_e_m"]), float(s["utm_n_m"])
+        if not (ax_min <= sx <= ax_max and ay_min <= sy <= ay_max):
+            continue
+        depth_ft = float(s.get("total_exploration_depth_ft") or 0.0)
+        min_d_tdem = min((math.hypot(sx - tx, sy - ty) for tx, ty, _, _ in tdem_kept), default=1e9)
+        if depth_ft >= 350.0 or min_d_tdem > 10000.0:
+            b_val = float(np.clip(float(s["aquifer_base_best_m"]), 35.0, 240.0))
+            kept_anchors.append((sx, sy, b_val, str(s.get("sounding_id", ""))))
+
+    if len(kept_anchors) < 4:
+        raise RuntimeError(f"M10b sounding filter kept only {len(kept_anchors)} anchors!")
+
+    # 2. Strictly convex Matern-3/2 Nadaraya-Watson regional kernel (Lc = 5,500 m)
+    lc_m = 5500.0
+    w_num = np.zeros((NROW, NCOL), dtype=np.float64)
+    w_den = np.zeros((NROW, NCOL), dtype=np.float64)
+    for sx, sy, sb, _ in kept_anchors:
+        d_i = np.hypot(x_2d - sx, y_2d - sy)
+        u_i = d_i / lc_m
+        w_i = (1.0 + u_i) * np.exp(-u_i)
+        w_num += w_i * sb
+        w_den += w_i
+    b_reg = w_num / np.maximum(w_den, 1e-12)
+
+    # 3. Teewinot (Tte) outcrop inclusion & 2.8 deg (0.048 m/m) westward structural dip ceiling
+    outcrop_mask = (base_zone >= 5) | butte_mask | (~active)
+    dist_out = distance_transform_edt(~outcrop_mask) * DELR
+    dist_butte = distance_transform_edt(~butte_mask) * DELR
+
+    tte_idxs = [i for i, pe in enumerate(palette) if pe.get("symbol") in ("Tte", "Ttec", "Ttem")]
+    is_tte_comp = np.isin(geol_idx, tte_idxs) if tte_idxs else np.zeros((NROW, NCOL), dtype=bool)
+    tte_bedrock = _rasterize_geojson_polygons_mask(
+        data_dir / "geology_bedrock.geojson",
+        ("symbol", "unit_code", "map_unit"),
+        {"Tte", "Ttec", "Ttem"},
+        to_utm,
+    )
+    tte_mask = is_tte_comp | (tte_bedrock & (base_zone >= 4))
+    d_tte_m = distance_transform_edt(~tte_mask) * DELR if tte_mask.any() else np.full((NROW, NCOL), 1e6, dtype=np.float64)
+    b_tte_dip = 12.0 + 0.048 * d_tte_m
+
+    # 4. Asymmetric half-graben margin taper (350 m Teton Fault hanging wall vs 1,400 m eastern footwall)
+    teton_fault_mask = _rasterize_fault_lines_mask(
+        data_dir / "faults.geojson",
+        to_utm,
+        lambda p: any(w in str(p.get("name", "")).lower() for w in ("teton", "phillips"))
+        or str(p.get("fault_class", "")).lower() == "teton_scarp",
+    )
+    d_teton_m = (
+        distance_transform_edt(~teton_fault_mask) * DELR
+        if teton_fault_mask.any()
+        else np.full((NROW, NCOL), 1e6, dtype=np.float64)
+    )
+    w_hw = np.exp(-d_teton_m / 2200.0)
+    l_margin = 350.0 * w_hw + 1400.0 * (1.0 - w_hw)
+    taper = np.minimum(
+        np.clip(dist_out / l_margin, 0.0, 1.0) ** 0.65,
+        np.clip(dist_butte / 600.0, 0.0, 1.0) ** 0.55,
+    )
+    b_prior = np.minimum(b_reg * taper, b_tte_dip)
+
+    # 5. Outcrop-tapered alluvial borehole 90th-percentile lower bounds
+    wells_doc = json.loads((data_dir / "wells.geojson").read_text(encoding="utf-8"))
+    cell_depths: dict[tuple[int, int], list[float]] = {}
+    w_used = 0
+    for feat in wells_doc.get("features") or []:
+        p = feat.get("properties") or {}
+        d_ft = p.get("total_depth_ft")
+        if d_ft is None:
+            continue
+        d_m = float(d_ft) * FT_TO_M
+        if not (15.0 <= d_m <= 220.0):
+            continue
+        lon, lat = feat["geometry"]["coordinates"][:2]
+        ux, uy = to_utm.transform(float(lon), float(lat))
+        c = int((ux - X_MIN) / DELR)
+        r = int((Y_MAX - uy) / DELC)
+        if 0 <= r < NROW and 0 <= c < NCOL and active[r, c] and (not butte_mask[r, c]) and base_zone[r, c] <= 4:
+            cell_depths.setdefault((r, c), []).append(d_m)
+            w_used += 1
+
+    well_p90 = np.zeros((NROW, NCOL), dtype=np.float64)
+    for (r, c), dlist in cell_depths.items():
+        well_p90[r, c] = float(np.percentile(dlist, 90))
+
+    res_scale = 100.0 / DELR
+    wf_eff = np.zeros((NROW, NCOL), dtype=np.float64)
+    if w_used > 0:
+        from scipy.ndimage import maximum_filter
+        mf_size = 2 * max(2, int(round(2.0 * res_scale))) + 1
+        wf_local = maximum_filter(well_p90, size=mf_size)
+        wf_mask = (wf_local > 0.0).astype(np.float64)
+        wf_num = gaussian_filter(wf_local, sigma=2.5 * res_scale)
+        wf_den = gaussian_filter(wf_mask, sigma=2.5 * res_scale)
+        wf_norm = np.where(wf_den > 0.05, wf_num / np.maximum(wf_den, 1e-6), 0.0)
+        wf_blend = np.clip((wf_den - 0.05) / 0.35, 0.0, 1.0)
+        wf_smooth = wf_norm * wf_blend
+        wf_eff = wf_smooth * np.clip(taper * 1.15, 0.0, 1.0)
+        wf_eff = np.where(d_tte_m < 2000.0, np.minimum(wf_eff, b_tte_dip), wf_eff)
+
+    b_alluv = gaussian_filter(np.maximum(b_prior, 0.85 * wf_eff), sigma=(400.0 / DELR))
+    b_alluv[base_zone >= 5] = np.minimum(b_alluv[base_zone >= 5], 12.0)
+    b_alluv[butte_mask] = 10.0
+    b_alluv = np.clip(b_alluv, 10.0, 260.0)
+    b_alluv[~active] = 10.0
+    b_alluv = b_alluv.astype(np.float32)
+    print(
+        f"[STRAT-M10b] Bounded Half-Graben + Matern-3/2 ({len(kept_anchors)} bedrock anchors, Lc={lc_m:.0f}m) "
+        f"+ Tte 2.8deg dip ({int(tte_mask.sum()):,} Tte cells) + {w_used} p90 borehole constraints: "
+        f"active range={b_alluv[active].min():.1f}..{b_alluv[active].max():.1f} m "
+        f"(median={float(np.median(b_alluv[active])):.1f} m)"
+    )
+    return b_alluv
+
+
 def build_alluvial_thickness(
     data_dir: Path,
     top_m: np.ndarray,
@@ -600,10 +871,27 @@ def build_alluvial_thickness(
     to_utm: pyproj.Transformer,
     m9_physics: bool = False,
     m10_grid: bool = False,
+    m10b_grid: bool = False,
     m10_priors_dir: Path | None = None,
+    geol_idx: np.ndarray | None = None,
+    palette: list[dict[str, str]] | None = None,
 ) -> np.ndarray:
     """Build smooth Nolan & Miller (1995) / Nolan et al. (1998) valley-fill thickness B_alluv_m (m),
-    floored by nearby cleaned alluvial well depths + 15 m (12 m in M10)."""
+    floored by nearby cleaned alluvial well depths + 15 m (12 m in M10; bounded half-graben in M10b)."""
+    if m10b_grid:
+        assert geol_idx is not None and palette is not None, "geol_idx and palette required for --m10b-grid"
+        return compute_m10b_alluvial_base_depth(
+            data_dir=data_dir,
+            base_zone=base_zone,
+            geol_idx=geol_idx,
+            palette=palette,
+            butte_mask=butte_mask,
+            active=active,
+            x_2d=x_2d,
+            y_2d=y_2d,
+            to_utm=to_utm,
+            m10_priors_dir=m10_priors_dir,
+        )
     if m10_grid:
         # M10: Load AMT/TDEM soundings directly from basin_thickness_and_stratigraphy_priors.json
         # (WRIR 95-4204 Table 6 + Nolan et al. 1998; ZERO hardcoded sill_box!)
@@ -794,6 +1082,9 @@ def build_zones_3d(
     riv_cells: np.ndarray | None = None,
     m9_physics: bool = False,
     m10_grid: bool = False,
+    m10b_grid: bool = False,
+    data_dir: Path | None = None,
+    to_utm: pyproj.Transformer | None = None,
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, dict[str, Any]]:
     """Build 6x490x355 hydrogeologic zone_id map (0=inactive, 1..9=physical zones)."""
     # Identify exact Qtg symbols for JAC terrace detection & Ql windblown loess cap
@@ -882,9 +1173,14 @@ def build_zones_3d(
     kv_aniso_mult_3d = np.ones((NLAY, NROW, NCOL), dtype=np.float32)
     # Basin-wide Sy prior (used when m10_grid=True; populated cleanly by zone & lithology)
     sy_prior_3d = np.full((NLAY, NROW, NCOL), 0.15, dtype=np.float32)
-    m9_zone_meta: dict[str, Any] = {"m9_physics": bool(m9_physics), "m10_grid": bool(m10_grid)}
+    m10_like = bool(m10_grid or m10b_grid)
+    m9_zone_meta: dict[str, Any] = {
+        "m9_physics": bool(m9_physics),
+        "m10_grid": bool(m10_grid),
+        "m10b_grid": bool(m10b_grid),
+    }
 
-    if m10_grid:
+    if m10_like:
         res_scale = 100.0 / DELR
         dh_riv = top_m.astype(np.float64) - z_riv_floor.astype(np.float64)
 
@@ -957,22 +1253,80 @@ def build_zones_3d(
         # D. Basin-Wide Valley-Wall Piedmont Colluvium / Landslide Interfingering (ZERO lat/lon boxes!)
         gy_top, gx_top = np.gradient(top_m.astype(np.float64), DELC, DELR)
         slope_deg = np.degrees(np.arctan(np.hypot(gx_top, gy_top)))
-        valley_wall = active & (np.isin(base_zone, [5, 6]) | is_colluv_wall) & (slope_deg > 8.0)
-        d_wall_m = distance_transform_edt(~valley_wall) * DELR if valley_wall.any() else np.full((NROW, NCOL), 1e6)
-        in_piedmont = active & (~butte_mask) & (d_wall_m <= 450.0) & (~riv_mask_main)
-        # Smooth transition from 0.25 at d=0 to 1.00 at d=450 m with 180 m e-folding length
-        norm_exp = 1.0 - math.exp(-450.0 / 180.0)
-        piedmont_mult = np.where(
-            in_piedmont,
-            0.25 + 0.75 * np.clip((1.0 - np.exp(-d_wall_m / 180.0)) / norm_exp, 0.0, 1.0),
-            1.0,
-        ).astype(np.float32)
-        n_piedmont_cells = 0
-        for k in (0, 1, 2):
-            m_pm = in_piedmont & np.isin(zone_id[k], [1, 2, 3, 8])
-            if k == 0:
-                n_piedmont_cells = int(m_pm.sum())
-            kh_prior_mult_3d[k, m_pm] = np.minimum(kh_prior_mult_3d[k, m_pm], piedmont_mult[m_pm])
+        if m10b_grid and data_dir is not None and to_utm is not None:
+            # M10b: Basin-wide mapped range-front piedmont apron from WSGS 24k/100k glacial-till/colluvium,
+            # steep bedrock walls (>6 deg), and range-front normal faults (within 600 m of margin/base_zone>=3).
+            det_pied_syms = {
+                "Qg", "Qg2", "Qg2+Qc", "Qg3", "Qg4", "Qgt", "QTgd", "QTg", "Tg1",
+                "Qc", "Qls", "Qlso", "Qlsoo", "Qlsy", "Qlg", "Qlt", "Qta", "Qtf",
+            }
+            s100_pied_syms = {
+                "gbl", "gp", "gc", "g", "ge", "f", "fs", "fsa", "fc", "fdsa",
+                "l", "cRs", "csR", "Rcs", "Rsc", "Rcrs", "Rcsr",
+            }
+            det_pied = _rasterize_geojson_polygons_mask(
+                data_dir / "geology_detailed.geojson", ("symbol", "map_unit"), det_pied_syms, to_utm
+            ) & (~butte_mask)
+            s100_pied = _rasterize_geojson_polygons_mask(
+                data_dir / "geology_surficial_100k.geojson", ("map_unit", "symbol"), s100_pied_syms, to_utm
+            ) & (base_zone >= 3) & (~butte_mask)
+            steep_wall = ((~active) | ((base_zone >= 5) & (slope_deg > 6.0))) & (~butte_mask)
+            raw_rf_faults = _rasterize_fault_lines_mask(
+                data_dir / "faults.geojson",
+                to_utm,
+                lambda p: (
+                    "normal" in str(p.get("slip_sense", "")).lower()
+                    or "normal fault" in str(p.get("name", "")).lower()
+                    or any(w in str(p.get("name", "")).lower() for w in ("teton", "phillips", "hoback"))
+                ),
+            )
+            dist_to_margin = distance_transform_edt(~((base_zone >= 3) | (~active))) * DELR
+            range_front_fault_mask = raw_rf_faults & (dist_to_margin <= 600.0) & (~butte_mask)
+            piedmont_src = det_pied | s100_pied | steep_wall | range_front_fault_mask
+            d_pied_m = (
+                distance_transform_edt(~piedmont_src) * DELR
+                if piedmont_src.any()
+                else np.full((NROW, NCOL), 1e6, dtype=np.float64)
+            )
+            in_piedmont = active & (~butte_mask) & (~riv_mask_main) & (d_pied_m <= 780.0)
+            mult_pied = np.where(
+                in_piedmont,
+                0.065 + 0.935 * (np.clip((d_pied_m - 520.0) / 260.0, 0.0, 1.0) ** 1.3),
+                1.0,
+            ).astype(np.float32)
+            n_piedmont_cells = 0
+            for k in (0, 1, 2, 3):
+                m_pm = in_piedmont & np.isin(zone_id[k], [1, 2, 3, 7, 8])
+                if k == 0:
+                    n_piedmont_cells = int(m_pm.sum())
+                if m_pm.any():
+                    old_kh_m = kh_prior_mult_3d[k, m_pm].copy()
+                    new_kh_m = np.minimum(old_kh_m, mult_pied[m_pm])
+                    eff_ratio = new_kh_m / np.maximum(old_kh_m, 1e-4)
+                    # build_kh_kv computes kv = (kh_base * kh_mult / kh_kv) * kv_aniso_mult;
+                    # scaling kv_aniso_mult by (0.45*eff + 0.55)/eff yields kv *= (0.45*eff + 0.55).
+                    kv_comp = (0.45 * eff_ratio + 0.55) / np.maximum(eff_ratio, 1e-4)
+                    kh_prior_mult_3d[k, m_pm] = new_kh_m
+                    kv_aniso_mult_3d[k, m_pm] = kv_aniso_mult_3d[k, m_pm] * kv_comp
+            m9_zone_meta["m10b_piedmont_src_cells"] = int(piedmont_src.sum())
+            m9_zone_meta["m10b_piedmont_780m_l0_cells"] = int(n_piedmont_cells)
+        else:
+            valley_wall = active & (np.isin(base_zone, [5, 6]) | is_colluv_wall) & (slope_deg > 8.0)
+            d_wall_m = distance_transform_edt(~valley_wall) * DELR if valley_wall.any() else np.full((NROW, NCOL), 1e6)
+            in_piedmont = active & (~butte_mask) & (d_wall_m <= 450.0) & (~riv_mask_main)
+            # Smooth transition from 0.25 at d=0 to 1.00 at d=450 m with 180 m e-folding length
+            norm_exp = 1.0 - math.exp(-450.0 / 180.0)
+            piedmont_mult = np.where(
+                in_piedmont,
+                0.25 + 0.75 * np.clip((1.0 - np.exp(-d_wall_m / 180.0)) / norm_exp, 0.0, 1.0),
+                1.0,
+            ).astype(np.float32)
+            n_piedmont_cells = 0
+            for k in (0, 1, 2):
+                m_pm = in_piedmont & np.isin(zone_id[k], [1, 2, 3, 8])
+                if k == 0:
+                    n_piedmont_cells = int(m_pm.sum())
+                kh_prior_mult_3d[k, m_pm] = np.minimum(kh_prior_mult_3d[k, m_pm], piedmont_mult[m_pm])
 
         # E. Basin-Wide Lithologic Specific Yield sy_prior_3d (ZERO lat >= 43.535 threshold!)
         sy_base_by_lay = (0.19, 0.19, 0.18, 0.15, 0.10, 0.05)
@@ -1117,6 +1471,7 @@ def build_riv_cells(
     from_utm: pyproj.Transformer,
     m9_physics: bool = False,
     m10_grid: bool = False,
+    m10b_grid: bool = False,
     base_zone: np.ndarray | None = None,
     geol_idx: np.ndarray | None = None,
     palette: list[dict[str, str]] | None = None,
@@ -1644,8 +1999,9 @@ def build_riv_cells(
                 }
         river_meta["tributaries"] = trib_meta
 
-    # M10 Basin-Wide Floodplain Braided Anabranches (replaces WB-05 single UTM box uniformly!)
-    if m10_grid and base_zone is not None:
+    # M10 / M10b Basin-Wide Floodplain Braided Anabranches (replaces WB-05 single UTM box uniformly!)
+    m10_like = bool(m10_grid or m10b_grid)
+    if m10_like and base_zone is not None:
         from scipy.ndimage import uniform_filter
         tucker_excl = np.zeros((NROW, NCOL), dtype=bool)
         if tucker_ranch_json is not None and tucker_ranch_json.is_file():
@@ -1658,9 +2014,12 @@ def build_riv_cells(
         main_tw = np.full((NROW, NCOL), np.nan, dtype=np.float64)
         main_gid = np.zeros((NROW, NCOL), dtype=np.int32)
         main_ch = np.zeros((NROW, NCOL), dtype=np.float64)
+        # M10b restricts DEM braided anabranches to wide braided cobble-gravel mainstems (gid 1..3),
+        # keeping single-thread Fish Creek / Flat Creek (gid 4..6) strictly on their NHD channel traces.
+        ana_max_gid = 3 if m10b_grid else 6
         for row_r in rows_out:
             g = int(row_r[2])
-            if 1 <= g <= 6:
+            if 1 <= g <= ana_max_gid:
                 r_i, c_i = int(row_r[0]), int(row_r[1])
                 main_mask[r_i, c_i] = True
                 main_tw[r_i, c_i] = float(row_r[3])
@@ -1743,7 +2102,7 @@ def build_riv_cells(
     n_riv = len(riv_cells)
     riv_incision_m = np.zeros(n_riv, dtype=np.float32)
     riv_bed_kv_mult = np.ones(n_riv, dtype=np.float32)
-    if m10_grid and n_riv > 0:
+    if m10_like and n_riv > 0:
         from scipy.ndimage import percentile_filter
         win_sz = max(3, int(round(5.0 * (100.0 / DELR))))
         if win_sz % 2 == 0:
@@ -1752,7 +2111,19 @@ def build_riv_cells(
         rr_all = riv_cells[:, 0].astype(int)
         cc_all = riv_cells[:, 1].astype(int)
         tw_all = riv_cells[:, 3].astype(np.float64)
-        riv_incision_m = np.clip(tw_all - bank_p25[rr_all, cc_all] + 0.15, -0.65, 0.35).astype(np.float32)
+        inc_raw = tw_all - bank_p25[rr_all, cc_all] + 0.15
+        if m10b_grid:
+            bank_p75 = percentile_filter(top_m.astype(np.float64), percentile=75, size=win_sz, mode="nearest")
+            relief_5x5 = bank_p75 - bank_p25
+            gid_all = riv_cells[:, 2].astype(int)
+            is_canyon_or_losing = np.isin(gid_all, [1, 3, 5, 7, 9]) | (relief_5x5[rr_all, cc_all] > 4.0)
+            riv_incision_m = np.where(
+                is_canyon_or_losing,
+                np.clip(inc_raw, 0.0, 0.35),
+                np.clip(inc_raw, -0.30, 0.35),
+            ).astype(np.float32)
+        else:
+            riv_incision_m = np.clip(inc_raw, -0.65, 0.35).astype(np.float32)
 
         # Surficial silty floodplain mask (Qfp/Qs) for SIR 2009-5160 Table 2 Kv/Kh anisotropy
         if geol_idx is not None and palette is not None:
@@ -2457,21 +2828,27 @@ def main() -> int:
     parser.add_argument("--out-dir", type=Path, default=MF6_DIR, help="Output directory for grid_3d.npz/meta/QA PNG.")
     parser.add_argument("--m9-physics", action="store_true", help="Enable M9 hydrostratigraphic/RIV/DRN physics upgrades.")
     parser.add_argument("--m10-grid", action="store_true", help="Enable M10 first-principles basin-wide geology, AMT thickness, anabranches & streambed anisotropy.")
+    parser.add_argument("--m10b-grid", action="store_true", help="Enable M10b bounded half-graben B_alluv_m, canyon RIV relief guard, braided-only anabranches & mapped piedmont apron.")
+    parser.add_argument("--offline-nhd", action="store_true", help="Skip live USGS NHD HTTP fetch and use local NHD cache / canonical reference river polylines.")
     parser.add_argument(
         "--m10-priors-dir",
         type=Path,
         default=Path("/hd2/data/powjh-water-map/inputs/m10_science_priors"),
-        help="Directory with M10 physical priors (used with --m10-grid).",
+        help="Directory with M10 physical priors (used with --m10-grid or --m10b-grid).",
     )
     parser.add_argument(
         "--tucker-ranch-json",
         type=Path,
         default=Path("/hd2/data/powjh-water-map/inputs/m9_calibration/tucker_ranch_reservoirs_drn_navd88.json"),
-        help="NAVD88 Tucker Ranch reservoir spillway DRN JSON (used with --m9-physics or --m10-grid).",
+        help="NAVD88 Tucker Ranch reservoir spillway DRN JSON (used with --m9-physics, --m10-grid, or --m10b-grid).",
     )
     args = parser.parse_args()
-    if args.m9_physics and args.m10_grid:
-        raise ValueError("--m9-physics and --m10-grid are mutually exclusive!")
+    if args.m9_physics and (args.m10_grid or args.m10b_grid):
+        raise ValueError("--m9-physics is mutually exclusive with --m10-grid / --m10b-grid!")
+    if args.m10_grid and args.m10b_grid:
+        raise ValueError("--m10-grid and --m10b-grid are mutually exclusive!")
+    m10_like = bool(args.m10_grid or args.m10b_grid)
+    m10b_grid = bool(args.m10b_grid)
 
     configure_grid_resolution(args.delr_m)
     t0 = time.monotonic()
@@ -2483,7 +2860,7 @@ def main() -> int:
     top_m, dem_arr, dem_tr, dem_inv = load_dem_and_sample_top(DEM_PATH, lon_2d, lat_2d)
     geol_idx, base_zone, palette = rasterize_geology_utm(DATA_DIR, to_utm)
     wt_prior_m, vadose_prior_m, has_wt = sample_tps_prior_wt(DATA_DIR, lon_2d, lat_2d, top_m)
-    rivers_utm = fetch_river_geometries(DATA_DIR, to_utm)
+    rivers_utm = fetch_river_geometries(DATA_DIR, to_utm, offline_nhd=args.offline_nhd)
     snake_x_row = compute_snake_centerline_x(rivers_utm["snake"], yc)
 
     active, dist_to_core_m = build_active_domain(top_m, base_zone, has_wt, rivers_utm, to_utm)
@@ -2506,16 +2883,20 @@ def main() -> int:
         DATA_DIR, top_m, base_zone, butte_mask, active, x_2d, y_2d, to_utm,
         m9_physics=args.m9_physics,
         m10_grid=args.m10_grid,
+        m10b_grid=m10b_grid,
         m10_priors_dir=args.m10_priors_dir,
+        geol_idx=geol_idx,
+        palette=palette,
     )
     riv_cells, riv_incision_m, riv_bed_kv_mult, river_meta = build_riv_cells(
         rivers_utm, active, top_m, dem_arr, dem_inv, x_2d, y_2d, lon_2d, lat_2d, to_utm, from_utm,
         m9_physics=args.m9_physics,
         m10_grid=args.m10_grid,
+        m10b_grid=m10b_grid,
         base_zone=base_zone,
         geol_idx=geol_idx,
         palette=palette,
-        tucker_ranch_json=args.tucker_ranch_json if args.m10_grid else None,
+        tucker_ranch_json=args.tucker_ranch_json if m10_like else None,
     )
     z_riv_floor, z_base_floor = compute_valley_floor_datum(riv_cells)
     ghb_north, ghb_south, irrig_mask, jac_apron_mask = build_boundary_masks(
@@ -2525,7 +2906,7 @@ def main() -> int:
         dem_arr, dem_tr, dem_inv, active, top_m, base_zone, butte_mask, irrig_mask,
         riv_cells, z_riv_floor, lon_2d, lat_2d, from_utm, geol_idx, palette,
         m9_physics=args.m9_physics,
-        tucker_ranch_json=args.tucker_ranch_json if (args.m9_physics or args.m10_grid) else None,
+        tucker_ranch_json=args.tucker_ranch_json if (args.m9_physics or m10_like) else None,
     )
     botm_m = build_layer_bottoms(top_m, base_zone, b_alluv_m, riv_cells, drn_cells, z_base_floor)
     zone_id, kh_prior_mult_3d, kv_aniso_mult_3d, sy_prior_3d, m9_zone_meta = build_zones_3d(
@@ -2534,6 +2915,9 @@ def main() -> int:
         riv_cells=riv_cells,
         m9_physics=args.m9_physics,
         m10_grid=args.m10_grid,
+        m10b_grid=m10b_grid,
+        data_dir=DATA_DIR,
+        to_utm=to_utm,
     )
 
     # Save grid_3d.npz atomically
@@ -2564,7 +2948,7 @@ def main() -> int:
     if args.m9_physics:
         save_kwargs["kh_prior_mult_3d"] = kh_prior_mult_3d
         save_kwargs["kv_aniso_mult_3d"] = kv_aniso_mult_3d
-    elif args.m10_grid:
+    elif m10_like:
         save_kwargs["kh_prior_mult_3d"] = kh_prior_mult_3d
         save_kwargs["kv_aniso_mult_3d"] = kv_aniso_mult_3d
         save_kwargs["sy_prior_3d"] = sy_prior_3d
@@ -2585,6 +2969,7 @@ def main() -> int:
     }
     meta = {
         "generated_at": utc_now_iso(),
+        "model_grid_version": "M10b" if m10b_grid else ("M10" if args.m10_grid else ("M9" if args.m9_physics else "M8a")),
         "crs": "EPSG:26912",
         "vertical_datum": "NAVD88 (m)",
         "units": "meters",

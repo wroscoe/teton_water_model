@@ -684,9 +684,11 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--cal-json", type=Path, default=None)
     parser.add_argument("--out-dir", type=Path, default=None)
     parser.add_argument("--m10", action="store_true", default=False, help="Enable M10 TCD 2022 depth-aware vadose N attenuation priors (zero SIR 2013-5117 tuning)")
+    parser.add_argument("--m10b", action="store_true", default=False, help="Enable M10b TCD 2022 depth-aware vadose N attenuation mode (implies --m10)")
     parser.add_argument("--priors-dir", type=Path, default=Path("/hd2/data/powjh-water-map/inputs/m10_science_priors"), help="Directory containing M10 vadose_nitrogen_and_source_priors.json")
     args = parser.parse_args(argv)
-    m10_mode = bool(args.m10)
+    m10b_mode = bool(args.m10b)
+    m10_mode = bool(args.m10 or m10b_mode)
     m10_vadose_priors = None
     if m10_mode:
         vp_path = args.priors_dir / "vadose_nitrogen_and_source_priors.json"
@@ -2037,6 +2039,7 @@ def main(argv: list[str] | None = None) -> None:
         "quarterly_a": quarterly_a,
         "quarterly_b": quarterly_b,
         "m10_mode": m10_mode,
+        "m10b_mode": m10b_mode,
     }
     OUT_JSON.parent.mkdir(parents=True, exist_ok=True)
     with open(OUT_JSON, "w") as f:

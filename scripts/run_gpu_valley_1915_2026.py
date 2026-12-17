@@ -363,7 +363,9 @@ def compute_invariant_reference_wt(grid: Any, gmap: dict[str, Any]) -> dict[str,
 
     with np.load(FLOW_HALF2_NPZ) as f2:
         h_recent_raw = f2["h_l1"][168:192].astype(np.float32)
-        q_ss_l1_2d = np.hypot(f2["qx"][0, 0].astype(np.float32), f2["qy"][0, 0].astype(np.float32))
+        q_3d_ss = np.hypot(f2["qx"][0].astype(np.float32), f2["qy"][0].astype(np.float32))
+        q_ss_l1_2d = q_3d_ss[0]
+        kh_3d = f2["kh"].astype(np.float32) if "kh" in f2 else np.full((6, nrow, ncol), 50.0, dtype=np.float32)
 
     fin_mask = np.isfinite(h_recent_raw)
     fin_cnt = fin_mask.sum(axis=0)
@@ -395,6 +397,8 @@ def compute_invariant_reference_wt(grid: Any, gmap: dict[str, Any]) -> dict[str,
         "v_pore_38": v_pore_38,
         "riv_mask_2d": riv_mask_2d,
         "q_ss_l1_2d": q_ss_l1_2d,
+        "q_3d_ss": q_3d_ss,
+        "kh_3d": kh_3d,
     }
 
 
@@ -576,10 +580,12 @@ class ValleyHalfGPUFlowContext:
         flow_npz_path: Path,
         sp_slice: slice,
         label: str,
+        m10b_transport: bool = False,
     ) -> None:
         t0 = time.perf_counter()
         self.device = device
         self.label = label
+        self.m10b_transport = bool(m10b_transport)
         self.xc = grid["xc"].astype(np.float64)
         self.yc = grid["yc"].astype(np.float64)
         self.x0 = float(self.xc[0])
@@ -665,6 +671,12 @@ class ValleyHalfGPUFlowContext:
             (self.zone_flat == 1) | (self.zone_flat == 2) | (self.zone_flat == 3)
             | (self.zone_flat == 7) | (self.zone_flat == 8)
         )
+        if self.m10b_transport:
+            self.kh_flat = torch.from_numpy(ref_wt["kh_3d"]).to(device).reshape(-1)
+            self.q_3d_ss_flat = torch.from_numpy(ref_wt["q_3d_ss"]).to(device).reshape(-1)
+        else:
+            self.kh_flat = None
+            self.q_3d_ss_flat = None
         self.vvad_flat = torch.from_numpy(vvad_2d).to(device).reshape(-1)
 
         self.z_mid_static = torch.empty((self.stride_k, self.nlay), dtype=torch.float32, device=device)
@@ -1311,6 +1323,12 @@ class RWPTTrackPlan:
                             | ((~ctx.is_bedrock_flat[flat1]) & ctx.is_bedrock_flat[flat2])
                             | (ctx.is_alluv_flat[flat1] & (ctx.zone_flat[flat2] == 5))
                         )
+                        if ctx.m10b_transport and ctx.kh_flat is not None and ctx.q_3d_ss_flat is not None:
+                            lowk_trap = (
+                                (ctx.kh_flat[flat1] >= 15.0)
+                                & ((ctx.kh_flat[flat2] < 5.0) | (ctx.q_3d_ss_flat[flat2] < 0.04))
+                            )
+                            bad_dest = bad_dest | ((~oob) & lowk_trap)
                         xn = torch.where(bad_dest, x3, xn)
                         yn = torch.where(bad_dest, y3, yn)
                         cn2 = torch.round((xn - ctx.x0) / ctx.dx).clamp(0, ctx.ncol - 1).to(torch.int64)
@@ -3178,6 +3196,7 @@ def build_nitrate_sources(
     m9_transport: bool = False,
     dedup_ogp: list[dict[str, Any]] | None = None,
     m10_vadose_priors: dict[str, Any] | None = None,
+    m10b_transport: bool = False,
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
     """
     Build verified (`no3_ver_sources`) and estimated (`no3_est_sources`) 112-year
@@ -3644,7 +3663,10 @@ def build_nitrate_sources(
     })
 
     # Nitrate Estimated sources (C_est only)
-    ir_r, ir_c = np.nonzero(irrig_mask & (idom0 > 0))
+    ir_mask_no3 = irrig_mask & (idom0 > 0)
+    if m10b_transport:
+        ir_mask_no3 = ir_mask_no3 & (q_ss_l1_2d >= 0.06) & (ref_wt["kh_3d"][0] >= 5.0)
+    ir_r, ir_c = np.nonzero(ir_mask_no3)
     ir_pts_out = [(xc[c], yc[r]) for r, c in zip(ir_r, ir_c) if not in_fc_sp_or_hb(xc[c], yc[r])]
     no3_est_sources: list[dict[str, Any]] = []
     if ir_pts_out:
@@ -4474,7 +4496,11 @@ def reconcile_nitrate_only(tier2_fmt: str = "VPH2") -> None:
     )
 
 
-def reconcile_south_park_only(tier2_fmt: str = "VPH2", m10_transport: bool = False) -> None:
+def reconcile_south_park_only(
+    tier2_fmt: str = "VPH2",
+    m10_transport: bool = False,
+    m10b_transport: bool = False,
+) -> None:
     """
     Fast Wave 2 reconciliation path (--reconcile-south-park-only):
       1. Fuse Fish Creek + South Park (4 explicit horizons ver+est, NO3+NH3) + Hoback Junction
@@ -4590,7 +4616,7 @@ def reconcile_south_park_only(tier2_fmt: str = "VPH2", m10_transport: bool = Fal
     sp_plans = (plan_no3_ver, plan_no3_est, plan_nh3_ver, plan_nh3_est)
 
     t_gpu0 = time.perf_counter()
-    ctx_h1 = ValleyHalfGPUFlowContext(device, grid, gmap, ref_wt, FLOW_HALF1_NPZ, slice(0, 256), "Half-1 1915-1978")
+    ctx_h1 = ValleyHalfGPUFlowContext(device, grid, gmap, ref_wt, FLOW_HALF1_NPZ, slice(0, 256), "Half-1 1915-1978", m10b_transport=m10b_transport)
     for p in sp_plans:
         torch.manual_seed(SEED)
         torch.cuda.manual_seed(SEED)
@@ -4599,7 +4625,7 @@ def reconcile_south_park_only(tier2_fmt: str = "VPH2", m10_transport: bool = Fal
     gc.collect()
     torch.cuda.empty_cache()
 
-    ctx_h2 = ValleyHalfGPUFlowContext(device, grid, gmap, ref_wt, FLOW_HALF2_NPZ, slice(1, 233), "Half-2 1979-2036")
+    ctx_h2 = ValleyHalfGPUFlowContext(device, grid, gmap, ref_wt, FLOW_HALF2_NPZ, slice(1, 233), "Half-2 1979-2036", m10b_transport=m10b_transport)
     for p in sp_plans:
         torch.manual_seed(SEED)
         torch.cuda.manual_seed(SEED)
@@ -5040,6 +5066,12 @@ def main(argv: list[str] | None = None) -> None:
         help="Enable M10 transport upgrades: TCD 2022 depth-aware vadose N attenuation, outside_gap_points + Kelly PLSS de-stacking, 3D %% Wastewater WWF1, and clean Hwy 189 PFAS proxy",
     )
     parser.add_argument(
+        "--m10b-transport",
+        action="store_true",
+        default=False,
+        help="Enable M10b transport upgrades: low-K wall reflection (kh < 5 m/d or q < 0.04 m/d) + shallow irrigated nonpoint gate (q_L0 >= 0.06 m/d and kh_L0 >= 5 m/d); implies --m10-transport",
+    )
+    parser.add_argument(
         "--priors-dir",
         type=Path,
         default=Path("/hd2/data/powjh-water-map/inputs/m10_science_priors"),
@@ -5078,7 +5110,8 @@ def main(argv: list[str] | None = None) -> None:
         if cand_compact.is_file():
             _bz_mod.FLOW_COMPACT_NPZ = cand_compact
 
-    m10_transport = bool(args.m10_transport)
+    m10b_transport = bool(args.m10b_transport)
+    m10_transport = bool(args.m10_transport or m10b_transport)
     m9_transport = bool(args.m9_transport or m10_transport)
     m10_vadose_priors: dict[str, Any] | None = None
     if m10_transport:
@@ -5098,7 +5131,11 @@ def main(argv: list[str] | None = None) -> None:
         reconcile_nitrate_only(tier2_fmt=args.format.upper())
         return
     if args.reconcile_south_park_only:
-        reconcile_south_park_only(tier2_fmt=args.format.upper(), m10_transport=m10_transport)
+        reconcile_south_park_only(
+            tier2_fmt=args.format.upper(),
+            m10_transport=m10_transport,
+            m10b_transport=m10b_transport,
+        )
         return
 
     tier2_fmt = args.format.upper()
@@ -5268,6 +5305,7 @@ def main(argv: list[str] | None = None) -> None:
         catalog, grid, gmap, ref_wt, fc_bbox_utm, sp_bbox_utm, hb_bbox_utm,
         m9_transport=m9_transport, dedup_ogp=dedup_ogp,
         m10_vadose_priors=m10_vadose_priors,
+        m10b_transport=m10b_transport,
     )
 
     # --- 2.2 AMMONIA (cid=2) ---
@@ -5330,7 +5368,10 @@ def main(argv: list[str] | None = None) -> None:
             "mix_m": 5.0,
             "src_region": 0,
         })
-    ir_all_r, ir_all_c = np.nonzero(irrig_mask & (idom0 > 0))
+    ir_all_mask = irrig_mask & (idom0 > 0)
+    if m10b_transport:
+        ir_all_mask = ir_all_mask & (ref_wt["q_ss_l1_2d"] >= 0.06) & (ref_wt["kh_3d"][0] >= 5.0)
+    ir_all_r, ir_all_c = np.nonzero(ir_all_mask)
     ir_all_xy = np.column_stack([xc[ir_all_c], yc[ir_all_r]])
     pest_est_sources = [{
         "xy": ir_all_xy,
@@ -5495,7 +5536,7 @@ def main(argv: list[str] | None = None) -> None:
     # PHASE 2A: HALF 1 GPU FLOW STREAMING (1915 Q1 .. 1978 Q4, 256 SPs)
     # -----------------------------------------------------------------------
     print("\n--- Phase 2A: Half 1 GPU Streaming (1915 Q1 .. 1978 Q4, 256 SPs) ---")
-    ctx_h1 = ValleyHalfGPUFlowContext(device, grid, gmap, ref_wt, FLOW_HALF1_NPZ, slice(0, 256), "Half-1 1915-1978")
+    ctx_h1 = ValleyHalfGPUFlowContext(device, grid, gmap, ref_wt, FLOW_HALF1_NPZ, slice(0, 256), "Half-1 1915-1978", m10b_transport=m10b_transport)
     h1_keys = ["no3_ver", "no3_est", "nh3_ver", "nh3_est", "pest_ver", "pest_est"]
     if m9_transport:
         h1_keys.extend(["ww_septic", "ww_uic"])
@@ -5519,7 +5560,7 @@ def main(argv: list[str] | None = None) -> None:
     # PHASE 2B: HALF 2 GPU FLOW STREAMING (1979 Q1 .. 2036 Q4, 232 SPs)
     # -----------------------------------------------------------------------
     print("\n--- Phase 2B: Half 2 GPU Streaming (1979 Q1 .. 2036 Q4, 232 SPs) ---")
-    ctx_h2 = ValleyHalfGPUFlowContext(device, grid, gmap, ref_wt, FLOW_HALF2_NPZ, slice(1, 233), "Half-2 1979-2036")
+    ctx_h2 = ValleyHalfGPUFlowContext(device, grid, gmap, ref_wt, FLOW_HALF2_NPZ, slice(1, 233), "Half-2 1979-2036", m10b_transport=m10b_transport)
     h2_keys = ["no3_ver", "no3_est", "nh3_ver", "nh3_est", "pest_ver", "pest_est", "pfas_est"]
     if m9_transport:
         h2_keys.extend(["ww_septic", "ww_uic"])
@@ -5803,7 +5844,11 @@ def main(argv: list[str] | None = None) -> None:
         )
         wwf_summary = {
             "generated_at": datetime.now(timezone.utc).isoformat(),
-            "model_id": "m10_wastewater_3d_conservative_v1" if m10_transport else "m9_wastewater_3d_conservative_v1",
+            "model_id": (
+                "m10b_wastewater_3d_conservative_v1"
+                if m10b_transport
+                else ("m10_wastewater_3d_conservative_v1" if m10_transport else "m9_wastewater_3d_conservative_v1")
+            ),
             "pii_free": True,
             "binary_wwf1": wwf_meta,
             "sources": ww_diag,
@@ -6177,6 +6222,16 @@ def main(argv: list[str] | None = None) -> None:
             "outside_gap_stats": ogp_stats,
             "wastewater_3d": wwf_summary,
             "pfas_est_cleaned": True,
+        }
+
+    if m10b_transport:
+        summary["m10b_transport"] = {
+            "enabled": True,
+            "lowk_wall_kh_lt_m_d": 5.0,
+            "lowk_wall_q_lt_m_d": 0.04,
+            "perm_alluv_kh_ge_m_d": 15.0,
+            "irrig_q_l0_min_m_d": 0.06,
+            "irrig_kh_l0_min_m_d": 5.0,
         }
 
     with open(OUT_SUMMARY_JSON, "w") as f:

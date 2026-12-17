@@ -724,8 +724,11 @@ def main() -> None:
     parser.add_argument("--out-json", type=Path, default=None, help="Exact output JSON path (for --single-candidate)")
     parser.add_argument("--label", type=str, default="M9_candidate", help="Candidate label in --single-candidate JSON")
     parser.add_argument("--m10", action="store_true", help="Load grid context with M10 physics metadata when evaluating M10 candidate")
+    parser.add_argument("--m10b", action="store_true", help="Load grid context with M10b physics metadata when evaluating M10b candidate")
     args = parser.parse_args()
-    if args.m10 and args.label == "M9_candidate":
+    if args.m10b and args.label == "M9_candidate":
+        args.label = "M10b_candidate"
+    elif args.m10 and args.label == "M9_candidate":
         args.label = "M10_candidate"
 
     if not args.single_candidate:
@@ -734,9 +737,9 @@ def main() -> None:
     out_dir.mkdir(parents=True, exist_ok=True)
     grid_dir = args.grid_dir if args.grid_dir is not None else args.mf6_dir
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
-    print(f"[EVAL] Starting sealed holdout vault & flow evaluation on {device} (single_candidate={args.single_candidate}, m10={args.m10})")
+    print(f"[EVAL] Starting sealed holdout vault & flow evaluation on {device} (single_candidate={args.single_candidate}, m10={args.m10}, m10b={args.m10b})")
 
-    ctx = gwf_mod.load_static_context(grid_dir=grid_dir, m10_physics=args.m10)
+    ctx = gwf_mod.load_static_context(grid_dir=grid_dir, m10_physics=args.m10, m10b_physics=args.m10b)
     delr_m = float(ctx.get("delr_m", 100.0))
     wseo_years = match_wseo_years(ctx)
 

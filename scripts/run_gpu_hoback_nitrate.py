@@ -2002,9 +2002,11 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--cal-json", type=Path, default=None)
     parser.add_argument("--out-dir", type=Path, default=None)
     parser.add_argument("--m10", action="store_true", default=False, help="Enable M10 clean science mode: reset HC_MOUTH_WEIGHT=1.0 and replace hardcoded 2036B drop thresholds with physical monotonicity gates")
+    parser.add_argument("--m10b", action="store_true", default=False, help="Enable M10b clean science mode (implies --m10; HC_MOUTH_WEIGHT=1.0)")
     parser.add_argument("--priors-dir", type=Path, default=Path("/hd2/data/powjh-water-map/inputs/m10_science_priors"), help="Directory containing M10 vadose_nitrogen_and_source_priors.json")
     args = parser.parse_args(argv)
-    m10_mode = bool(args.m10)
+    m10b_mode = bool(args.m10b)
+    m10_mode = bool(args.m10 or m10b_mode)
     if m10_mode:
         HC_MOUTH_WEIGHT = 1.0
         print("  [M10] Stripped hardcoded HC_MOUTH_WEIGHT=8.4 -> 1.0 and forecast-outcome drop assertions")
@@ -2433,6 +2435,7 @@ def main(argv: list[str] | None = None) -> None:
             "n_tag1_unpermitted_lots": 136,
             "hc_mouth_weight": HC_MOUTH_WEIGHT,
             "m10_mode": m10_mode,
+            "m10b_mode": m10b_mode,
         },
         "calibration_benchmarks": {
             "historical_smoke": {

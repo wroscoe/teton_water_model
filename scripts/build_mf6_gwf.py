@@ -229,23 +229,189 @@ def write_atomic(path: Path, payload: bytes) -> None:
     os.replace(tmp, path)
 
 
+# Universal 11-canyon mountain-block underflow (MBU) catalog for M10b (zero site-specific tuning;
+# every external mountain catchment draining into Jackson Hole uses identical A_scale=850 km^2 & f_mbu=0.070).
+M10B_CANYON_MBU_CATALOG: list[dict[str, Any]] = [
+    {"id": "gros_ventre_kelly", "lon": -110.618, "lat": 43.623, "area_ext_km2": 1611.0, "ref": "USGS 13014500 Gros Ventre R at Kelly"},
+    {"id": "hoback_canyon", "lon": -110.730, "lat": 43.305, "area_ext_km2": 1460.0, "ref": "USGS 13019500 Hoback R nr Jackson"},
+    {"id": "lake_creek_phelps", "lon": -110.790, "lat": 43.595, "area_ext_km2": 95.0, "ref": "USGS 13016300 Lake Cr below Phelps Lake"},
+    {"id": "flat_creek_canyon", "lon": -110.665, "lat": 43.515, "area_ext_km2": 105.0, "ref": "USGS 13018000 Flat Cr above Jackson"},
+    {"id": "fall_creek_canyon", "lon": -110.875, "lat": 43.368, "area_ext_km2": 105.0, "ref": "NHD Fall Creek external canyon"},
+    {"id": "phillips_trail_teton", "lon": -110.892, "lat": 43.510, "area_ext_km2": 48.0, "ref": "NHD Phillips + Trail Creek Teton Pass"},
+    {"id": "horse_porcupine_cyn", "lon": -110.715, "lat": 43.348, "area_ext_km2": 110.0, "ref": "NHD Horse + Porcupine Creeks"},
+    {"id": "granite_creek_teton", "lon": -110.818, "lat": 43.588, "area_ext_km2": 45.0, "ref": "USGS 13016240 Granite Cr above Granite Falls"},
+    {"id": "ditch_creek_canyon", "lon": -110.625, "lat": 43.668, "area_ext_km2": 68.0, "ref": "NHD Ditch Creek canyon mouth"},
+    {"id": "game_creek_canyon", "lon": -110.720, "lat": 43.400, "area_ext_km2": 34.0, "ref": "USGS 13018355 Game Cr external canyon"},
+    {"id": "cache_creek_canyon", "lon": -110.742, "lat": 43.468, "area_ext_km2": 27.5, "ref": "USGS 13018300 Cache Cr nr Jackson"},
+]
+M10B_MBU_A_SCALE_KM2 = 850.0
+M10B_MBU_F_SUBSURFACE = 0.070
+
+
+def compute_canyon_mbu_schedule(
+    ctx: dict[str, Any],
+    prism_npz_path: Path | None = None,
+) -> tuple[list[tuple[int, int, int, float, str]], dict[str, Any]]:
+    """Compute universal basin-wide 11-canyon subsurface Mountain-Block Underflow (MBU) WEL schedule.
+
+    Every external tributary canyon uses identical physical constants:
+      A_eff = A_ext / (1 + A_ext / 850.0 km^2)
+      Q_mbu_ss [m^3/d] = 0.070 * (A_eff * 1e6 m^2) * S_prism [m/yr] / 365.25
+    where S_prism is the 75th-percentile headwater annual water surplus (sum_m max(0, P_m - 0.75*PET0_m))
+    from PRISM 800 m normals in an 8 km window centered 4 km into the external mountain range.
+    Distributed across active alluvial/fan throat cells (excluding RIV & Type 1/2 DRN) within 1,000 m
+    (fallback 1,500 m) with exp(-d/450 m) weights, split 50/50 into subsurface Layers 2 & 3 (k=1, 2).
+    """
+    pr_path = prism_npz_path or (MF6_ROOT / "forcing" / "prism_800m" / "prism_normals_cropped.npz")
+    if not pr_path.is_file():
+        raise FileNotFoundError(f"PRISM 800 m normals missing for M10b MBU: {pr_path}")
+    pr = np.load(pr_path)
+    ppt = pr["ppt"].astype(np.float64)
+    pet0 = pr["pet0_mm_d"].astype(np.float64)
+    days = pr["days_in_month"].astype(np.float64)
+    tr = pr["transform_6"].astype(np.float64)
+    ny, nx = ppt.shape[1], ppt.shape[2]
+    lons_pr = tr[2] + (np.arange(nx, dtype=np.float64) + 0.5) * tr[0]
+    lats_pr = tr[5] + (np.arange(ny, dtype=np.float64) + 0.5) * tr[4]
+    lon2_pr, lat2_pr = np.meshgrid(lons_pr, lats_pr)
+    surp_yr_m = np.maximum(0.0, ppt - 0.75 * pet0 * days[:, None, None]).sum(axis=0) / 1000.0
+
+    act2d = ctx["act2d"]
+    idomain = ctx["idomain"]
+    zone = ctx["zone"]
+    butte_mask = ctx["butte_mask"]
+    nrow, ncol = int(ctx["nrow"]), int(ctx["ncol"])
+    xc, yc = ctx["xc"], ctx["yc"]
+    x_2d = np.broadcast_to(xc[None, :], (nrow, ncol))
+    y_2d = np.broadcast_to(yc[:, None], (nrow, ncol))
+
+    riv_mask = np.zeros((nrow, ncol), dtype=bool)
+    for r_i, c_i in ctx["riv_set"]:
+        riv_mask[r_i, c_i] = True
+    drn_type12_mask = np.zeros((nrow, ncol), dtype=bool)
+    drn_arr = ctx.get("drn_valid", np.empty((0, 5), dtype=np.float64))
+    if len(drn_arr) > 0:
+        m12 = drn_arr[:, 2] <= 2.0
+        if np.any(m12):
+            drn_type12_mask[drn_arr[m12, 0].astype(int), drn_arr[m12, 1].astype(int)] = True
+
+    cand_throat = (
+        act2d
+        & (~butte_mask)
+        & (~riv_mask)
+        & (~drn_type12_mask)
+        & np.isin(zone[0], [1, 2, 3, 4, 7, 8])
+        & (idomain[1] == 1)
+        & (idomain[2] == 1)
+    )
+    cand_rr, cand_cc = np.nonzero(cand_throat)
+    cand_x = x_2d[cand_rr, cand_cc]
+    cand_y = y_2d[cand_rr, cand_cc]
+
+    to_utm = pyproj.Transformer.from_crs("EPSG:4326", "EPSG:26912", always_xy=True)
+    cos_lat = math.cos(math.radians(43.5))
+
+    entries: list[tuple[int, int, int, float, str]] = []
+    per_canyon_cfs: dict[str, float] = {}
+    per_canyon_details: list[dict[str, Any]] = []
+    total_ss_m3d = 0.0
+
+    for spec in M10B_CANYON_MBU_CATALOG:
+        cid = str(spec["id"])
+        lo = float(spec["lon"])
+        la = float(spec["lat"])
+        a_ext = float(spec["area_ext_km2"])
+
+        # Shift headwater sampling center 4 km radially outward from valley floor axis (-110.77, 43.50)
+        dx_v = (lo - (-110.77)) * 111.32 * cos_lat
+        dy_v = (la - 43.50) * 111.132
+        norm_v = max(math.hypot(dx_v, dy_v), 1e-6)
+        cx_lo = lo + (4.0 * dx_v / norm_v) / (111.32 * cos_lat)
+        cy_la = la + (4.0 * dy_v / norm_v) / 111.132
+        dist_km = np.hypot((lon2_pr - cx_lo) * 111.32 * cos_lat, (lat2_pr - cy_la) * 111.132)
+        hw_mask = dist_km <= 8.0
+        if not np.any(hw_mask):
+            raise RuntimeError(f"PRISM headwater window empty for canyon {cid}")
+        s_prism = float(np.percentile(surp_yr_m[hw_mask], 75))
+
+        a_eff = a_ext / (1.0 + a_ext / M10B_MBU_A_SCALE_KM2)
+        q_ss_m3d = M10B_MBU_F_SUBSURFACE * (a_eff * 1.0e6) * s_prism / 365.25
+        q_ss_cfs = q_ss_m3d * M3D_TO_CFS
+
+        # Anchor to nearest active alluvial/fan throat cell to the canyon-mouth apex
+        ux, uy = to_utm.transform(lo, la)
+        d_apex = np.hypot(cand_x - ux, cand_y - uy)
+        anchor_idx = int(np.argmin(d_apex))
+        ax, ay = float(cand_x[anchor_idx]), float(cand_y[anchor_idx])
+        d_anchor = np.hypot(cand_x - ax, cand_y - ay)
+
+        sel = np.flatnonzero(d_anchor <= 1000.0)
+        r_used = 1000.0
+        if len(sel) < 6:
+            sel = np.flatnonzero(d_anchor <= 1500.0)
+            r_used = 1500.0
+        if len(sel) < 6:
+            sel = np.argsort(d_anchor)[:6]
+            r_used = float(d_anchor[sel].max())
+
+        w = np.exp(-d_anchor[sel] / 450.0)
+        w = w / np.maximum(w.sum(), 1e-12)
+        for idx_s, w_i in zip(sel.tolist(), w.tolist()):
+            r_s = int(cand_rr[idx_s])
+            c_s = int(cand_cc[idx_s])
+            q_cell = q_ss_m3d * float(w_i)
+            entries.append((1, r_s, c_s, 0.5 * q_cell, cid))
+            entries.append((2, r_s, c_s, 0.5 * q_cell, cid))
+
+        total_ss_m3d += q_ss_m3d
+        per_canyon_cfs[cid] = round(q_ss_cfs, 3)
+        per_canyon_details.append({
+            "id": cid,
+            "ref": spec["ref"],
+            "area_ext_km2": a_ext,
+            "area_eff_km2": round(a_eff, 2),
+            "s_prism_m_yr": round(s_prism, 4),
+            "q_ss_cfs": round(q_ss_cfs, 3),
+            "n_throat_cells_2d": int(len(sel)),
+            "r_throat_m": round(r_used, 1),
+            "anchor_dist_m": round(float(d_apex[anchor_idx]), 1),
+            "anchor_rc": [int(cand_rr[anchor_idx]), int(cand_cc[anchor_idx])],
+        })
+
+    mbu_audit = {
+        "n_canyons": len(M10B_CANYON_MBU_CATALOG),
+        "a_scale_km2": M10B_MBU_A_SCALE_KM2,
+        "f_mbu": M10B_MBU_F_SUBSURFACE,
+        "kelly_mfr_q_m3d": 0.0,
+        "total_ss_m3d": round(total_ss_m3d, 2),
+        "total_ss_cfs": round(total_ss_m3d * M3D_TO_CFS, 3),
+        "n_wel_entries_3d": len(entries),
+        "per_canyon_cfs": per_canyon_cfs,
+        "per_canyon_details": per_canyon_details,
+    }
+    return entries, mbu_audit
+
+
 def load_static_context(
     grid_dir: Path | None = None,
     forcing_json: Path | None = None,
     use_prism: bool = False,
     m9_physics: bool = False,
     m10_physics: bool = False,
+    m10b_physics: bool = False,
     m10_priors_dir: Path | None = None,
 ) -> dict[str, Any]:
     """Load grid_3d.npz, forcing_quarterly.json (or monthly forcing JSON), and head observation targets.
 
     Supports arbitrary horizontal resolution (100 m default or 50 m via `grid_dir`),
     optional PRISM 800 m SWB climate & PET arrays (`use_prism=True`), opt-in M9
-    hydrostratigraphic/RIV/drainable-Sy physics (`m9_physics=True`), and opt-in M10
-    first-principles mass-conserving SWB/geology/streambed/thaw-well physics (`m10_physics=True`).
+    hydrostratigraphic/RIV/drainable-Sy physics (`m9_physics=True`), opt-in M10
+    first-principles mass-conserving SWB/geology/streambed/thaw-well physics (`m10_physics=True`),
+    and opt-in M10b universal 11-canyon MBU + bounded half-graben physics (`m10b_physics=True`).
     """
-    if m9_physics and m10_physics:
-        raise ValueError("m9_physics and m10_physics are mutually exclusive!")
+    m10_like = bool(m10_physics or m10b_physics)
+    if m9_physics and m10_like:
+        raise ValueError("m9_physics and m10_physics/m10b_physics are mutually exclusive!")
     grid_npz_path = (Path(grid_dir) / "grid_3d.npz") if grid_dir is not None else GRID_NPZ
     grid_meta_path = (Path(grid_dir) / "grid_3d_meta.json") if grid_dir is not None else GRID_META_JSON
     forcing_path = Path(forcing_json) if forcing_json is not None else FORCING_JSON
@@ -384,8 +550,8 @@ def load_static_context(
             sy_k[(zone[k] == 6) | (zone[k] == 9)] = 0.03
         sy_3d[k] = sy_k
 
-    if m10_physics and sy_prior_3d_grid is not None:
-        # M10: Basin-wide WSGS lithologic specific yield (Sy=0.15 tied directly to Qfp/Qs/Qwl/Ql polygons;
+    if m10_like and sy_prior_3d_grid is not None:
+        # M10 / M10b: Basin-wide WSGS lithologic specific yield (Sy=0.15 tied directly to Qfp/Qs/Qwl/Ql polygons;
         # zero lat >= 43.535 step!).
         sy_3d = sy_prior_3d_grid.copy()
     elif m9_physics:
@@ -547,9 +713,9 @@ def load_static_context(
     west_of_snake = x_2d_grid < (snake_x_row[:, None] - 50.0)
     north_wb_irrig_mask = act2d & irrig_mask & west_of_snake & (lat_grid >= 43.535)
 
-    # M10 Jackson winter thaw wells (~7 cfs Nov-Mar, 3 municipal cells along Flat Creek in Jackson)
+    # M10 / M10b Jackson winter thaw wells (~7 cfs Nov-Mar, 3 municipal cells along Flat Creek in Jackson)
     jackson_thaw_wel_cells: list[tuple[int, int, int, float]] = []
-    if m10_physics:
+    if m10_like:
         thaw_cells_raw = (
             forcing.get("surface_water_transfers", {}).get("jackson_thaw_wells_cells")
         )
@@ -580,6 +746,10 @@ def load_static_context(
         "kv_aniso_mult_3d": kv_aniso_mult_3d,
         "m9_physics": bool(m9_physics),
         "m10_physics": bool(m10_physics),
+        "m10b_physics": bool(m10b_physics),
+        "m10_like_physics": bool(m10_like),
+        "canyon_mbu_entries": [],
+        "mbu_audit": None,
         "wt_init": wt_init,
         "wt_prior": wt_prior,
         "vad_prior": vad_prior,
@@ -673,6 +843,17 @@ def load_static_context(
         )
         ctx_out["valley_swb_ann_mean_m_d"] = vf_mean
 
+    if m10b_physics:
+        mbu_entries, mbu_audit = compute_canyon_mbu_schedule(ctx_out)
+        ctx_out["canyon_mbu_entries"] = mbu_entries
+        ctx_out["mbu_audit"] = mbu_audit
+        print(
+            f"[MBU-M10b] Built universal {mbu_audit['n_canyons']}-canyon subsurface MBU WEL schedule: "
+            f"total={mbu_audit['total_ss_cfs']:.2f} cfs ({mbu_audit['n_wel_entries_3d']} L2/L3 entries, "
+            f"GV={mbu_audit['per_canyon_cfs']['gros_ventre_kelly']:.2f} cfs, "
+            f"Hoback={mbu_audit['per_canyon_cfs']['hoback_canyon']:.2f} cfs, kelly_mfr_q_m3d=0.0)"
+        )
+
     return ctx_out
 
 
@@ -749,7 +930,7 @@ def build_kh_kv(ctx: dict[str, Any], p: dict[str, float]) -> tuple[np.ndarray, n
     for k_i in (0, 1):
         kh[k_i] = np.where(mtn_slope & (zone[k_i] == 5), kh[k_i] * 0.25, kh[k_i])
 
-    if ctx.get("m9_physics", False) or ctx.get("m10_physics", False):
+    if ctx.get("m9_physics", False) or ctx.get("m10_physics", False) or ctx.get("m10b_physics", False):
         kh_mult = ctx.get("kh_prior_mult_3d")
         if kh_mult is not None:
             kh = kh * kh_mult
@@ -800,7 +981,7 @@ def build_riv_spd_for_period(
         a_flat = float(stage_anom["13018350"])
         a_hob = float(stage_anom["13019500"])
 
-    m10_on = bool(ctx.get("m10_physics", False))
+    m10_on = bool(ctx.get("m10_physics", False) or ctx.get("m10b_physics", False))
     riv_inc_arr = ctx.get("riv_incision_m")
     riv_kv_arr = ctx.get("riv_bed_kv_mult")
     z0_grid = ctx["zone"][0]
@@ -925,9 +1106,10 @@ def build_wel_spd_for_quarter(
     ctx: dict[str, Any],
     quarter: int | None,
     month: int | None = None,
+    mbu_mult: float | None = None,
 ) -> list[tuple[tuple[int, int, int], float]]:
     """Build WEL stress period data (Town of Jackson Elk Refuge, West Snow King, TVWSD UIC,
-    and in M10 mode the 3 Town of Jackson winter thaw wells pumping ~7 cfs Nov-Mar).
+    M10/M10b winter thaw wells, and in M10b mode universal 11-canyon subsurface MBU injection).
     quarter=None & month=None -> steady-state mean; quarter in 1..4 or month in 1..12 -> seasonal.
     """
     q_eff = quarter if quarter is not None else (((int(month) - 1) // 3 + 1) if month is not None else None)
@@ -949,9 +1131,10 @@ def build_wel_spd_for_quarter(
     r_t, c_t = ctx["tvwsd_rc"]
     wel_map[(1, r_t, c_t)] = wel_map.get((1, r_t, c_t), 0.0) + tvwsd_m3d_by_q[q_eff]
 
-    # M10: Town of Jackson winter thaw wells (~7.0 cfs Nov-Mar, 3 municipal wells along Flat Creek,
+    # M10 / M10b: Town of Jackson winter thaw wells (~7.0 cfs Nov-Mar, 3 municipal wells along Flat Creek,
     # screened 50/50 across Layers 2-3 [k=1, 2] alluvial gravel matching West Snow King well pattern)
-    if ctx.get("m10_physics", False) and ctx.get("jackson_thaw_wel_cells"):
+    m10_like = bool(ctx.get("m10_physics", False) or ctx.get("m10b_physics", False))
+    if m10_like and ctx.get("jackson_thaw_wel_cells"):
         if month is not None:
             thaw_frac = 1.0 if int(month) in (11, 12, 1, 2, 3) else 0.0
         elif quarter is not None:
@@ -962,6 +1145,12 @@ def build_wel_spd_for_quarter(
             q_m3d = -cfs_tw * thaw_frac * CFS_TO_M3D
             for k_scr in (1, 2):
                 wel_map[(k_scr, r_tw, c_tw)] = wel_map.get((k_scr, r_tw, c_tw), 0.0) + 0.5 * q_m3d
+
+    # M10b: Universal 11-canyon subsurface Mountain-Block Underflow (WEL injection in L2-L3, k=1,2)
+    if ctx.get("m10b_physics", False) and ctx.get("canyon_mbu_entries"):
+        mbu_scale = float(mbu_mult) if mbu_mult is not None else 1.0
+        for k_m, r_m, c_m, q_ss_m3d, _cid in ctx["canyon_mbu_entries"]:
+            wel_map[(k_m, r_m, c_m)] = wel_map.get((k_m, r_m, c_m), 0.0) + q_ss_m3d * mbu_scale
 
     return [(krc, float(q)) for krc, q in wel_map.items()]
 
@@ -996,7 +1185,7 @@ def build_rch_array(
     """
     act2d = ctx["act2d"]
     m9_on = bool(ctx.get("m9_physics", False))
-    m10_on = bool(ctx.get("m10_physics", False))
+    m10_on = bool(ctx.get("m10_physics", False) or ctx.get("m10b_physics", False))
     prism_active = bool(ctx.get("use_prism", False)) if use_prism is None else bool(use_prism)
     mfr_eff = float(mfr_melt_mult) if mfr_melt_mult is not None else float(rch_mult)
     if m10_on and prism_active and "prism" in ctx:
@@ -2347,10 +2536,11 @@ def main() -> int:
     parser.add_argument("--refine-rounds", type=int, default=4, help="Number of parallel refinement waves (default: 4)")
     parser.add_argument("--calibrate-only", action="store_true", help="Stop after calibration and save gwf_best_params.json")
     parser.add_argument("--skip-calibrate", action="store_true", help="Reuse existing gwf_best_params.json and run transient + export")
+    parser.add_argument("--m10b", action="store_true", help="Enable M10b universal 11-canyon MBU & bounded half-graben physics")
     args = parser.parse_args()
 
     t_all = time.monotonic()
-    ctx = load_static_context()
+    ctx = load_static_context(m10b_physics=args.m10b)
     print(
         f"[INIT] Loaded 3D grid {ctx['nlay']}x{ctx['nrow']}x{ctx['ncol']} "
         f"(active={int(ctx['act2d'].sum()):,}/layer, RIV={len(ctx['riv_valid'])}, "

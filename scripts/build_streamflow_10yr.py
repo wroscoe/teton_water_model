@@ -157,6 +157,7 @@ def main() -> int:
     parser.add_argument("--forcing-json", type=Path, default=FORCING_JSON, help="Path to forcing_quarterly.json")
     parser.add_argument("--out-json", type=Path, default=OUT_JSON, help="Output path for streamflow_10yr.json")
     parser.add_argument("--m10", action="store_true", help="Enable M10 surface-water ditch & Jackson winter thaw-well accounting")
+    parser.add_argument("--m10b", action="store_true", help="Enable M10b surface-water ditch & Jackson winter thaw-well accounting")
     parser.add_argument(
         "--priors-dir",
         type=Path,
@@ -165,8 +166,8 @@ def main() -> int:
     )
     args = parser.parse_args()
 
-    # Load M10 metered surface-water transfer & thaw-well quarterly schedules when --m10 is enabled
-    m10_on = bool(args.m10)
+    # Load M10 / M10b metered surface-water transfer & thaw-well quarterly schedules when --m10 or --m10b is enabled
+    m10_on = bool(args.m10 or args.m10b)
     sp_ditch_q: dict[int, float] = {1: 0.0, 2: 0.0, 3: 0.0, 4: 0.0}
     fc_net_div_q: dict[int, float] = {1: 0.0, 2: 0.0, 3: 0.0, 4: 0.0}
     thaw_well_q: dict[int, float] = {1: 0.0, 2: 0.0, 3: 0.0, 4: 0.0}
