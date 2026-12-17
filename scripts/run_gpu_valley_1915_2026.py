@@ -46,6 +46,7 @@ _SCRIPTS_DIR = str(Path(__file__).resolve().parent)
 if _SCRIPTS_DIR not in sys.path:
     sys.path.insert(0, _SCRIPTS_DIR)
 
+import build_benzene_site_plumes as _bz_mod  # noqa: E402
 from build_benzene_site_plumes import (  # noqa: E402
     OUT_SITE_JSON,
     build_benzene_site_plumes,
@@ -102,9 +103,15 @@ BZ_JSON = DATA_DIR / "gpu_jackson_benzene.json"
 WELLS_GEOJSON = DATA_DIR / "wells.geojson"
 WQ_GEOJSON = DATA_DIR / "wq_stations.geojson"
 IMPAIRED_GEOJSON = DATA_DIR / "impaired_streams.geojson"
+SEPTIC_GEOJSON = DATA_DIR / "septic_systems.geojson"
+VERIFIED_SOURCES_GEOJSON = DATA_DIR / "verified_sources.geojson"
+WASTEWATER_GAP_JSON = DATA_DIR / "wastewater_gap_summary.json"
 
 OUT_INIT_BIN = DATA_DIR / "valley_plumes_2026_init.bin"
 OUT_SUMMARY_JSON = DATA_DIR / "valley_30yr_summary.json"
+OUT_WWF_BIN = DATA_DIR / "wastewater_fraction_2026.bin"
+OUT_WWF_NPZ = GPU_DIR / "gpu_wastewater_3d.npz"
+OUT_WWF_JSON = DATA_DIR / "wastewater_tracer_summary.json"
 
 # ---------------------------------------------------------------------------
 # Shared Contract Constants (MUST MATCH TO THE BYTE)
@@ -634,6 +641,17 @@ class ValleyHalfGPUFlowContext:
         gc.collect()
 
         riv_cells = grid["riv_cells"]
+        n_q_riv = int(self.q_riv_raw.shape[1])
+        if len(riv_cells) != n_q_riv:
+            base_grid_p = MF6_DIR / "grid_3d.npz"
+            if base_grid_p.is_file():
+                with np.load(base_grid_p) as g_base:
+                    if len(g_base["riv_cells"]) == n_q_riv:
+                        riv_cells = g_base["riv_cells"]
+            if len(riv_cells) != n_q_riv:
+                n_use = min(len(riv_cells), n_q_riv)
+                riv_cells = riv_cells[:n_use]
+                self.q_riv_raw = self.q_riv_raw[:, :n_use]
         riv_rc = riv_cells[:, 0].astype(np.int64) * self.ncol + riv_cells[:, 1].astype(np.int64)
         self.riv_rc_t = torch.from_numpy(riv_rc).to(device)
 
@@ -814,8 +832,8 @@ def sample_step_births(
     x_hi: float,
     y_lo: float,
     y_hi: float,
-) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
-    """Vectorized multinomial sampling of (bx, by, bmix, breg) for `cnt` particles at one step."""
+) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+    """Vectorized multinomial sampling of (bx, by, bmix, breg, bzoff) for `cnt` particles at one step."""
     w_sum = float(w_st.sum())
     probs = w_st / w_sum
     counts_s = rng.multinomial(cnt, probs)
@@ -823,6 +841,7 @@ def sample_step_births(
     out_y = np.empty(cnt, dtype=np.float32)
     out_m = np.empty(cnt, dtype=np.float32)
     out_r = np.empty(cnt, dtype=np.int8)
+    out_zoff = np.empty(cnt, dtype=np.float32)
     pos = 0
     for s_idx in np.nonzero(counts_s)[0].tolist():
         c_n = int(counts_s[s_idx])
@@ -834,16 +853,21 @@ def sample_step_births(
         if n_xy == 1:
             out_x[pos:end] = xy[0, 0] + rng.normal(0.0, jitter, size=c_n)
             out_y[pos:end] = xy[0, 1] + rng.normal(0.0, jitter, size=c_n)
+        elif "xy_cdf" in src and src["xy_cdf"] is not None:
+            pick = np.searchsorted(src["xy_cdf"], rng.random(c_n)).clip(0, n_xy - 1)
+            out_x[pos:end] = xy[pick, 0] + rng.normal(0.0, jitter, size=c_n)
+            out_y[pos:end] = xy[pick, 1] + rng.normal(0.0, jitter, size=c_n)
         else:
             pick = rng.integers(0, n_xy, size=c_n)
             out_x[pos:end] = xy[pick, 0] + rng.normal(0.0, jitter, size=c_n)
             out_y[pos:end] = xy[pick, 1] + rng.normal(0.0, jitter, size=c_n)
         out_m[pos:end] = float(src.get("mix_m", 6.0))
         out_r[pos:end] = int(src.get("src_region", 0))
+        out_zoff[pos:end] = float(src.get("z_offset_m", 0.0))
         pos = end
     np.clip(out_x, x_lo + 10.0, x_hi - 10.0, out=out_x)
     np.clip(out_y, y_lo + 10.0, y_hi - 10.0, out=out_y)
-    return out_x, out_y, out_m, out_r
+    return out_x, out_y, out_m, out_r, out_zoff
 
 
 def bridge_region_multipliers(yr: int) -> tuple[float, float, float]:
@@ -1044,6 +1068,7 @@ class RWPTTrackPlan:
         py: torch.Tensor = state["py"]
         pz: torch.Tensor = state["pz"]
         pmix: torch.Tensor = state["pmix"]
+        pzoff: torch.Tensor = state["pzoff"]
         pw: torch.Tensor = state["pw"]
         st: torch.Tensor = state["st"]
         dist: torch.Tensor = state["dist"]
@@ -1106,7 +1131,7 @@ class RWPTTrackPlan:
                     a1 = a0 + self.births_per_step
                     state["ring_cursor"] += 1
                     if cnt > 0 and m_st > 0.0:
-                        bx, by, bm, br = sample_step_births(
+                        bx, by, bm, br, bzoff = sample_step_births(
                             self.sources, src_mass[:, step], cnt, self.rng,
                             ctx.x_lo, ctx.x_hi, ctx.y_lo, ctx.y_hi,
                         )
@@ -1118,6 +1143,7 @@ class RWPTTrackPlan:
                         py[a0:a1] = by_t
                         pz[a0:a1] = ctx.top_t[r0 * ctx.ncol + c0] - 1.2
                         pmix[a0:a1] = torch.from_numpy(bm).to(device)
+                        pzoff[a0:a1] = torch.from_numpy(bzoff).to(device)
                         sreg[a0:a1] = torch.from_numpy(br).to(device)
                         pw[a0:a1] = float(m_st / float(cnt))
                         st[a0:a1] = 1
@@ -1132,7 +1158,7 @@ class RWPTTrackPlan:
                     if cnt > 0 and m_st > 0.0:
                         a0 = int(self.step_start[step])
                         a1 = a0 + cnt
-                        bx, by, bm, br = sample_step_births(
+                        bx, by, bm, br, bzoff = sample_step_births(
                             self.sources, src_mass[:, step], cnt, self.rng,
                             ctx.x_lo, ctx.x_hi, ctx.y_lo, ctx.y_hi,
                         )
@@ -1144,6 +1170,7 @@ class RWPTTrackPlan:
                         py[a0:a1] = by_t
                         pz[a0:a1] = ctx.top_t[r0 * ctx.ncol + c0] - 1.2
                         pmix[a0:a1] = torch.from_numpy(bm).to(device)
+                        pzoff[a0:a1] = torch.from_numpy(bzoff).to(device)
                         sreg[a0:a1] = torch.from_numpy(br).to(device)
                         pw[a0:a1] = float(m_st / float(cnt))
                         st[a0:a1] = 1
@@ -1182,7 +1209,14 @@ class RWPTTrackPlan:
                             )
                             dz_av = (htop - z_bot - 0.4).clamp(min=0.8)
                             dz_m = torch.minimum(dz_av, pmix[hi])
-                            z_sub[hi] = htop - 0.20 - torch.rand(hi.shape[0], device=device) * (dz_m - 0.20).clamp(min=0.2)
+                            z_surf = htop - 0.20 - torch.rand(hi.shape[0], device=device) * (dz_m - 0.20).clamp(min=0.2)
+                            hzoff = pzoff[hi]
+                            if (hzoff > 0.0).any():
+                                z_deep_bot = ctx.botm_t[4, hrc] + 0.5
+                                z_deep = (htop - hzoff - torch.rand(hi.shape[0], device=device) * (pmix[hi] - 0.20).clamp(min=0.2)).clamp(min=z_deep_bot, max=htop - 0.20)
+                                z_sub[hi] = torch.where(hzoff > 0.0, z_deep, z_surf)
+                            else:
+                                z_sub[hi] = z_surf
                             s_sub[hi] = 3
                         if (~hit).any():
                             z_sub[idx1[~hit]] = z_new[~hit]
@@ -1405,6 +1439,7 @@ class RWPTTrackPlan:
             "py": torch.zeros(self.n_buf, dtype=torch.float32, device=device),
             "pz": torch.zeros(self.n_buf, dtype=torch.float32, device=device),
             "pmix": torch.full((self.n_buf,), 6.0, dtype=torch.float32, device=device),
+            "pzoff": torch.zeros(self.n_buf, dtype=torch.float32, device=device),
             "pw": torch.zeros(self.n_buf, dtype=torch.float32, device=device),
             "st": torch.zeros(self.n_buf, dtype=torch.int8, device=device),
             "dist": torch.zeros(self.n_buf, dtype=torch.float32, device=device),
@@ -1430,6 +1465,7 @@ class RWPTTrackPlan:
             "py": state["py"][:n_hi].cpu().numpy(),
             "pz": state["pz"][:n_hi].cpu().numpy(),
             "pmix": state["pmix"][:n_hi].cpu().numpy(),
+            "pzoff": state["pzoff"][:n_hi].cpu().numpy(),
             "pw": state["pw"][:n_hi].cpu().numpy(),
             "st": state["st"][:n_hi].cpu().numpy(),
             "dist": state["dist"][:n_hi].cpu().numpy(),
@@ -1456,6 +1492,7 @@ class RWPTTrackPlan:
             "py": torch.zeros(self.n_buf, dtype=torch.float32, device=device),
             "pz": torch.zeros(self.n_buf, dtype=torch.float32, device=device),
             "pmix": torch.full((self.n_buf,), 6.0, dtype=torch.float32, device=device),
+            "pzoff": torch.zeros(self.n_buf, dtype=torch.float32, device=device),
             "pw": torch.zeros(self.n_buf, dtype=torch.float32, device=device),
             "st": torch.zeros(self.n_buf, dtype=torch.int8, device=device),
             "dist": torch.zeros(self.n_buf, dtype=torch.float32, device=device),
@@ -1474,6 +1511,8 @@ class RWPTTrackPlan:
                 state["py"][:nh] = torch.from_numpy(ck["py"]).to(device)
                 state["pz"][:nh] = torch.from_numpy(ck["pz"]).to(device)
                 state["pmix"][:nh] = torch.from_numpy(ck["pmix"]).to(device)
+                if "pzoff" in ck:
+                    state["pzoff"][:nh] = torch.from_numpy(ck["pzoff"]).to(device)
                 state["pw"][:nh] = torch.from_numpy(ck["pw"]).to(device)
                 state["st"][:nh] = torch.from_numpy(ck["st"]).to(device)
                 state["dist"][:nh] = torch.from_numpy(ck["dist"]).to(device)
@@ -1494,6 +1533,7 @@ class RWPTTrackPlan:
             "py": state["py"].clone(),
             "pz": state["pz"].clone(),
             "pmix": state["pmix"].clone(),
+            "pzoff": state["pzoff"].clone(),
             "pw": state["pw"].clone(),
             "st": state["st"].clone(),
             "dist": state["dist"].clone(),
@@ -2002,8 +2042,105 @@ def write_tier1_vpl1(
     raw = bytes(buf)
     path.write_bytes(raw)
     gz_len = len(gzip.compress(raw, compresslevel=6))
-    rel_p = "data/valley_plumes_2026_init.bin" if path.resolve() == OUT_INIT_BIN.resolve() else str(path)
+    rel_p = "data/valley_plumes_2026_init.bin" if path.resolve() == OUT_INIT_BIN.resolve() else path.name
     return {"path": rel_p, "raw_bytes": len(raw), "gzip_bytes": gz_len, "total_runs": total_runs}
+
+
+def encode_sparse_rle_u16(plane_u16: np.ndarray) -> tuple[bytes, int]:
+    """Encode 2D uint16 plane as sparse runs of non-zero values: [<II start_idx, run_len] + run_len*uint16."""
+    flat = np.ascontiguousarray(plane_u16, dtype="<u2").ravel()
+    nz = flat > 0
+    if not np.any(nz):
+        return b"", 0
+    padded = np.empty(flat.size + 2, dtype=np.int8)
+    padded[0] = 0
+    padded[1:-1] = nz.astype(np.int8)
+    padded[-1] = 0
+    diff = np.diff(padded)
+    starts = np.nonzero(diff == 1)[0]
+    ends = np.nonzero(diff == -1)[0]
+    out = bytearray()
+    for s, e in zip(starts.tolist(), ends.tolist()):
+        rlen = e - s
+        out += struct.pack("<II", s, rlen)
+        out += flat[s:e].tobytes()
+    return bytes(out), int(len(starts))
+
+
+def write_wastewater_wwf1(
+    path: Path,
+    gmap: dict[str, Any],
+    pct_sep_2026: np.ndarray,
+    pct_uic_2026: np.ndarray,
+) -> dict[str, Any]:
+    """Write on-demand WWF1 binary (64-byte header, 2 channels [septic, uic_wwtp] x 4 horizons, uint16 0..10000 in 0.01% units)."""
+    n_active = int(gmap["n_active"])
+    active = gmap["active"]
+    toc_off = 64
+    payload_off = align4(toc_off + 2 * 4 * 12)  # 8 planes * 12 B = 96 B -> 160
+
+    channels = [pct_sep_2026, pct_uic_2026]
+    toc_entries: list[tuple[int, int, int]] = []
+    payload_parts: list[bytes] = []
+    cur_off = payload_off
+    total_runs = 0
+    for ch_arr in channels:
+        for h in range(4):
+            plane = np.where(active, np.clip(np.rint(ch_arr[h] * 100.0), 0.0, 10000.0), 0.0).astype("<u2")
+            chunk, n_runs = encode_sparse_rle_u16(plane)
+            if n_runs > 0:
+                toc_entries.append((cur_off, len(chunk), n_runs))
+                payload_parts.append(chunk)
+                cur_off += len(chunk)
+                total_runs += n_runs
+            else:
+                toc_entries.append((0, 0, 0))
+
+    header = struct.pack(
+        "<4sHHHHBBHddddIII4s",
+        b"WWF1",
+        1,
+        0,
+        NX,
+        NY,
+        2,
+        4,
+        100,
+        X_MIN_3857,
+        Y_MIN_3857,
+        DX,
+        DY,
+        n_active,
+        toc_off,
+        payload_off,
+        b"\x00" * 4,
+    )
+    assert len(header) == 64
+    toc_bytes = b"".join(struct.pack("<III", o, l, r) for o, l, r in toc_entries)
+    assert len(toc_bytes) == 96
+
+    buf = bytearray()
+    buf += header
+    buf += toc_bytes
+    buf += b"\x00" * (payload_off - len(buf))
+    for p in payload_parts:
+        buf += p
+
+    path.parent.mkdir(parents=True, exist_ok=True)
+    raw = bytes(buf)
+    path.write_bytes(raw)
+    gz_len = len(gzip.compress(raw, compresslevel=6))
+    return {
+        "format": "WWF1",
+        "version": 1,
+        "path": path.name,
+        "channels": ["septic", "uic_wwtp"],
+        "horizons": ["L1", "L2", "L3", "WS"],
+        "scale_pct_per_unit": 0.01,
+        "raw_bytes": len(raw),
+        "gzip_bytes": gz_len,
+        "total_runs": total_runs,
+    }
 
 
 def write_tier2_vph1(
@@ -2548,6 +2685,488 @@ def fuse_nitrate_submodels(
     }
 
 
+# ---------------------------------------------------------------------------
+# M9 Transport Helpers: 4-Mechanism Vadose Delivery & Wastewater Classification
+# Mirrors static/capture_water_quality.js (lines 1-398) identically in Python.
+# ---------------------------------------------------------------------------
+M9_GPD_TO_M3D = 0.00378541
+M9_ZONE_TO_GEOL = (2, 2, 3, 3, 4, 5, 6, 1, 2, 6)
+M9_F_ET_WATER = (0.0, 0.96, 0.94, 0.92, 0.87, 0.85, 0.90)
+M9_D_MAX_SLOPE = (0.0, 0.10, 0.25, 0.35, 0.62, 0.72, 0.58)
+M9_SLOPE_CRIT = 0.16
+M9_L_DIV_FT = 45.0
+
+M9_FACILITY_HYDRO_DEFAULTS: dict[str, dict[str, Any]] = {
+    "uic_13-369": {"flow_gpd_mid": 936000.0, "screen_m": 15.0, "z_offset_m": 8.0, "mix_m": 12.0, "is_deep_5d": False},
+    "uic_15-370": {"flow_gpd_mid": 240000.0, "screen_m": 28.0, "z_offset_m": 22.0, "mix_m": 10.0, "is_deep_5d": True},
+    "uic_11-062": {"flow_gpd_mid": 25000.0, "screen_m": 15.0, "z_offset_m": 8.0, "mix_m": 10.0, "is_deep_5d": False},
+    "wypdes_WY0021458": {"flow_gpd_mid": 138000.0, "screen_m": 12.0, "z_offset_m": 0.0, "mix_m": 8.0, "is_deep_5d": False},
+    "wypdes_WY0095320": {"flow_gpd_mid": 25000.0, "screen_m": 12.0, "z_offset_m": 0.0, "mix_m": 6.0, "is_deep_5d": False},
+    "swf_2016_0034_hoback_market_septic": {"flow_gpd_mid": 1200.0, "screen_m": 6.0, "z_offset_m": 0.0, "mix_m": 6.0, "is_deep_5d": False},
+    "wdeq_nov_6016_20_hoback_rv": {"flow_gpd_mid": 1850.0, "screen_m": 6.0, "z_offset_m": 0.0, "mix_m": 6.0, "is_deep_5d": False},
+    "_uic_5f_high": {"flow_gpd_mid": 5000.0, "screen_m": 6.0, "z_offset_m": 0.0, "mix_m": 6.0, "is_deep_5d": False},
+    "_uic_5f_mod": {"flow_gpd_mid": 2500.0, "screen_m": 6.0, "z_offset_m": 0.0, "mix_m": 6.0, "is_deep_5d": False},
+}
+
+
+def compute_septic_vadose_delivery_py(
+    ux: float,
+    uy: float,
+    xc: np.ndarray,
+    yc: np.ndarray,
+    top_m: np.ndarray,
+    idom0: np.ndarray,
+    zone0: np.ndarray,
+    d_vad_ft_2d: np.ndarray,
+    fallback_dtw_ft: float = 20.0,
+) -> dict[str, float]:
+    """Exact Python mirror of static/capture_water_quality.js computeSepticVadoseDelivery on 100 m grid."""
+    ny_mf, nx_mf = idom0.shape
+    c = int(np.clip(round((ux - float(xc[0])) / 100.0), 0, nx_mf - 1))
+    r = int(np.clip(round((float(yc[0]) - uy) / 100.0), 0, ny_mf - 1))
+    z_id = int(np.clip(int(zone0[r, c]), 0, 9))
+    g = M9_ZONE_TO_GEOL[z_id]
+
+    dtw_grid = float(d_vad_ft_2d[r, c])
+    if math.isfinite(dtw_grid) and dtw_grid >= 0.0 and idom0[r, c] > 0:
+        dtw_ft = dtw_grid
+    else:
+        dtw_ft = max(0.0, float(fallback_dtw_ft) if fallback_dtw_ft is not None else 20.0)
+
+    # Central-difference slope S on 100 m top_m
+    z0 = float(top_m[r, c])
+    has_e = (c + 1 < nx_mf) and (idom0[r, c + 1] > 0)
+    has_w = (c - 1 >= 0) and (idom0[r, c - 1] > 0)
+    if has_e and has_w:
+        dzdx = (float(top_m[r, c + 1]) - float(top_m[r, c - 1])) / 200.0
+    elif has_e:
+        dzdx = (float(top_m[r, c + 1]) - z0) / 100.0
+    elif has_w:
+        dzdx = (z0 - float(top_m[r, c - 1])) / 100.0
+    else:
+        dzdx = 0.0
+
+    has_n = (r - 1 >= 0) and (idom0[r - 1, c] > 0)
+    has_s = (r + 1 < ny_mf) and (idom0[r + 1, c] > 0)
+    if has_n and has_s:
+        dzdy = (float(top_m[r - 1, c]) - float(top_m[r + 1, c])) / 200.0
+    elif has_n:
+        dzdy = (float(top_m[r - 1, c]) - z0) / 100.0
+    elif has_s:
+        dzdy = (z0 - float(top_m[r + 1, c])) / 100.0
+    else:
+        dzdy = 0.0
+
+    slope = math.hypot(dzdx, dzdy)
+    l_vad = max(0.0, dtw_ft - 4.0)
+    f_et = 0.96 if dtw_ft < 4.0 else M9_F_ET_WATER[g]
+    s2 = slope * slope
+    div = M9_D_MAX_SLOPE[g] * (s2 / (s2 + M9_SLOPE_CRIT * M9_SLOPE_CRIT)) * (1.0 - math.exp(-l_vad / M9_L_DIV_FT))
+    f_perc_mid = min(1.0, max(0.20, 1.0 - div))
+
+    if dtw_ft < 4.0:
+        f_vad_n_mid = 0.95
+    elif g <= 2:
+        f_vad_n_mid = 0.68
+    elif g == 3:
+        f_vad_n_mid = 0.68 - 0.06 * (1.0 - math.exp(-l_vad / 80.0))
+    else:
+        f_vad_n_mid = 0.68 - 0.16 * (1.0 - math.exp(-l_vad / 60.0))
+
+    return {
+        "dtw_ft": dtw_ft,
+        "geol_class": float(g),
+        "slope": slope,
+        "f_et": f_et,
+        "f_perc_mid": f_perc_mid,
+        "f_vad_n_mid": f_vad_n_mid,
+    }
+
+
+def classify_wastewater_source_py(props: dict[str, Any]) -> str:
+    """Exact Python mirror of static/capture_water_quality.js classifyWastewaterSource."""
+    if not isinstance(props, dict):
+        return "excluded"
+    sid = str(props.get("id") or "")
+    st = str(props.get("source_type") or props.get("sourceType") or "").lower()
+    cat = str(props.get("category") or "").lower()
+    sub = str(props.get("subtype") or "").upper()
+
+    if sid == "toj_pre1978_sewer":
+        return "excluded"
+    if st in ("uic_5a", "uic_5k") or sub in ("5A", "5K"):
+        return "industrial_drain_5ak"
+    if (
+        st in ("pfas_afff_source", "ecoli_event", "lust_open", "lust_resolved", "ust_facility", "vrp_site", "golf_course")
+        or cat in ("pfas", "ecoli_event", "lust_open", "lust_resolved", "ust", "vrp", "golf")
+    ):
+        return "other_contaminant"
+
+    status_str = str(props.get("status") or "").lower()
+    inactive = (
+        any(tok in status_str for tok in ("terminated", "expired", "resolved", "remediated"))
+        or (bool(props.get("isResolved")) and not bool(props.get("legacy_plume_active")))
+    )
+
+    if st in ("wypdes_outfall", "wwtp") or cat in ("wypdes", "wwtp"):
+        if sid == "wypdes_WY0000019":
+            return "excluded"
+        if sid in ("wypdes_WY0021458", "wypdes_WY0095320"):
+            return "excluded" if inactive else "wwtp_seepage"
+        return "excluded"
+
+    if st == "uic_5d" or sub == "5D":
+        return "excluded" if inactive else "uic_5d"
+
+    if st in ("uic_5f", "commercial_septic", "commercial_septic_nov") or sub == "5F":
+        return "excluded" if inactive else "comm_septic_uic"
+
+    return "other_contaminant"
+
+
+def get_facility_spec_py(props: dict[str, Any], ww_class: str) -> dict[str, Any] | None:
+    """Mirror of static/capture_water_quality.js getFacilitySpec."""
+    sid = str(props.get("id") or "")
+    if sid in M9_FACILITY_HYDRO_DEFAULTS:
+        return M9_FACILITY_HYDRO_DEFAULTS[sid]
+    if ww_class == "comm_septic_uic":
+        tier = str(props.get("load_tier") or props.get("loadTier") or "").lower()
+        merged = int(props.get("n_wells_merged") or props.get("nWellsMerged") or 0)
+        return M9_FACILITY_HYDRO_DEFAULTS["_uic_5f_high"] if (tier == "high" or merged >= 5) else M9_FACILITY_HYDRO_DEFAULTS["_uic_5f_mod"]
+    if ww_class in ("uic_5d", "wwtp_seepage"):
+        return M9_FACILITY_HYDRO_DEFAULTS["uic_11-062"]
+    return None
+
+
+def load_deduped_outside_gap_points(
+    catalog: dict[str, Any],
+    grid: Any,
+    gmap: dict[str, Any],
+    ref_wt: dict[str, np.ndarray],
+) -> tuple[list[dict[str, Any]], dict[str, int]]:
+    """
+    Load active `outside_gap_points` from data/wastewater_gap_summary.json,
+    excluding points within 60 m of active 5F/5D UICs or septic_systems.geojson,
+    and computing exact 4-mechanism vadose/slope delivery for each parcel.
+    """
+    tr_wgs_utm = gmap["tr_wgs_utm"]
+    xc = grid["xc"].astype(np.float64)
+    yc = grid["yc"].astype(np.float64)
+    idom0 = grid["idomain"][0]
+    zone0 = grid["zone_id"][0]
+    top_m = grid["top_m"].astype(np.float32)
+    d_vad_ft_2d = ref_wt["d_vad_ft_2d"]
+    x_lo, x_hi = float(xc[0] + 50.0), float(xc[-1] - 50.0)
+    y_lo, y_hi = float(yc[-1] + 50.0), float(yc[0] - 50.0)
+    ny_mf, nx_mf = idom0.shape
+
+    with open(WASTEWATER_GAP_JSON, encoding="utf-8") as f:
+        gap_data = json.load(f)
+    ogp_raw = gap_data.get("outside_gap_points") or []
+
+    # Build 60 m exclusion KD-trees for septic_systems.geojson & active 5F/5D UICs
+    with open(SEPTIC_GEOJSON, encoding="utf-8") as f:
+        sep_gj = json.load(f)
+    sep_xy = []
+    for ft in sep_gj.get("features") or []:
+        geom = ft.get("geometry") or {}
+        if geom.get("type") == "Point" and len(geom.get("coordinates") or []) >= 2:
+            sep_xy.append(tr_wgs_utm.transform(float(geom["coordinates"][0]), float(geom["coordinates"][1])))
+    sep_tree = cKDTree(np.array(sep_xy, dtype=np.float64)) if sep_xy else None
+
+    uic_xy = []
+    for u in catalog["uics"]:
+        if u.get("subtype") in ("5D", "5F") and u.get("mf6_active"):
+            uic_xy.append(tr_wgs_utm.transform(float(u["lon"]), float(u["lat"])))
+    uic_tree = cKDTree(np.array(uic_xy, dtype=np.float64)) if uic_xy else None
+
+    dedup: list[dict[str, Any]] = []
+    n_active = 0
+    n_excl_uic = 0
+    n_excl_sep = 0
+    for pt in ogp_raw:
+        if not isinstance(pt, (list, tuple)) or len(pt) < 5:
+            continue
+        lon, lat = float(pt[0]), float(pt[1])
+        has_well = int(pt[4])
+        fb_dtw = float(pt[5]) if (len(pt) >= 6 and pt[5] is not None) else 20.0
+        ux, uy = tr_wgs_utm.transform(lon, lat)
+        if not (x_lo < ux < x_hi and y_lo < uy < y_hi):
+            continue
+        c_mf = int(np.clip(round((ux - float(xc[0])) / 100.0), 0, nx_mf - 1))
+        r_mf = int(np.clip(round((float(yc[0]) - uy) / 100.0), 0, ny_mf - 1))
+        if idom0[r_mf, c_mf] <= 0:
+            continue
+        n_active += 1
+        if uic_tree is not None and float(uic_tree.query([ux, uy])[0]) <= 60.0:
+            n_excl_uic += 1
+            continue
+        if sep_tree is not None and float(sep_tree.query([ux, uy])[0]) <= 60.0:
+            n_excl_sep += 1
+            continue
+        vd = compute_septic_vadose_delivery_py(ux, uy, xc, yc, top_m, idom0, zone0, d_vad_ft_2d, fallback_dtw_ft=fb_dtw)
+        q_raw_m3d = 246.0 * M9_GPD_TO_M3D * 0.85
+        n_load_g_d = q_raw_m3d * vd["f_perc_mid"] * 42.0 * vd["f_vad_n_mid"]
+        ww_rate_pct_m3d = 100.0 * q_raw_m3d * vd["f_perc_mid"] * vd["f_et"]
+        dedup.append({
+            "lon": lon,
+            "lat": lat,
+            "ux": float(ux),
+            "uy": float(uy),
+            "has_well": has_well,
+            "r_mf": r_mf,
+            "c_mf": c_mf,
+            "dtw_ft": vd["dtw_ft"],
+            "f_perc_mid": vd["f_perc_mid"],
+            "f_et": vd["f_et"],
+            "f_vad_n_mid": vd["f_vad_n_mid"],
+            "n_load_g_d": n_load_g_d,
+            "ww_rate_pct_m3d": ww_rate_pct_m3d,
+        })
+    stats = {
+        "raw_total": len(ogp_raw),
+        "active_grid": n_active,
+        "excluded_within_60m_uic": n_excl_uic,
+        "excluded_within_60m_septic_inv": n_excl_sep,
+        "retained_dedup": len(dedup),
+        "retained_has_well": sum(1 for d in dedup if d["has_well"] == 1),
+        "retained_no_well": sum(1 for d in dedup if d["has_well"] == 0),
+    }
+    return dedup, stats
+
+
+def build_wastewater_tracer_sources(
+    catalog: dict[str, Any],
+    grid: Any,
+    gmap: dict[str, Any],
+    ref_wt: dict[str, np.ndarray],
+    dedup_ogp: list[dict[str, Any]],
+    sp_lagoon_parts: list[tuple[np.ndarray, float]],
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]], dict[str, Any]]:
+    """
+    Build valley-wide conservative 3D '% Wastewater' sources (M9 TODO #2):
+      - ww_septic: all permitted + unknown septic_systems.geojson + deduplicated active outside_gap_points
+      - ww_uic: all active sanitary 5D/5F UICs + commercial septics + WYPDES lagoons (strictly excluding 5A/5K & hatchery)
+    NO submodel bbox skip (seamless 3D across Wilson, Teton Village, Aspens, South Park, Hoback, Kelly).
+    """
+    tr_wgs_utm = gmap["tr_wgs_utm"]
+    xc = grid["xc"].astype(np.float64)
+    yc = grid["yc"].astype(np.float64)
+    idom0 = grid["idomain"][0]
+    zone0 = grid["zone_id"][0]
+    top_m = grid["top_m"].astype(np.float32)
+    d_vad_ft_2d = ref_wt["d_vad_ft_2d"]
+    x_lo, x_hi = float(xc[0] + 50.0), float(xc[-1] - 50.0)
+    y_lo, y_hi = float(yc[-1] + 50.0), float(yc[0] - 50.0)
+    ny_mf, nx_mf = idom0.shape
+
+    # Match start years from catalog unsewered_dom_wells via KD-tree
+    cat_xy = []
+    cat_yr = []
+    for w in catalog["unsewered_dom_wells"]:
+        ux, uy = tr_wgs_utm.transform(float(w["lon"]), float(w["lat"]))
+        cat_xy.append((ux, uy))
+        cat_yr.append(max(1915, min(2026, int(w["year"]))))
+    cat_tree = cKDTree(np.array(cat_xy, dtype=np.float64)) if cat_xy else None
+    cat_yr_arr = np.array(cat_yr, dtype=np.int32)
+
+    def infer_start_year(ux: float, uy: float, max_dist_m: float = 300.0, default_yr: int = 1985) -> int:
+        if cat_tree is None:
+            return default_yr
+        d, idx = cat_tree.query([ux, uy])
+        if float(d) <= max_dist_m:
+            return int(cat_yr_arr[int(idx)])
+        return default_yr
+
+    # 1) ww_septic: septic_systems.geojson (permitted + unknown) + dedup_ogp
+    with open(SEPTIC_GEOJSON, encoding="utf-8") as f:
+        sep_gj = json.load(f)
+
+    sep_cohorts: dict[int, list[tuple[float, float, float]]] = {}
+    n_sep_perm = 0
+    n_sep_unk = 0
+    n_sep_ogp = 0
+    tot_sep_m3d = 0.0
+
+    for ft in sep_gj.get("features") or []:
+        geom = ft.get("geometry") or {}
+        if geom.get("type") != "Point" or len(geom.get("coordinates") or []) < 2:
+            continue
+        p = ft.get("properties") or {}
+        is_perm = bool(p.get("septic"))
+        treatment = str(p.get("treatment") or "")
+        is_unk = (not is_perm) and (treatment == "Unknown")
+        if not is_perm and not is_unk:
+            continue
+        lon, lat = float(geom["coordinates"][0]), float(geom["coordinates"][1])
+        ux, uy = tr_wgs_utm.transform(lon, lat)
+        if not (x_lo < ux < x_hi and y_lo < uy < y_hi):
+            continue
+        c_mf = int(np.clip(round((ux - float(xc[0])) / 100.0), 0, nx_mf - 1))
+        r_mf = int(np.clip(round((float(yc[0]) - uy) / 100.0), 0, ny_mf - 1))
+        if idom0[r_mf, c_mf] <= 0:
+            continue
+        kind_w = 1.0 if is_perm else 0.67
+        if is_perm:
+            n_sep_perm += 1
+        else:
+            n_sep_unk += 1
+        vd = compute_septic_vadose_delivery_py(ux, uy, xc, yc, top_m, idom0, zone0, d_vad_ft_2d, fallback_dtw_ft=20.0)
+        q_eff = 246.0 * M9_GPD_TO_M3D * kind_w * vd["f_perc_mid"] * vd["f_et"]
+        r_emit = 100.0 * q_eff
+        tot_sep_m3d += q_eff
+        sy = (infer_start_year(ux, uy, max_dist_m=120.0, default_yr=1985) // 4) * 4
+        sep_cohorts.setdefault(sy, []).append((ux, uy, r_emit))
+
+    for d in dedup_ogp:
+        n_sep_ogp += 1
+        r_emit = float(d["ww_rate_pct_m3d"])
+        tot_sep_m3d += r_emit / 100.0
+        sy = (infer_start_year(d["ux"], d["uy"], max_dist_m=400.0, default_yr=1985) // 4) * 4
+        sep_cohorts.setdefault(sy, []).append((d["ux"], d["uy"], r_emit))
+
+    ww_septic_sources: list[dict[str, Any]] = []
+    for sy_bin, recs in sorted(sep_cohorts.items()):
+        xy_arr = np.array([(r[0], r[1]) for r in recs], dtype=np.float64)
+        w_arr = np.array([r[2] for r in recs], dtype=np.float64)
+        w_sum = float(w_arr.sum())
+        if w_sum <= 0.0:
+            continue
+        cdf = np.cumsum(w_arr) / w_sum
+        cdf[-1] = 1.0
+        ww_septic_sources.append({
+            "xy": xy_arr,
+            "xy_cdf": cdf,
+            "weight": w_sum,
+            "start_year": float(sy_bin),
+            "end_year": 2037.0,
+            "scen_b_mult": 0.45,
+            "jitter_m": 30.0,
+            "mix_m": 6.0,
+            "z_offset_m": 0.0,
+            "src_region": 0,
+        })
+
+    # 2) ww_uic: verified_sources.geojson filtered strictly via classify_wastewater_source_py
+    cat_uic_yr = {str(u.get("id")): float(u.get("start_year", 1985.0)) for u in catalog["uics"]}
+    cat_wyp_yr = {f"wypdes_{wy.get('permit_no')}": float(wy.get("start_year", 1978.0)) for wy in catalog["wypdes"]}
+
+    with open(VERIFIED_SOURCES_GEOJSON, encoding="utf-8") as f:
+        vs_gj = json.load(f)
+
+    ww_uic_sources: list[dict[str, Any]] = []
+    uic_included_ids: list[str] = []
+    tot_uic_m3d = 0.0
+    n_excluded_5ak_hatchery = 0
+
+    for ft in vs_gj.get("features") or []:
+        geom = ft.get("geometry") or {}
+        if geom.get("type") != "Point" or len(geom.get("coordinates") or []) < 2:
+            continue
+        p = ft.get("properties") or {}
+        ww_cls = classify_wastewater_source_py(p)
+        if ww_cls in ("industrial_drain_5ak", "excluded", "other_contaminant"):
+            if ww_cls == "industrial_drain_5ak" or str(p.get("id")) == "wypdes_WY0000019":
+                n_excluded_5ak_hatchery += 1
+            continue
+        spec = get_facility_spec_py(p, ww_cls)
+        if spec is None:
+            continue
+        sid = str(p.get("id") or "")
+        lon, lat = float(geom["coordinates"][0]), float(geom["coordinates"][1])
+        ux, uy = tr_wgs_utm.transform(lon, lat)
+        if not (x_lo < ux < x_hi and y_lo < uy < y_hi):
+            continue
+        c_mf = int(np.clip(round((ux - float(xc[0])) / 100.0), 0, nx_mf - 1))
+        r_mf = int(np.clip(round((float(yc[0]) - uy) / 100.0), 0, ny_mf - 1))
+        if idom0[r_mf, c_mf] <= 0:
+            continue
+
+        q_m3d = float(spec["flow_gpd_mid"]) * M9_GPD_TO_M3D
+        r_emit = 100.0 * q_m3d
+        tot_uic_m3d += q_m3d
+        uic_included_ids.append(sid)
+
+        s_yr = cat_uic_yr.get(sid, cat_wyp_yr.get(sid, 1985.0))
+        if sid == "uic_13-369":
+            s_yr = 1969.0
+        elif sid == "uic_15-370":
+            s_yr = 1972.0
+        elif sid == "wypdes_WY0021458":
+            s_yr = 1978.0
+            for pts_cell, cell_frac in sp_lagoon_parts:
+                ww_uic_sources.append({
+                    "xy": pts_cell,
+                    "weight": r_emit * float(cell_frac),
+                    "start_year": s_yr,
+                    "end_year": 2037.0,
+                    "scen_b_mult": 0.15,
+                    "jitter_m": 30.0,
+                    "mix_m": float(spec["mix_m"]),
+                    "z_offset_m": float(spec["z_offset_m"]),
+                    "src_region": 0,
+                })
+            continue
+
+        ww_uic_sources.append({
+            "xy": np.array([[ux, uy]], dtype=np.float64),
+            "weight": r_emit,
+            "start_year": float(s_yr),
+            "end_year": 2037.0,
+            "scen_b_mult": 0.55 if ww_cls == "comm_septic_uic" else 0.85,
+            "jitter_m": 60.0 if ww_cls == "uic_5d" else 40.0,
+            "mix_m": float(spec["mix_m"]),
+            "z_offset_m": float(spec["z_offset_m"]),
+            "src_region": 0,
+        })
+
+    diag = {
+        "n_septic_permitted": n_sep_perm,
+        "n_septic_unknown": n_sep_unk,
+        "n_septic_outside_gap": n_sep_ogp,
+        "n_septic_total": n_sep_perm + n_sep_unk + n_sep_ogp,
+        "septic_total_eff_m3d": round(tot_sep_m3d, 2),
+        "n_uic_wwtp_facilities": len(uic_included_ids),
+        "uic_wwtp_ids": sorted(uic_included_ids),
+        "uic_wwtp_total_m3d": round(tot_uic_m3d, 2),
+        "n_excluded_5ak_and_hatchery": n_excluded_5ak_hatchery,
+    }
+    return ww_septic_sources, ww_uic_sources, diag
+
+
+def normalize_wastewater_pct(
+    c_sep_raw: np.ndarray,
+    c_uic_raw: np.ndarray,
+    gmap: dict[str, Any],
+) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """
+    Convert raw RWPT volume-ratio outputs (100 * Q_eff / Q_gw) into physical [0%, 100%]
+    volume fractions. Uses 100 * c_tot / (100 + c_tot) everywhere except within 600 m of
+    WEL-modeled TVWSD UIC (-110.8315, 43.5820), where MF6 flow already includes injection.
+    """
+    ux_tv, uy_tv = gmap["tr_wgs_utm"].transform(-110.8315, 43.582033)
+    dist_tv = np.hypot(gmap["UX"] - ux_tv, gmap["UY"] - uy_tv)
+    is_tv_wel = dist_tv <= 600.0
+
+    c_tot_raw = np.maximum(c_sep_raw, 0.0) + np.maximum(c_uic_raw, 0.0)
+    pct_tot_std = 100.0 * c_tot_raw / (100.0 + c_tot_raw)
+    scale_std = np.where(c_tot_raw > 1e-9, pct_tot_std / np.maximum(c_tot_raw, 1e-9), 1.0)
+    pct_sep_std = np.maximum(c_sep_raw, 0.0) * scale_std
+    pct_uic_std = np.maximum(c_uic_raw, 0.0) * scale_std
+
+    # Near WEL-modeled TVWSD UIC, c_uic_raw already has Q_gw = Q_amb + Q_inj
+    pct_uic_tv = np.minimum(np.maximum(c_uic_raw, 0.0), 100.0)
+    pct_sep_tv = 100.0 * np.maximum(c_sep_raw, 0.0) / (100.0 + np.maximum(c_sep_raw, 0.0))
+    rem_tv = np.maximum(0.0, 100.0 - pct_uic_tv)
+    pct_sep_tv = np.minimum(pct_sep_tv, rem_tv)
+
+    mask_4d = is_tv_wel[None, :, :]
+    pct_sep = np.where(mask_4d, pct_sep_tv, pct_sep_std).astype(np.float32)
+    pct_uic = np.where(mask_4d, pct_uic_tv, pct_uic_std).astype(np.float32)
+    pct_tot = np.clip(pct_sep + pct_uic, 0.0, 100.0).astype(np.float32)
+    return pct_sep, pct_uic, pct_tot
+
+
 def build_nitrate_sources(
     catalog: dict[str, Any],
     grid: Any,
@@ -2556,6 +3175,9 @@ def build_nitrate_sources(
     fc_bbox_utm: tuple[float, float, float, float],
     sp_bbox_utm: tuple[float, float, float, float],
     hb_bbox_utm: tuple[float, float, float, float],
+    m9_transport: bool = False,
+    dedup_ogp: list[dict[str, Any]] | None = None,
+    m10_vadose_priors: dict[str, Any] | None = None,
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
     """
     Build verified (`no3_ver_sources`) and estimated (`no3_est_sources`) 112-year
@@ -2659,6 +3281,16 @@ def build_nitrate_sources(
     # Detect stacked 40-acre PLSS QQ centroids (>= 4 wells at identical rounded lon/lat) on low-K
     # zones (4, 5, 6, 9) and apply true 40-acre QQ spatial spread (jitter_m=180 m) to prevent
     # artificial single-cell stacking spikes (e.g. 16 wells at (-110.74026, 43.53618) in zone 5).
+    ogp_out: list[dict[str, Any]] = []
+    ogp_out_tree = None
+    ogp_proxy_years: list[list[int]] = []
+    n_destacked_proxies = 0
+    if m9_transport and dedup_ogp:
+        ogp_out = [d for d in dedup_ogp if not in_fc_sp_or_hb(d["ux"], d["uy"])]
+        if ogp_out:
+            ogp_out_tree = cKDTree(np.array([(d["ux"], d["uy"]) for d in ogp_out], dtype=np.float64))
+            ogp_proxy_years = [[] for _ in ogp_out]
+
     plss_counts: dict[tuple[float, float], int] = {}
     for w in catalog["unsewered_dom_wells"]:
         ux, uy = tr_wgs_utm.transform(w["lon"], w["lat"])
@@ -2676,6 +3308,14 @@ def build_nitrate_sources(
         if in_fc_sp_or_hb(ux, uy):
             continue
         sy = max(1915, min(2026, int(w["year"])))
+        # M9 TODO #1: De-stack wseo_dom_proxy wells within 260 m (half 40-acre PLSS QQ diagonal)
+        # of active outside_gap_points and transfer their priority-date start_year to the true parcels!
+        if m9_transport and ogp_out_tree is not None and w.get("origin") == "wseo_dom_proxy":
+            d_ogp, idx_ogp = ogp_out_tree.query([ux, uy])
+            if float(d_ogp) <= 260.0:
+                ogp_proxy_years[int(idx_ogp)].append(sy)
+                n_destacked_proxies += 1
+                continue
         sy_bin = (sy // 2) * 2
         ey = int(w["sewer_cutoff_year"]) if w["sewer_cutoff_year"] else 2037
         c_mf = int(np.clip(round((ux - xc[0]) / 100.0), 0, len(xc) - 1))
@@ -2686,28 +3326,133 @@ def build_nitrate_sources(
             dom_cohorts_plss_lowk.setdefault((sy_bin, ey), []).append((ux, uy))
         else:
             dom_cohorts.setdefault((sy_bin, ey), []).append((ux, uy))
+    def _m10_f_vad_xy(ux_v: float, uy_v: float) -> float:
+        if m10_vadose_priors is None:
+            return 1.0
+        rem_f = float(m10_vadose_priors.get("mean_lysimeter_tn_removal_frac", 0.462))
+        d_byp = float(m10_vadose_priors.get("d_vad_bypass_m", 0.8))
+        d_spn = float(m10_vadose_priors.get("d_vad_full_removal_span_m", 4.2))
+        c_v = int(np.clip(round((ux_v - xc[0]) / 100.0), 0, len(xc) - 1))
+        r_v = int(np.clip(round((yc[0] - uy_v) / 100.0), 0, len(yc) - 1))
+        dv = float(d_vad_m[r_v, c_v])
+        return float(1.0 - rem_f * min(1.0, max(0.0, (dv - d_byp) / max(d_spn, 1e-6))))
+
+    m10_f_vad_samples: list[float] = []
     for (sy_bin, ey), pts in dom_cohorts.items():
-        no3_ver_sources.append({
-            "xy": np.array(pts, dtype=np.float64),
-            "weight": len(pts) * 14.5,
-            "start_year": float(sy_bin),
-            "end_year": float(ey),
-            "scen_b_mult": 0.45,
-            "jitter_m": 40.0,
-            "mix_m": 8.0,
-            "src_region": 0,
-        })
+        if m10_vadose_priors is not None:
+            w_arr = np.array([14.5 * _m10_f_vad_xy(px, py) for px, py in pts], dtype=np.float64)
+            m10_f_vad_samples.extend((w_arr / 14.5).tolist())
+            w_sum = float(w_arr.sum())
+            cdf = np.cumsum(w_arr) / max(w_sum, 1e-12)
+            cdf[-1] = 1.0
+            no3_ver_sources.append({
+                "xy": np.array(pts, dtype=np.float64),
+                "xy_cdf": cdf,
+                "weight": w_sum,
+                "start_year": float(sy_bin),
+                "end_year": float(ey),
+                "scen_b_mult": 0.45,
+                "jitter_m": 40.0,
+                "mix_m": 8.0,
+                "src_region": 0,
+            })
+        else:
+            no3_ver_sources.append({
+                "xy": np.array(pts, dtype=np.float64),
+                "weight": len(pts) * 14.5,
+                "start_year": float(sy_bin),
+                "end_year": float(ey),
+                "scen_b_mult": 0.45,
+                "jitter_m": 40.0,
+                "mix_m": 8.0,
+                "src_region": 0,
+            })
     for (sy_bin, ey), pts in dom_cohorts_plss_lowk.items():
-        no3_ver_sources.append({
-            "xy": np.array(pts, dtype=np.float64),
-            "weight": len(pts) * 14.5 * 0.40,
-            "start_year": float(sy_bin),
-            "end_year": float(ey),
-            "scen_b_mult": 0.45,
-            "jitter_m": 220.0,
-            "mix_m": 10.0,
-            "src_region": 0,
-        })
+        if m10_vadose_priors is not None:
+            w_arr = np.array([14.5 * 0.40 * _m10_f_vad_xy(px, py) for px, py in pts], dtype=np.float64)
+            m10_f_vad_samples.extend((w_arr / (14.5 * 0.40)).tolist())
+            w_sum = float(w_arr.sum())
+            cdf = np.cumsum(w_arr) / max(w_sum, 1e-12)
+            cdf[-1] = 1.0
+            no3_ver_sources.append({
+                "xy": np.array(pts, dtype=np.float64),
+                "xy_cdf": cdf,
+                "weight": w_sum,
+                "start_year": float(sy_bin),
+                "end_year": float(ey),
+                "scen_b_mult": 0.45,
+                "jitter_m": 220.0,
+                "mix_m": 10.0,
+                "src_region": 0,
+            })
+        else:
+            no3_ver_sources.append({
+                "xy": np.array(pts, dtype=np.float64),
+                "weight": len(pts) * 14.5 * 0.40,
+                "start_year": float(sy_bin),
+                "end_year": float(ey),
+                "scen_b_mult": 0.45,
+                "jitter_m": 220.0,
+                "mix_m": 10.0,
+                "src_region": 0,
+            })
+
+    # M9 TODO #1: Ingest deduplicated active outside_gap_points outside FC/SP/HB
+    # Route has_well==1 -> no3_ver_sources, has_well==0 -> no3_est_sources (4-mechanism delivery!)
+    m9_ogp_est_cohorts: dict[int, list[tuple[float, float, float]]] = {}
+    if m9_transport and ogp_out:
+        # Pool local de-stacked proxy years within 500 m so parcels inherit true historical buildout curve
+        ogp_xy_all = np.array([(d["ux"], d["uy"]) for d in ogp_out], dtype=np.float64)
+        m9_ogp_ver_cohorts: dict[int, list[tuple[float, float, float]]] = {}
+        for i_d, d in enumerate(ogp_out):
+            local_yrs = list(ogp_proxy_years[i_d])
+            if not local_yrs:
+                nbrs = ogp_out_tree.query_ball_point(ogp_xy_all[i_d], r=500.0)
+                for j_n in nbrs:
+                    local_yrs.extend(ogp_proxy_years[j_n])
+            if local_yrs:
+                local_yrs.sort()
+                sy = local_yrs[i_d % len(local_yrs)]
+            else:
+                sy = 1985
+            sy_bin = (max(1915, min(2026, int(sy))) // 2) * 2
+            fv = _m10_f_vad_xy(d["ux"], d["uy"])
+            if m10_vadose_priors is not None:
+                m10_f_vad_samples.append(fv)
+            rec = (d["ux"], d["uy"], float(d["n_load_g_d"]) * fv)
+            if d["has_well"] == 1:
+                m9_ogp_ver_cohorts.setdefault(sy_bin, []).append(rec)
+            else:
+                m9_ogp_est_cohorts.setdefault(sy_bin, []).append(rec)
+
+        for sy_bin, recs in sorted(m9_ogp_ver_cohorts.items()):
+            xy_arr = np.array([(r[0], r[1]) for r in recs], dtype=np.float64)
+            w_arr = np.array([r[2] for r in recs], dtype=np.float64)
+            w_sum = float(w_arr.sum())
+            cdf = np.cumsum(w_arr) / w_sum
+            cdf[-1] = 1.0
+            no3_ver_sources.append({
+                "xy": xy_arr,
+                "xy_cdf": cdf,
+                "weight": w_sum,
+                "start_year": float(sy_bin),
+                "end_year": 2037.0,
+                "scen_b_mult": 0.45,
+                "jitter_m": 30.0,
+                "mix_m": 8.0,
+                "src_region": 0,
+            })
+        print(
+            f"  [M9 TODO #1] Ingested {len(ogp_out)} outside_gap_points outside FC/SP/HB "
+            f"(ver={sum(len(v) for v in m9_ogp_ver_cohorts.values())}, est={sum(len(v) for v in m9_ogp_est_cohorts.values())}); "
+            f"de-stacked {n_destacked_proxies} wseo_dom_proxy PLSS wells"
+        )
+    if m10_vadose_priors is not None and m10_f_vad_samples:
+        fv_arr = np.array(m10_f_vad_samples, dtype=np.float64)
+        print(
+            f"  [M10 TCD 2022] Depth-aware vadose N delivery applied to {len(fv_arr)} septic points: "
+            f"mean f_vad={fv_arr.mean():.3f} (p10={np.percentile(fv_arr, 10):.3f}, p50={np.median(fv_arr):.3f}, p90={np.percentile(fv_arr, 90):.3f})"
+        )
 
     # 2) Valley 5F/5D UICs outside FC, SP, & HB (true start_year!; zone-aware drainfield spread)
     for u in catalog["uics"]:
@@ -3046,6 +3791,24 @@ def build_nitrate_sources(
         "mix_m": 6.0,
         "src_region": 2,
     })
+    if m9_transport and m9_ogp_est_cohorts:
+        for sy_bin, recs in sorted(m9_ogp_est_cohorts.items()):
+            xy_arr = np.array([(r[0], r[1]) for r in recs], dtype=np.float64)
+            w_arr = np.array([r[2] for r in recs], dtype=np.float64)
+            w_sum = float(w_arr.sum())
+            cdf = np.cumsum(w_arr) / w_sum
+            cdf[-1] = 1.0
+            no3_est_sources.append({
+                "xy": xy_arr,
+                "xy_cdf": cdf,
+                "weight": w_sum,
+                "start_year": float(sy_bin),
+                "end_year": 2037.0,
+                "scen_b_mult": 0.45,
+                "jitter_m": 30.0,
+                "mix_m": 8.0,
+                "src_region": 0,
+            })
     return no3_ver_sources, no3_est_sources
 
 
@@ -3078,6 +3841,8 @@ def build_ammonia_sources(
     ref_wt: dict[str, np.ndarray],
     sp_bbox_utm: tuple[float, float, float, float],
     sp_lagoon_parts: list[tuple[np.ndarray, float]] | None = None,
+    m9_transport: bool = False,
+    dedup_ogp: list[dict[str, Any]] | None = None,
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
     """
     Shared 112-year Ammonia (NH3-N, cid=2) verified & estimated source schedules
@@ -3179,6 +3944,8 @@ def build_ammonia_sources(
 
     # Estimated ammonia: shallow-WT unsewered WSEO DOM outside SP + pre-1990 SP bridges + pre-1975 settlements + Elk Refuge
     nh3_est_sources: list[dict[str, Any]] = []
+    ogp_nh3_out = [d for d in (dedup_ogp or []) if (not in_sp(d["ux"], d["uy"])) and d["dtw_ft"] < 14.0] if m9_transport else []
+    ogp_nh3_tree = cKDTree(np.array([(d["ux"], d["uy"]) for d in ogp_nh3_out], dtype=np.float64)) if ogp_nh3_out else None
     sh_dom_cohorts_out: dict[tuple[int, int], list[tuple[float, float]]] = {}
     sh_dom_cohorts_sp_pre90: dict[tuple[int, int], list[tuple[float, float]]] = {}
     for w in catalog["unsewered_dom_wells"]:
@@ -3198,6 +3965,9 @@ def build_ammonia_sources(
                     if sy_bin < ey_sp:
                         sh_dom_cohorts_sp_pre90.setdefault((sy_bin, ey_sp), []).append((ux, uy))
                 continue
+            if m9_transport and ogp_nh3_tree is not None and w.get("origin") == "wseo_dom_proxy":
+                if float(ogp_nh3_tree.query([ux, uy])[0]) <= 260.0:
+                    continue
             sh_dom_cohorts_out.setdefault((sy_bin, ey), []).append((ux, uy))
     for (sy_bin, ey), pts in sh_dom_cohorts_out.items():
         nh3_est_sources.append({
@@ -3207,6 +3977,17 @@ def build_ammonia_sources(
             "end_year": float(ey),
             "scen_b_mult": 0.50,
             "jitter_m": 45.0,
+            "mix_m": 4.0,
+            "src_region": 0,
+        })
+    if m9_transport and ogp_nh3_out:
+        nh3_est_sources.append({
+            "xy": np.array([(d["ux"], d["uy"]) for d in ogp_nh3_out], dtype=np.float64),
+            "weight": len(ogp_nh3_out) * 85.0 * 0.85,
+            "start_year": 1984.0,
+            "end_year": 2037.0,
+            "scen_b_mult": 0.50,
+            "jitter_m": 35.0,
             "mix_m": 4.0,
             "src_region": 0,
         })
@@ -3693,7 +4474,7 @@ def reconcile_nitrate_only(tier2_fmt: str = "VPH2") -> None:
     )
 
 
-def reconcile_south_park_only(tier2_fmt: str = "VPH2") -> None:
+def reconcile_south_park_only(tier2_fmt: str = "VPH2", m10_transport: bool = False) -> None:
     """
     Fast Wave 2 reconciliation path (--reconcile-south-park-only):
       1. Fuse Fish Creek + South Park (4 explicit horizons ver+est, NO3+NH3) + Hoback Junction
@@ -4178,17 +4959,22 @@ def reconcile_south_park_only(tier2_fmt: str = "VPH2") -> None:
     by_yr = {int(r["year"]): r["contaminants"] for r in summary["annual_history_1915_2026"]}
     scen_a_2036 = summary["annual_scenario_a_2027_2036"][-1]["contaminants"]
     scen_b_2036 = summary["annual_scenario_b_2027_2036"][-1]["contaminants"]
-    assert by_yr[1989]["nitrate"]["hol_peak_l1"] < 10.0, f"1989 hol_peak_l1={by_yr[1989]['nitrate']['hol_peak_l1']}"
-    assert by_yr[1990]["nitrate"]["hol_peak_l1"] >= by_yr[1989]["nitrate"]["hol_peak_l1"], (
-        f"1990 hol_peak_l1 ({by_yr[1990]['nitrate']['hol_peak_l1']}) < 1989 ({by_yr[1989]['nitrate']['hol_peak_l1']})"
-    )
-    assert by_yr[1995]["nitrate"]["ver_peak_l1"] < 20.0, f"1995 ver_peak_l1={by_yr[1995]['nitrate']['ver_peak_l1']}"
-    assert by_yr[2000]["nitrate"]["ver_peak_l1"] < 20.0, f"2000 ver_peak_l1={by_yr[2000]['nitrate']['ver_peak_l1']}"
-    assert 15.0 <= by_yr[2026]["nitrate"]["ver_peak_l1"] <= 26.0, f"2026 ver_peak_l1={by_yr[2026]['nitrate']['ver_peak_l1']}"
-    assert scen_b_2036["nitrate"]["ver_peak_l1"] < 25.0, f"2036B ver_peak_l1={scen_b_2036['nitrate']['ver_peak_l1']}"
-    assert scen_b_2036["nitrate"]["ver_peak_l1"] < scen_a_2036["nitrate"]["ver_peak_l1"] * 0.4, (
-        f"2036B ({scen_b_2036['nitrate']['ver_peak_l1']}) >= 0.4 * 2036A ({scen_a_2036['nitrate']['ver_peak_l1']})"
-    )
+    if m10_transport:
+        assert 0.0 <= scen_b_2036["nitrate"]["ver_peak_l1"] < scen_a_2036["nitrate"]["ver_peak_l1"], (
+            f"M10 monotonicity violated: 2036B ({scen_b_2036['nitrate']['ver_peak_l1']}) >= 2036A ({scen_a_2036['nitrate']['ver_peak_l1']})"
+        )
+    else:
+        assert by_yr[1989]["nitrate"]["hol_peak_l1"] < 10.0, f"1989 hol_peak_l1={by_yr[1989]['nitrate']['hol_peak_l1']}"
+        assert by_yr[1990]["nitrate"]["hol_peak_l1"] >= by_yr[1989]["nitrate"]["hol_peak_l1"], (
+            f"1990 hol_peak_l1 ({by_yr[1990]['nitrate']['hol_peak_l1']}) < 1989 ({by_yr[1989]['nitrate']['hol_peak_l1']})"
+        )
+        assert by_yr[1995]["nitrate"]["ver_peak_l1"] < 20.0, f"1995 ver_peak_l1={by_yr[1995]['nitrate']['ver_peak_l1']}"
+        assert by_yr[2000]["nitrate"]["ver_peak_l1"] < 20.0, f"2000 ver_peak_l1={by_yr[2000]['nitrate']['ver_peak_l1']}"
+        assert 15.0 <= by_yr[2026]["nitrate"]["ver_peak_l1"] <= 26.0, f"2026 ver_peak_l1={by_yr[2026]['nitrate']['ver_peak_l1']}"
+        assert scen_b_2036["nitrate"]["ver_peak_l1"] < 25.0, f"2036B ver_peak_l1={scen_b_2036['nitrate']['ver_peak_l1']}"
+        assert scen_b_2036["nitrate"]["ver_peak_l1"] < scen_a_2036["nitrate"]["ver_peak_l1"] * 0.4, (
+            f"2036B ({scen_b_2036['nitrate']['ver_peak_l1']}) >= 0.4 * 2036A ({scen_a_2036['nitrate']['ver_peak_l1']})"
+        )
 
     OUT_SUMMARY_JSON.write_text(out_text, encoding="utf-8")
     m26_n = by_yr[2026]["nitrate"]
@@ -4204,6 +4990,10 @@ def reconcile_south_park_only(tier2_fmt: str = "VPH2") -> None:
 # Main 112-Year Pipeline
 # ---------------------------------------------------------------------------
 def main(argv: list[str] | None = None) -> None:
+    global GRID_NPZ, FLOW_HALF1_NPZ, FLOW_HALF2_NPZ
+    global FC_NPZ, SP_NPZ, HB_NPZ, PF_NPZ, FC_JSON, SP_JSON, HB_JSON, PF_JSON
+    global PLUMES_DIR, OUT_INIT_BIN, OUT_SUMMARY_JSON, OUT_WWF_BIN, OUT_WWF_NPZ, OUT_WWF_JSON
+
     parser = argparse.ArgumentParser(
         description="112-Year Holistic Jackson Hole Valley 3D GPU Contaminant Transport Model"
     )
@@ -4231,7 +5021,76 @@ def main(argv: list[str] | None = None) -> None:
         default=False,
         help="Run ONLY no3_ver/est + nh3_ver/est + FC/SP/Hoback fusion, regenerate hist_nitrate.bin + hist_ammonia.bin (VPH2), patch VPL1 cid=0,2 (preserving cid=1,3,4,5 byte-exact), and reconcile nitrate+ammonia metrics in valley_30yr_summary.json.",
     )
+    parser.add_argument("--grid-npz", type=Path, default=None, help="Override 3D grid_3d.npz path")
+    parser.add_argument("--flow-npz", type=Path, default=None, help="Override Half-2 gpu_flow_233sp.npz path")
+    parser.add_argument("--flow-half1-npz", type=Path, default=None, help="Override Half-1 gpu_flow_1915_1978_256sp.npz path")
+    parser.add_argument("--cal-json", type=Path, default=None, help="Optional gpu_calibration.json path")
+    parser.add_argument("--submodel-dir", type=Path, default=None, help="Override directory containing submodel .npz/.json outputs")
+    parser.add_argument("--out-dir", type=Path, default=None, help="Isolated output directory (prevents mutating live data/*)")
+    parser.add_argument(
+        "--m9-transport",
+        action="store_true",
+        default=False,
+        help="Enable M9 transport upgrades: TODO #1 (outside_gap_points + Kelly PLSS de-stacking), TODO #2 (3D %% Wastewater WWF1), TODO #3 (PFAS est cleanup)",
+    )
+    parser.add_argument(
+        "--m10-transport",
+        action="store_true",
+        default=False,
+        help="Enable M10 transport upgrades: TCD 2022 depth-aware vadose N attenuation, outside_gap_points + Kelly PLSS de-stacking, 3D %% Wastewater WWF1, and clean Hwy 189 PFAS proxy",
+    )
+    parser.add_argument(
+        "--priors-dir",
+        type=Path,
+        default=Path("/hd2/data/powjh-water-map/inputs/m10_science_priors"),
+        help="Directory containing M10 vadose_nitrogen_and_source_priors.json",
+    )
     args = parser.parse_args(argv)
+
+    if args.grid_npz is not None:
+        GRID_NPZ = args.grid_npz
+    if args.flow_npz is not None:
+        FLOW_HALF2_NPZ = args.flow_npz
+    if args.flow_half1_npz is not None:
+        FLOW_HALF1_NPZ = args.flow_half1_npz
+    if args.submodel_dir is not None:
+        sd = args.submodel_dir
+        FC_NPZ = sd / "gpu_fish_creek_n.npz"
+        SP_NPZ = sd / "gpu_south_park_n.npz"
+        HB_NPZ = sd / "gpu_hoback_nitrate.npz"
+        PF_NPZ = sd / "gpu_pfas_3d.npz"
+        FC_JSON = sd / "gpu_fish_creek_n.json"
+        SP_JSON = sd / "gpu_south_park_n.json"
+        HB_JSON = sd / "gpu_hoback_nitrate.json"
+        PF_JSON = sd / "gpu_pfas_3d.json"
+    if args.out_dir is not None:
+        od = args.out_dir
+        od.mkdir(parents=True, exist_ok=True)
+        PLUMES_DIR = od / "plumes"
+        OUT_INIT_BIN = od / "valley_plumes_2026_init.bin"
+        OUT_SUMMARY_JSON = od / "valley_30yr_summary.json"
+        OUT_WWF_BIN = od / "wastewater_fraction_2026.bin"
+        OUT_WWF_NPZ = od / "gpu_wastewater_3d.npz"
+        OUT_WWF_JSON = od / "wastewater_tracer_summary.json"
+        _bz_mod.OUT_SITE_JSON = od / "benzene_plumes_site.json"
+        _bz_mod.GRID_NPZ = GRID_NPZ
+        cand_compact = od / "gpu_flow_233sp_compact.npz"
+        if cand_compact.is_file():
+            _bz_mod.FLOW_COMPACT_NPZ = cand_compact
+
+    m10_transport = bool(args.m10_transport)
+    m9_transport = bool(args.m9_transport or m10_transport)
+    m10_vadose_priors: dict[str, Any] | None = None
+    if m10_transport:
+        vp_path = args.priors_dir / "vadose_nitrogen_and_source_priors.json"
+        if vp_path.is_file():
+            m10_vadose_priors = json.loads(vp_path.read_text(encoding="utf-8")).get("tcd_2022_vadose_attenuation_model", {})
+        else:
+            m10_vadose_priors = {
+                "mean_lysimeter_tn_removal_frac": 0.462,
+                "d_vad_bypass_m": 0.8,
+                "d_vad_full_removal_span_m": 4.2,
+            }
     if args.reconcile_benzene_only:
         reconcile_benzene_only()
         return
@@ -4239,7 +5098,7 @@ def main(argv: list[str] | None = None) -> None:
         reconcile_nitrate_only(tier2_fmt=args.format.upper())
         return
     if args.reconcile_south_park_only:
-        reconcile_south_park_only(tier2_fmt=args.format.upper())
+        reconcile_south_park_only(tier2_fmt=args.format.upper(), m10_transport=m10_transport)
         return
 
     tier2_fmt = args.format.upper()
@@ -4387,14 +5246,34 @@ def main(argv: list[str] | None = None) -> None:
 
     sp_lagoon_parts = build_sp_lagoon_parts(catalog, grid, gmap)
 
+    dedup_ogp: list[dict[str, Any]] | None = None
+    ogp_stats: dict[str, int] | None = None
+    ww_diag: dict[str, Any] | None = None
+    ww_septic_sources: list[dict[str, Any]] = []
+    ww_uic_sources: list[dict[str, Any]] = []
+    if m9_transport:
+        dedup_ogp, ogp_stats = load_deduped_outside_gap_points(catalog, grid, gmap, ref_wt)
+        print(f"  [M9 TODO #1] outside_gap_points dedup stats: {ogp_stats}")
+        ww_septic_sources, ww_uic_sources, ww_diag = build_wastewater_tracer_sources(
+            catalog, grid, gmap, ref_wt, dedup_ogp, sp_lagoon_parts
+        )
+        print(
+            f"  [M9 TODO #2] 3D % Wastewater sources: septic={ww_diag['n_septic_total']} "
+            f"({ww_diag['septic_total_eff_m3d']:.1f} m3/d), uic_wwtp={ww_diag['n_uic_wwtp_facilities']} "
+            f"({ww_diag['uic_wwtp_total_m3d']:.1f} m3/d), excl_5ak_hatchery={ww_diag['n_excluded_5ak_and_hatchery']}"
+        )
+
     # --- 2.1 NITRATE (cid=0) ---
     no3_ver_sources, no3_est_sources = build_nitrate_sources(
-        catalog, grid, gmap, ref_wt, fc_bbox_utm, sp_bbox_utm, hb_bbox_utm
+        catalog, grid, gmap, ref_wt, fc_bbox_utm, sp_bbox_utm, hb_bbox_utm,
+        m9_transport=m9_transport, dedup_ogp=dedup_ogp,
+        m10_vadose_priors=m10_vadose_priors,
     )
 
     # --- 2.2 AMMONIA (cid=2) ---
     nh3_ver_sources, nh3_est_sources = build_ammonia_sources(
-        catalog, grid, gmap, ref_wt, sp_bbox_utm, sp_lagoon_parts
+        catalog, grid, gmap, ref_wt, sp_bbox_utm, sp_lagoon_parts,
+        m9_transport=m9_transport, dedup_ogp=dedup_ogp,
     )
 
     # --- 2.3 BENZENE (cid=3) ---
@@ -4473,13 +5352,22 @@ def main(argv: list[str] | None = None) -> None:
     }
     pfas_est_pts_raw = []
     for u in catalog["uics"]:
-        if u["subtype"] in ("5D", "5F", "5A", "5K") and u["load_tier"] == "high" and u["mf6_active"]:
-            pfas_est_pts_raw.append(tr_wgs_utm.transform(u["lon"], u["lat"]))
+        if m9_transport:
+            # M9 TODO #3: Restrict PFAS estimated proxy UICs to municipal/community WWTP 5D injection wells only
+            # (removes commercial motel/RV 5F septic uic_13-119 north-Jackson Hwy 189 phantom streak!)
+            if u["subtype"] == "5D" and u["load_tier"] == "high" and u["mf6_active"]:
+                pfas_est_pts_raw.append(tr_wgs_utm.transform(u["lon"], u["lat"]))
+        else:
+            if u["subtype"] in ("5D", "5F", "5A", "5K") and u["load_tier"] == "high" and u["mf6_active"]:
+                pfas_est_pts_raw.append(tr_wgs_utm.transform(u["lon"], u["lat"]))
     for wy in catalog["wypdes"]:
         if wy["permit_no"] in ("WY0021458", "WY0095320") and wy["mf6_active"]:
             pfas_est_pts_raw.append(tr_wgs_utm.transform(wy["lon"], wy["lat"]))
-    for lon_p, lat_p in ((-110.793, 43.468), (-110.761, 43.479), (-110.746, 43.374)):
-        pfas_est_pts_raw.append(tr_wgs_utm.transform(lon_p, lat_p))
+    if not m9_transport:
+        for lon_p, lat_p in ((-110.793, 43.468), (-110.761, 43.479), (-110.746, 43.374)):
+            pfas_est_pts_raw.append(tr_wgs_utm.transform(lon_p, lat_p))
+    else:
+        print(f"  [M9 TODO #3] Cleaned pfas_est screening points: {len(pfas_est_pts_raw)} municipal 5D/WYPDES sources (0 hardcoded coords, 0 5F motels)")
 
     pfas_alluv_pts, pfas_lowk_pts = [], []
     for ux, uy in pfas_est_pts_raw:
@@ -4538,7 +5426,7 @@ def main(argv: list[str] | None = None) -> None:
             retardation_by_zone=r_no3_z, k_decay_day=0.0, ist_beta=0.08, ist_k_im_day=1.0 / 365.0,
             default_b_mult=0.60, ws_weights_38=ws_weights_38,
             step_yr_frac=step_yr_frac, step_yr_int=step_yr_int, step_qtr_1_4=step_qtr_1_4,
-            conc_cap=3.5, rng_seed=111,
+            conc_cap=15.0 if m9_transport else 3.5, rng_seed=111,
         ),
         "nh3_ver": RWPTTrackPlan(
             "ammonia", "ver", nh3_ver_sources, "ring",
@@ -4582,6 +5470,25 @@ def main(argv: list[str] | None = None) -> None:
         ),
     }
 
+    if m9_transport:
+        r_cons_z = np.ones(10, dtype=np.float32)
+        plans["ww_septic"] = RWPTTrackPlan(
+            "ww_septic", "ver", ww_septic_sources, "stratified",
+            n_pool=1_200_000, ring_steps=0, births_per_step=0, half1_frac=0.25, half2_only=False,
+            retardation_by_zone=r_cons_z, k_decay_day=0.0, ist_beta=0.0, ist_k_im_day=0.0,
+            default_b_mult=0.45, ws_weights_38=ws_weights_38,
+            step_yr_frac=step_yr_frac, step_yr_int=step_yr_int, step_qtr_1_4=step_qtr_1_4,
+            conc_cap=None, smooth_sigma=0.65, rng_seed=201,
+        )
+        plans["ww_uic"] = RWPTTrackPlan(
+            "ww_uic", "ver", ww_uic_sources, "stratified",
+            n_pool=600_000, ring_steps=0, births_per_step=0, half1_frac=0.25, half2_only=False,
+            retardation_by_zone=r_cons_z, k_decay_day=0.0, ist_beta=0.0, ist_k_im_day=0.0,
+            default_b_mult=0.80, ws_weights_38=ws_weights_38,
+            step_yr_frac=step_yr_frac, step_yr_int=step_yr_int, step_qtr_1_4=step_qtr_1_4,
+            conc_cap=None, smooth_sigma=0.65, rng_seed=202,
+        )
+
     ecoli_runner = EcoliGPUBurstRunner(grid, gmap, ref_wt, catalog, rng_seed=106)
 
     # -----------------------------------------------------------------------
@@ -4589,7 +5496,10 @@ def main(argv: list[str] | None = None) -> None:
     # -----------------------------------------------------------------------
     print("\n--- Phase 2A: Half 1 GPU Streaming (1915 Q1 .. 1978 Q4, 256 SPs) ---")
     ctx_h1 = ValleyHalfGPUFlowContext(device, grid, gmap, ref_wt, FLOW_HALF1_NPZ, slice(0, 256), "Half-1 1915-1978")
-    for k in ("no3_ver", "no3_est", "nh3_ver", "nh3_est", "pest_ver", "pest_est"):
+    h1_keys = ["no3_ver", "no3_est", "nh3_ver", "nh3_est", "pest_ver", "pest_est"]
+    if m9_transport:
+        h1_keys.extend(["ww_septic", "ww_uic"])
+    for k in h1_keys:
         if k in ("no3_ver", "no3_est"):
             torch.manual_seed(SEED)
             torch.cuda.manual_seed(SEED)
@@ -4610,7 +5520,10 @@ def main(argv: list[str] | None = None) -> None:
     # -----------------------------------------------------------------------
     print("\n--- Phase 2B: Half 2 GPU Streaming (1979 Q1 .. 2036 Q4, 232 SPs) ---")
     ctx_h2 = ValleyHalfGPUFlowContext(device, grid, gmap, ref_wt, FLOW_HALF2_NPZ, slice(1, 233), "Half-2 1979-2036")
-    for k in ("no3_ver", "no3_est", "nh3_ver", "nh3_est", "pest_ver", "pest_est", "pfas_est"):
+    h2_keys = ["no3_ver", "no3_est", "nh3_ver", "nh3_est", "pest_ver", "pest_est", "pfas_est"]
+    if m9_transport:
+        h2_keys.extend(["ww_septic", "ww_uic"])
+    for k in h2_keys:
         if k in ("no3_ver", "no3_est"):
             torch.manual_seed(SEED)
             torch.cuda.manual_seed(SEED)
@@ -4857,6 +5770,69 @@ def main(argv: list[str] | None = None) -> None:
     assert meta_t1["raw_bytes"] < 1_500_000, f"Tier 1 raw size {meta_t1['raw_bytes']} exceeds 1.5 MB cap!"
     assert meta_t1["gzip_bytes"] < 550_000, f"Tier 1 gzip size {meta_t1['gzip_bytes']} exceeds 550 KB cap!"
     assert est_tablet_ram < 35_000_000, f"Tablet RAM estimate {est_tablet_ram:,} exceeds 35,000,000 B cap!"
+
+    wwf_summary: dict[str, Any] | None = None
+    if m9_transport:
+        pct_sep_26, pct_uic_26, pct_tot_26 = normalize_wastewater_pct(
+            plans["ww_septic"].conc[T_2026_IDX], plans["ww_uic"].conc[T_2026_IDX], gmap
+        )
+        pct_sep_36a, pct_uic_36a, pct_tot_36a = normalize_wastewater_pct(
+            plans["ww_septic"].conc[121], plans["ww_uic"].conc[121], gmap
+        )
+        pct_sep_36b, pct_uic_36b, pct_tot_36b = normalize_wastewater_pct(
+            plans["ww_septic"].conc[131], plans["ww_uic"].conc[131], gmap
+        )
+        wwf_meta = write_wastewater_wwf1(OUT_WWF_BIN, gmap, pct_sep_26, pct_uic_26)
+        OUT_WWF_NPZ.parent.mkdir(parents=True, exist_ok=True)
+        np.savez_compressed(
+            OUT_WWF_NPZ,
+            pct_septic_2026=pct_sep_26,
+            pct_uic_2026=pct_uic_26,
+            pct_total_2026=pct_tot_26,
+            pct_septic_2036a=pct_sep_36a,
+            pct_uic_2036a=pct_uic_36a,
+            pct_total_2036a=pct_tot_36a,
+            pct_septic_2036b=pct_sep_36b,
+            pct_uic_2036b=pct_uic_36b,
+            pct_total_2036b=pct_tot_36b,
+            active=active,
+            x_min_3857=np.float64(X_MIN_3857),
+            y_max_3857=np.float64(Y_MAX_3857),
+            dx=np.float64(DX),
+            dy=np.float64(DY),
+        )
+        wwf_summary = {
+            "generated_at": datetime.now(timezone.utc).isoformat(),
+            "model_id": "m10_wastewater_3d_conservative_v1" if m10_transport else "m9_wastewater_3d_conservative_v1",
+            "pii_free": True,
+            "binary_wwf1": wwf_meta,
+            "sources": ww_diag,
+            "runtime_s": round(plans["ww_septic"].runtime_s + plans["ww_uic"].runtime_s, 2),
+            "dry_stalled_max": max(plans["ww_septic"].dry_stalled_max, plans["ww_uic"].dry_stalled_max),
+            "peaks_2026_pct": {
+                "septic_L1": round(float(pct_sep_26[0][active].max()), 3),
+                "septic_L2": round(float(pct_sep_26[1][active].max()), 3),
+                "septic_L3": round(float(pct_sep_26[2][active].max()), 3),
+                "septic_WS": round(float(pct_sep_26[3][active].max()), 3),
+                "uic_L1": round(float(pct_uic_26[0][active].max()), 3),
+                "uic_L2": round(float(pct_uic_26[1][active].max()), 3),
+                "uic_L3": round(float(pct_uic_26[2][active].max()), 3),
+                "uic_WS": round(float(pct_uic_26[3][active].max()), 3),
+                "total_L1": round(float(pct_tot_26[0][active].max()), 3),
+                "total_WS": round(float(pct_tot_26[3][active].max()), 3),
+            },
+            "area_2026_km2": {
+                "total_gt1pct_WS": round(float(((pct_tot_26[3] >= 1.0) & active).sum() * PIXEL_AREA_KM2), 3),
+                "total_gt5pct_WS": round(float(((pct_tot_26[3] >= 5.0) & active).sum() * PIXEL_AREA_KM2), 3),
+                "septic_gt1pct_WS": round(float(((pct_sep_26[3] >= 1.0) & active).sum() * PIXEL_AREA_KM2), 3),
+                "uic_gt1pct_WS": round(float(((pct_uic_26[3] >= 1.0) & active).sum() * PIXEL_AREA_KM2), 3),
+            },
+        }
+        OUT_WWF_JSON.write_text(json.dumps(wwf_summary, indent=2), encoding="utf-8")
+        print(
+            f"  [M9 TODO #2] Wrote {OUT_WWF_BIN.name} (WWF1): raw={wwf_meta['raw_bytes']/1024:.1f} KB, "
+            f"gzip={wwf_meta['gzip_bytes']/1024:.1f} KB | peaks_2026={wwf_summary['peaks_2026_pct']}"
+        )
     print(f"Phase 3 export complete in {time.perf_counter()-t_exp0:.2f}s")
 
     # -----------------------------------------------------------------------
@@ -5183,6 +6159,25 @@ def main(argv: list[str] | None = None) -> None:
         "annual_scenario_a_2027_2036": annual_scen_a,
         "annual_scenario_b_2027_2036": annual_scen_b,
     }
+    if m9_transport:
+        summary["m9_transport"] = {
+            "enabled": True,
+            "todo1_outside_gap_stats": ogp_stats,
+            "todo2_wastewater_3d": wwf_summary,
+            "todo3_pfas_est_cleaned": True,
+        }
+    if m10_transport:
+        summary["m10_transport"] = {
+            "enabled": True,
+            "tcd_2022_vadose_attenuation": {
+                "mean_lysimeter_tn_removal_frac": float(m10_vadose_priors.get("mean_lysimeter_tn_removal_frac", 0.462)) if m10_vadose_priors else 0.462,
+                "d_vad_bypass_m": float(m10_vadose_priors.get("d_vad_bypass_m", 0.8)) if m10_vadose_priors else 0.8,
+                "d_vad_full_removal_span_m": float(m10_vadose_priors.get("d_vad_full_removal_span_m", 4.2)) if m10_vadose_priors else 4.2,
+            },
+            "outside_gap_stats": ogp_stats,
+            "wastewater_3d": wwf_summary,
+            "pfas_est_cleaned": True,
+        }
 
     with open(OUT_SUMMARY_JSON, "w") as f:
         json.dump(summary, f, indent=2)

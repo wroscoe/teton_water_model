@@ -68,6 +68,7 @@ M_TO_FT = 1.0 / FT_TO_M
 M_TO_MI = 1.0 / 1609.344
 MGD_TO_M3D = 3785.411784
 M3D_TO_CFS = 35.3146667 / 86400.0
+CFS_TO_M3D = 1.0 / M3D_TO_CFS
 
 # River reach IDs & names matching grid_3d_meta.json
 RIV_GROUP_NAMES: dict[int, str] = {
@@ -232,12 +233,19 @@ def load_static_context(
     grid_dir: Path | None = None,
     forcing_json: Path | None = None,
     use_prism: bool = False,
+    m9_physics: bool = False,
+    m10_physics: bool = False,
+    m10_priors_dir: Path | None = None,
 ) -> dict[str, Any]:
-    """Load grid_3d.npz, forcing_quarterly.json, and head observation targets.
+    """Load grid_3d.npz, forcing_quarterly.json (or monthly forcing JSON), and head observation targets.
 
-    Supports arbitrary horizontal resolution (100 m default or 50 m via `grid_dir`)
-    and optional PRISM 800 m SWB climate & PET arrays (`use_prism=True`).
+    Supports arbitrary horizontal resolution (100 m default or 50 m via `grid_dir`),
+    optional PRISM 800 m SWB climate & PET arrays (`use_prism=True`), opt-in M9
+    hydrostratigraphic/RIV/drainable-Sy physics (`m9_physics=True`), and opt-in M10
+    first-principles mass-conserving SWB/geology/streambed/thaw-well physics (`m10_physics=True`).
     """
+    if m9_physics and m10_physics:
+        raise ValueError("m9_physics and m10_physics are mutually exclusive!")
     grid_npz_path = (Path(grid_dir) / "grid_3d.npz") if grid_dir is not None else GRID_NPZ
     grid_meta_path = (Path(grid_dir) / "grid_3d_meta.json") if grid_dir is not None else GRID_META_JSON
     forcing_path = Path(forcing_json) if forcing_json is not None else FORCING_JSON
@@ -247,6 +255,19 @@ def load_static_context(
     botm = z["botm_m"].astype(np.float64)
     idomain = z["idomain"].astype(np.int32)
     zone = z["zone_id"].astype(np.int16)
+    kh_prior_mult_3d = (
+        z["kh_prior_mult_3d"].astype(np.float64)
+        if "kh_prior_mult_3d" in z.files
+        else np.ones(botm.shape, dtype=np.float64)
+    )
+    kv_aniso_mult_3d = (
+        z["kv_aniso_mult_3d"].astype(np.float64)
+        if "kv_aniso_mult_3d" in z.files
+        else np.ones(botm.shape, dtype=np.float64)
+    )
+    sy_prior_3d_grid = z["sy_prior_3d"].astype(np.float64) if "sy_prior_3d" in z.files else None
+    riv_incision_raw = z["riv_incision_m"].astype(np.float64) if "riv_incision_m" in z.files else None
+    riv_bed_kv_raw = z["riv_bed_kv_mult"].astype(np.float64) if "riv_bed_kv_mult" in z.files else None
     wt_prior = z["wt_prior_m"].astype(np.float64)
     vad_prior = z["vadose_prior_m"].astype(np.float64)
     riv_cells = z["riv_cells"].astype(np.float64)
@@ -289,15 +310,21 @@ def load_static_context(
 
     # Precompute active river cell set and reach index
     riv_valid = []
+    riv_inc_valid = []
+    riv_kv_valid = []
     riv_set: set[tuple[int, int]] = set()
     riv_grp_map: dict[tuple[int, int], int] = {}
-    for row_r in riv_cells:
+    for idx_r, row_r in enumerate(riv_cells):
         r, c, gid = int(row_r[0]), int(row_r[1]), int(row_r[2])
         if 0 <= r < nrow and 0 <= c < ncol and idomain[0, r, c] == 1:
             riv_valid.append(row_r)
             riv_set.add((r, c))
             riv_grp_map[(r, c)] = gid
+            riv_inc_valid.append(float(riv_incision_raw[idx_r]) if riv_incision_raw is not None else 0.0)
+            riv_kv_valid.append(float(riv_bed_kv_raw[idx_r]) if riv_bed_kv_raw is not None else 1.0)
     riv_valid_arr = np.asarray(riv_valid, dtype=np.float64)
+    riv_incision_valid = np.asarray(riv_inc_valid, dtype=np.float64)
+    riv_bed_kv_valid = np.asarray(riv_kv_valid, dtype=np.float64)
 
     # Precompute leak-free GHB north & south heads anchored strictly to Snake River
     # thalweg elevations + gentle topographic terrace rise (zero wt_prior_m leakage)
@@ -356,6 +383,25 @@ def load_static_context(
             sy_k = np.full((nrow, ncol), base_k, dtype=np.float64)
             sy_k[(zone[k] == 6) | (zone[k] == 9)] = 0.03
         sy_3d[k] = sy_k
+
+    if m10_physics and sy_prior_3d_grid is not None:
+        # M10: Basin-wide WSGS lithologic specific yield (Sy=0.15 tied directly to Qfp/Qs/Qwl/Ql polygons;
+        # zero lat >= 43.535 step!).
+        sy_3d = sy_prior_3d_grid.copy()
+    elif m9_physics:
+        # M9 effective seasonal drainable specific yield in L0-L1 (m9_architecture_plan.md Sec 2.1 #5):
+        # Zone 8: 0.17 (0.15 on lat >= 43.535 silty floodplain Qfp), Zone 7 (JAC): 0.18,
+        # Zone 1/2: 0.21, Zone 3: 0.19, Zone 4: 0.14 (preserving 0.10 in Z5 and 0.03 in Z6/Z9).
+        for k in (0, 1):
+            zk = zone[k]
+            sy_k = sy_3d[k]
+            sy_k[(zk == 1) | (zk == 2)] = 0.21
+            sy_k[zk == 3] = 0.19
+            sy_k[zk == 4] = 0.14
+            sy_k[zk == 7] = 0.18
+            sy_k[zk == 8] = 0.17
+            sy_k[(zk == 8) & (lat_grid >= 43.535)] = 0.15
+            sy_3d[k] = sy_k
 
     # Precompute well cell indices
     to_utm = pyproj.Transformer.from_crs("EPSG:4326", "EPSG:26912", always_xy=True)
@@ -468,6 +514,61 @@ def load_static_context(
         & (top <= 2120.0) & (zone[0] <= 4)
     )
 
+    # M9 K-05 Gros Ventre upstream canyon-wall MFR mask (c >= 262, r = 46..74, dist_to_gv <= 900 m)
+    # and M9 WB-03/04 northern West Bank flood-irrigated pasture factor mask (lat >= 43.535, west of Snake)
+    res_scale = 100.0 / delr_m
+    gv_riv_mask = np.zeros((nrow, ncol), dtype=bool)
+    if len(riv_valid_arr) > 0:
+        gv_r = riv_valid_arr[riv_valid_arr[:, 2] == 3]
+        if len(gv_r) > 0:
+            gv_riv_mask[gv_r[:, 0].astype(int), gv_r[:, 1].astype(int)] = True
+    dist_to_gv_m = distance_transform_edt(~gv_riv_mask) * delr_m if gv_riv_mask.any() else np.full((nrow, ncol), 1e6)
+    rr_idx, cc_idx = np.indices((nrow, ncol))
+    gv_canyon_mfr_mask = (
+        act2d
+        & (~gv_riv_mask)
+        & (cc_idx >= int(round(262 * res_scale)))
+        & (rr_idx >= int(round(46 * res_scale)))
+        & (rr_idx <= int(round(74 * res_scale)))
+        & (dist_to_gv_m <= 900.0)
+    )
+    # West-of-Snake northern West Bank flood-irrigated pasture/ditch corridor (lat >= 43.535)
+    snake_x_row = np.full(nrow, np.nan, dtype=np.float64)
+    if len(riv_valid_arr) > 0:
+        sn_r = riv_valid_arr[np.isin(riv_valid_arr[:, 2], [1, 2])]
+        for r_s in np.unique(sn_r[:, 0].astype(int)):
+            snake_x_row[r_s] = float(np.median(xc[sn_r[sn_r[:, 0].astype(int) == r_s, 1].astype(int)]))
+    valid_sn = np.isfinite(snake_x_row)
+    if valid_sn.any():
+        snake_x_row = np.interp(np.arange(nrow), np.flatnonzero(valid_sn), snake_x_row[valid_sn])
+    else:
+        snake_x_row[:] = 516000.0
+    x_2d_grid = np.broadcast_to(xc[None, :], (nrow, ncol))
+    west_of_snake = x_2d_grid < (snake_x_row[:, None] - 50.0)
+    north_wb_irrig_mask = act2d & irrig_mask & west_of_snake & (lat_grid >= 43.535)
+
+    # M10 Jackson winter thaw wells (~7 cfs Nov-Mar, 3 municipal cells along Flat Creek in Jackson)
+    jackson_thaw_wel_cells: list[tuple[int, int, int, float]] = []
+    if m10_physics:
+        thaw_cells_raw = (
+            forcing.get("surface_water_transfers", {}).get("jackson_thaw_wells_cells")
+        )
+        if not thaw_cells_raw:
+            p_dir = Path(m10_priors_dir) if m10_priors_dir is not None else Path("/hd2/data/powjh-water-map/inputs/m10_science_priors")
+            sw_p = p_dir / "surface_water_transfers_and_diversions.json"
+            if sw_p.is_file():
+                sw_doc = json.loads(sw_p.read_text(encoding="utf-8"))
+                thaw_cells_raw = sw_doc.get("jackson_winter_thaw_wells", {}).get("wel_cells", [])
+        for wc in thaw_cells_raw or []:
+            k_w = int(wc.get("lay", 0))
+            if "utm_e_m" in wc and "utm_n_m" in wc:
+                r_w, c_w = utm_to_rc(float(wc["utm_e_m"]), float(wc["utm_n_m"]))
+            else:
+                r_w, c_w = int(wc["grid_row"]), int(wc["grid_col"])
+            cfs_w = float(wc.get("winter_pumping_cfs_per_well", 7.0 / 3.0))
+            if 0 <= k_w < nlay and 0 <= r_w < nrow and 0 <= c_w < ncol and idomain[k_w, r_w, c_w] == 1:
+                jackson_thaw_wel_cells.append((k_w, r_w, c_w, cfs_w))
+
     ctx_out: dict[str, Any] = {
         "top": top,
         "botm": botm,
@@ -475,10 +576,16 @@ def load_static_context(
         "idomain": idomain,
         "act2d": act2d,
         "zone": zone,
+        "kh_prior_mult_3d": kh_prior_mult_3d,
+        "kv_aniso_mult_3d": kv_aniso_mult_3d,
+        "m9_physics": bool(m9_physics),
+        "m10_physics": bool(m10_physics),
         "wt_init": wt_init,
         "wt_prior": wt_prior,
         "vad_prior": vad_prior,
         "riv_valid": riv_valid_arr,
+        "riv_incision_m": riv_incision_valid,
+        "riv_bed_kv_mult": riv_bed_kv_valid,
         "riv_set": riv_set,
         "riv_grp_map": riv_grp_map,
         "drn_valid": drn_valid_arr,
@@ -488,13 +595,19 @@ def load_static_context(
         "ghb_n_cells": ghb_n_cells,
         "ghb_s_cells": ghb_s_cells,
         "irrig_mask": irrig_mask,
+        "north_wb_irrig_mask": north_wb_irrig_mask,
         "butte_mask": butte_mask,
         "bedrock_rch_mask": bedrock_rch_mask,
         "zone6_rch_mask": zone6_rch_mask,
         "butte_rch_mask": butte_rch_mask,
         "elev_norm": elev_norm,
+        "band_valley_mask": act2d & (top <= 2050.0),
+        "band_foothill_mask": act2d & (top > 2050.0) & (top <= 2350.0),
+        "band_mountain_mask": act2d & (top > 2350.0),
         "teton_pass_mfr_mask": teton_pass_mfr_mask,
         "cache_creek_mfr_mask": cache_creek_mfr_mask,
+        "gv_canyon_mfr_mask": gv_canyon_mfr_mask,
+        "jackson_thaw_wel_cells": jackson_thaw_wel_cells,
         "ne_3d": ne_3d,
         "sy_3d": sy_3d,
         "xc": xc,
@@ -534,6 +647,31 @@ def load_static_context(
         ctx_out["forcing_q_rch_mean"] = {
             qq: max(float(np.mean(vals)), 0.05) if vals else 1.0 for qq, vals in q_lists.items()
         }
+        # Precompute monthly rch_mult / mfr_melt_mult means when monthly forcing is provided
+        m_lists: dict[int, list[float]] = {m: [] for m in range(1, 13)}
+        mfr_lists: dict[int, list[float]] = {m: [] for m in range(1, 13)}
+        for mrec in forcing.get("months", []):
+            mm = int(mrec["month"])
+            if mm in m_lists:
+                m_lists[mm].append(float(mrec.get("rch_mult", 1.0)))
+                mfr_lists[mm].append(float(mrec.get("mfr_melt_mult", mrec.get("rch_mult", 1.0))))
+        ctx_out["forcing_m_rch_mean"] = {
+            mm: max(float(np.mean(vals)), 0.05) if vals else 1.0 for mm, vals in m_lists.items()
+        }
+        ctx_out["forcing_m_mfr_mean"] = {
+            mm: max(float(np.mean(vals)), 0.05) if vals else 1.0 for mm, vals in mfr_lists.items()
+        }
+        # Precompute spatial infiltration weight for valley-floor >40 F thaw recharge (conserves PRISM spatial rain shadow)
+        swb_ann = ctx_out["prism"]["swb_rch_annual_m_d"]
+        valley_floor_m = act2d & (top <= 2050.0) & (~butte_rch_mask)
+        vf_mean = float(np.mean(swb_ann[valley_floor_m])) if valley_floor_m.any() else 0.0004
+        ctx_out["valley_floor_mask"] = valley_floor_m
+        ctx_out["valley_swb_spatial_weight"] = np.where(
+            valley_floor_m,
+            np.clip(swb_ann / max(vf_mean, 1e-6), 0.15, 2.50),
+            0.0,
+        )
+        ctx_out["valley_swb_ann_mean_m_d"] = vf_mean
 
     return ctx_out
 
@@ -611,7 +749,14 @@ def build_kh_kv(ctx: dict[str, Any], p: dict[str, float]) -> tuple[np.ndarray, n
     for k_i in (0, 1):
         kh[k_i] = np.where(mtn_slope & (zone[k_i] == 5), kh[k_i] * 0.25, kh[k_i])
 
-    kv = kh / p["kh_kv"]
+    if ctx.get("m9_physics", False) or ctx.get("m10_physics", False):
+        kh_mult = ctx.get("kh_prior_mult_3d")
+        if kh_mult is not None:
+            kh = kh * kh_mult
+        kv_mult = ctx.get("kv_aniso_mult_3d")
+        kv = (kh / p["kh_kv"]) * (kv_mult if kv_mult is not None else 1.0)
+    else:
+        kv = kh / p["kh_kv"]
     return kh, kv
 
 
@@ -655,8 +800,13 @@ def build_riv_spd_for_period(
         a_flat = float(stage_anom["13018350"])
         a_hob = float(stage_anom["13019500"])
 
+    m10_on = bool(ctx.get("m10_physics", False))
+    riv_inc_arr = ctx.get("riv_incision_m")
+    riv_kv_arr = ctx.get("riv_bed_kv_mult")
+    z0_grid = ctx["zone"][0]
+
     spd: list[tuple[tuple[int, int, int], float, float, float]] = []
-    for row_r in ctx["riv_valid"]:
+    for idx_r, row_r in enumerate(ctx["riv_valid"]):
         r = int(row_r[0])
         c = int(row_r[1])
         gid = int(row_r[2])
@@ -684,9 +834,51 @@ def build_riv_spd_for_period(
         else:
             anom = 0.55 * a_gv
 
+        if m10_on:
+            # M10 First-Principles DEM Incision + SIR 2009-5160 Streambed Anisotropy
+            # (ZERO hardcoded GV3 chainage splits, ZERO hardcoded lat<43.54 Fish Ck step!)
+            inc = float(riv_inc_arr[idx_r]) if riv_inc_arr is not None else 0.0
+            kv_m = float(riv_kv_arr[idx_r]) if riv_kv_arr is not None else 1.0
+            if gid == 1:
+                d0 = max(inc, 0.0) + 0.75  # Wide braided cobble mainstem water depth above p05 thalweg
+            elif gid == 4:
+                d0 = min(inc - 0.20, -0.25)  # Incised spring-fed floodplain channel
+            elif gid == 6:
+                d0 = min(inc - 0.20, -0.35)  # Incised lower Flat Ck / NER spring channel
+            elif gid == 8:
+                d0 = min(inc - 0.15, -0.30)  # Incised groundwater-fed spring creek
+            elif gid == 9:
+                d0 = 0.25 if int(z0_grid[r, c]) <= 4 else inc
+            else:
+                d0 = inc  # Snake Lower (2), Gros Ventre (3), Flat Upper (5), Hoback (7): pure 10 m DEM relief
+            stg = max(thal + d0 + anom, rbot + 0.08)
+            cond = c_map[gid] * k_bed * wid * clen * kv_m
+            spd.append(((0, r, c), stg, cond, rbot))
+            continue
+
         d0 = depth0_map[gid]
         if gid == 4 and float(ctx["lat_grid"][r, c]) < 43.540:
             d0 = -0.45  # Wilson meadow incised spring channel (USGS 13016450 ~6145 ft)
+        if ctx.get("m9_physics", False) and gid == 3:
+            # K-05 (M9): Gros Ventre 3-regime physics matching Gerber et al. (2012) 7-reach run
+            # Balanced physical conductance priors start Step 0 near (-35, +115, -35) cfs without IFT shock
+            if ch < 0.3956:
+                # Upstream canyon (Site 1 -> Kelly USGS 13014500): incised gaining canyon
+                d0 = -0.55
+                cond = p.get("c_gv_up", 1.45 * c_map[gid]) * k_bed * wid * clen
+            elif ch <= 0.8406:
+                # Kelly-to-Zenith losing braided alluvial fan (graded armoring: 1.00x upper fan, 0.30x lower fan)
+                d0 = 0.35
+                armor = 1.00 if ch <= 0.68 else 0.30
+                cond = p.get("c_gv_fan", 0.52 * c_map[gid]) * k_bed * wid * clen * armor
+            else:
+                # Zenith structural sill to Snake confluence: incised upwelling spring channel
+                d0 = -0.65
+                cond = p.get("c_gv_zen", 1.85 * c_map[gid]) * k_bed * wid * clen * 1.15
+            stg = max(thal + d0 + anom, rbot + 0.08)
+            spd.append(((0, r, c), stg, cond, rbot))
+            continue
+
         stg = max(thal + d0 + anom, rbot + 0.08)
         cond = c_map[gid] * k_bed * wid * clen
         if gid == 3 and ch > 0.48:
@@ -732,27 +924,44 @@ def build_ghb_spd_for_period(
 def build_wel_spd_for_quarter(
     ctx: dict[str, Any],
     quarter: int | None,
+    month: int | None = None,
 ) -> list[tuple[tuple[int, int, int], float]]:
-    """Build WEL stress period data (Town of Jackson Elk Refuge, West Snow King, TVWSD UIC).
-    quarter=None -> steady-state mean; quarter in 1..4 -> seasonal pumping/injection.
+    """Build WEL stress period data (Town of Jackson Elk Refuge, West Snow King, TVWSD UIC,
+    and in M10 mode the 3 Town of Jackson winter thaw wells pumping ~7 cfs Nov-Mar).
+    quarter=None & month=None -> steady-state mean; quarter in 1..4 or month in 1..12 -> seasonal.
     """
+    q_eff = quarter if quarter is not None else (((int(month) - 1) // 3 + 1) if month is not None else None)
     elk_mgd_by_q = {None: 3.375, 1: 2.5, 2: 3.5, 3: 4.5, 4: 3.0}
     wsk_mgd_by_q = {None: 0.775, 1: 0.6, 2: 0.8, 3: 1.0, 4: 0.7}
     tvwsd_m3d_by_q = {None: 3200.0, 1: 3600.0, 2: 2600.0, 3: 3600.0, 4: 3000.0}
 
     wel_map: dict[tuple[int, int, int], float] = {}
-    q_elk_each = -elk_mgd_by_q[quarter] * MGD_TO_M3D / len(ctx["elk_rc"])
+    q_elk_each = -elk_mgd_by_q[q_eff] * MGD_TO_M3D / len(ctx["elk_rc"])
     for r, c in ctx["elk_rc"]:
         for k in (2, 3):  # Layers 3-4 (0-based 2, 3)
             wel_map[(k, r, c)] = wel_map.get((k, r, c), 0.0) + 0.5 * q_elk_each
 
     r_w, c_w = ctx["wsk_rc"]
-    q_wsk = -wsk_mgd_by_q[quarter] * MGD_TO_M3D
+    q_wsk = -wsk_mgd_by_q[q_eff] * MGD_TO_M3D
     for k in (1, 2):  # Layers 2-3 (0-based 1, 2)
         wel_map[(k, r_w, c_w)] = wel_map.get((k, r_w, c_w), 0.0) + 0.5 * q_wsk
 
     r_t, c_t = ctx["tvwsd_rc"]
-    wel_map[(1, r_t, c_t)] = wel_map.get((1, r_t, c_t), 0.0) + tvwsd_m3d_by_q[quarter]
+    wel_map[(1, r_t, c_t)] = wel_map.get((1, r_t, c_t), 0.0) + tvwsd_m3d_by_q[q_eff]
+
+    # M10: Town of Jackson winter thaw wells (~7.0 cfs Nov-Mar, 3 municipal wells along Flat Creek,
+    # screened 50/50 across Layers 2-3 [k=1, 2] alluvial gravel matching West Snow King well pattern)
+    if ctx.get("m10_physics", False) and ctx.get("jackson_thaw_wel_cells"):
+        if month is not None:
+            thaw_frac = 1.0 if int(month) in (11, 12, 1, 2, 3) else 0.0
+        elif quarter is not None:
+            thaw_frac = {1: 1.0, 2: 0.0, 3: 0.0, 4: 2.0 / 3.0}[int(quarter)]
+        else:
+            thaw_frac = 5.0 / 12.0  # Exact SS annual average (2.917 cfs total)
+        for _k_tw, r_tw, c_tw, cfs_tw in ctx["jackson_thaw_wel_cells"]:
+            q_m3d = -cfs_tw * thaw_frac * CFS_TO_M3D
+            for k_scr in (1, 2):
+                wel_map[(k_scr, r_tw, c_tw)] = wel_map.get((k_scr, r_tw, c_tw), 0.0) + 0.5 * q_m3d
 
     return [(krc, float(q)) for krc, q in wel_map.items()]
 
@@ -764,6 +973,10 @@ def build_rch_array(
     irrig_mult: float,
     quarter: int | None = None,
     use_prism: bool | None = None,
+    month: int | None = None,
+    valley_thaw_rch_m_d: np.ndarray | float | None = None,
+    mfr_melt_mult: float | None = None,
+    m10_swb_weight_2d: np.ndarray | None = None,
 ) -> np.ndarray:
     """Build 2D recharge array (m/d).
 
@@ -771,13 +984,61 @@ def build_rch_array(
     PRISM SWB mode (`use_prism=True` or `ctx["use_prism"]`):
       rch_scale * swb_rch_m_d + Cache Creek MFR + seasonal irrigation,
       preserving the true east-west Teton rain shadow and seasonal snowmelt wave.
+    M9 mode (`ctx["m9_physics"]=True`):
+      Adds Gros Ventre upstream canyon MFR (`0.0085 m/d`), 1.65x northern West Bank flood-irrigation
+      pasture factor (`lat >= 43.535`), and (when `month` is passed) monthly PRISM SWB + DTW-lagged
+      `>40 F` valley-floor snowmelt pulse (`valley_thaw_rch_m_d`) on `top <= 2050 m`.
+    M10 mode (`ctx["m10_physics"]=True`):
+      Strictly mass-conserving PRISM 800 m SWB * DTW-lagged 3-band dimensionless SWB weight
+      (1979-2025 mean == 1.0000 -> transient annual diffuse recharge == SS PRISM SWB),
+      plus identical SS/transient canal irrigation schedule (zero 2.30x boost, zero lat>=43.535
+      threshold, zero gv_canyon_mfr_mask, zero valley_thaw no-ET override).
     """
     act2d = ctx["act2d"]
+    m9_on = bool(ctx.get("m9_physics", False))
+    m10_on = bool(ctx.get("m10_physics", False))
     prism_active = bool(ctx.get("use_prism", False)) if use_prism is None else bool(use_prism)
+    mfr_eff = float(mfr_melt_mult) if mfr_melt_mult is not None else float(rch_mult)
+    if m10_on and prism_active and "prism" in ctx:
+        pr = ctx["prism"]
+        rch_scale = float(p.get("rch_scale", 1.0))
+        base_ss = rch_scale * pr["swb_rch_annual_m_d"]
+        if m10_swb_weight_2d is not None:
+            rch = np.where(act2d, base_ss * m10_swb_weight_2d, 0.0)
+        elif month is not None:
+            rch = np.where(act2d, base_ss * float(rch_mult), 0.0)
+        elif quarter is not None:
+            q_mean = float(ctx.get("forcing_q_rch_mean", {}).get(int(quarter), 1.0))
+            anom = float(np.clip(rch_mult / max(q_mean, 0.05), 0.35, 2.25))
+            rch = np.where(act2d, rch_scale * pr["swb_rch_q_m_d"][int(quarter) - 1] * anom, 0.0)
+        else:
+            rch = np.where(act2d, base_ss * float(rch_mult), 0.0)
+        # Modest Cache Creek fan snowmelt runoff (~10 cfs; ZERO gv_canyon_mfr_mask!)
+        rch = np.where(ctx["cache_creek_mfr_mask"], rch + 0.0050 * mfr_eff, rch)
+        # Strictly SS == transient mass-conserving irrigation seepage (zero 2.30x boost, zero lat>=43.535!)
+        if irrig_mult > 0.0:
+            irr_add = p["irrig_rate"] * float(irrig_mult)
+            rch = np.where(act2d & ctx["irrig_mask"], rch + irr_add, rch)
+        return rch
     if prism_active and "prism" in ctx:
         pr = ctx["prism"]
         rch_scale = float(p.get("rch_scale", 1.0))
-        if quarter is None:
+        if month is not None:
+            mi = int(month) - 1
+            # Mountain/foothill (>2050 m): PRISM monthly SWB scaled by interannual MFR/snowmelt anomaly
+            m_mean = float(ctx.get("forcing_m_mfr_mean", {}).get(int(month), 1.0))
+            anom_m = float(np.clip(mfr_eff / max(m_mean, 0.05), 0.35, 2.50))
+            base_m = rch_scale * pr["swb_rch_m_d"][mi] * anom_m
+            rch = np.where(act2d, base_m, 0.0)
+            if m9_on and valley_thaw_rch_m_d is not None and "valley_floor_mask" in ctx:
+                # Valley floor (<=2050 m): direct DTW-lagged >40 F snowmelt infiltration (m/d) weighted
+                # by PRISM spatial rain shadow (valley_swb_spatial_weight, mean=1.0 across valley floor).
+                # Preserves sharp March/April snowmelt rise & May pre-runoff recession (WB-04)!
+                vf_mask = ctx["valley_floor_mask"]
+                sp_w = ctx["valley_swb_spatial_weight"]
+                vf_rch = rch_scale * valley_thaw_rch_m_d * sp_w
+                rch = np.where(vf_mask, vf_rch, rch)
+        elif quarter is None:
             base_field = rch_scale * pr["swb_rch_annual_m_d"]
             rch = np.where(act2d, base_field * rch_mult, 0.0)
         else:
@@ -786,9 +1047,30 @@ def build_rch_array(
             anom = float(np.clip(rch_mult / max(q_mean, 0.05), 0.35, 2.25))
             base_field = rch_scale * pr["swb_rch_q_m_d"][int(quarter) - 1]
             rch = np.where(act2d, base_field * anom, 0.0)
-        rch = np.where(ctx["cache_creek_mfr_mask"], rch + 0.0050 * rch_mult, rch)
+        rch = np.where(ctx["cache_creek_mfr_mask"], rch + 0.0050 * mfr_eff, rch)
+        if m9_on and "gv_canyon_mfr_mask" in ctx:
+            # Perennial buffered canyon mountain-front baseflow (keeps SS & Oct GV upstream gaining ~+25-45 cfs!)
+            gv_mfr_rate = float(p.get("gv_canyon_mfr_rate", 0.0105))
+            gv_mfr_mod = 0.85 + 0.15 * mfr_eff if month is not None else float(rch_mult)
+            rch = np.where(ctx["gv_canyon_mfr_mask"], rch + gv_mfr_rate * gv_mfr_mod, rch)
         if irrig_mult > 0.0:
-            rch = np.where(act2d & ctx["irrig_mask"], rch + p["irrig_rate"] * irrig_mult, rch)
+            if m9_on and month is not None:
+                # Monthly flood-irrigation canal/pasture seepage on Teton County coarse-gravel meadows:
+                # June 1 gate opening (0.0 in May -> preserves April snowmelt / May pre-runoff recession double peak),
+                # peaking strongly in Jun-Jul (West Bank Study 2005 pp. 11-14: 100-250 cfs diversions!).
+                m_irr_adj = {5: 0.0, 6: 1.50, 7: 1.95, 8: 0.95, 9: 0.20}.get(int(month), float(irrig_mult))
+                irr_season_boost = float(p.get("m9_irrig_season_boost", 2.30))
+                irr_add = p["irrig_rate"] * irr_season_boost * m_irr_adj
+            else:
+                irr_add = p["irrig_rate"] * irrig_mult
+            if m9_on and "north_wb_irrig_mask" in ctx:
+                # Full 2.25x seasonal pasture flood-irrigation boost in monthly transient mode;
+                # modest 1.20x annual-average weight in steady state so Zone 1 SS heads stay unbiased.
+                nwb_mult = 2.25 if month is not None else 1.20
+                irr_fac = np.where(ctx["north_wb_irrig_mask"], nwb_mult, 1.0)
+                rch = np.where(act2d & ctx["irrig_mask"], rch + irr_add * irr_fac, rch)
+            else:
+                rch = np.where(act2d & ctx["irrig_mask"], rch + irr_add, rch)
         return rch
 
     base_field = p["rch_base"] * (1.0 + p["orog_boost"] * ctx["elev_norm"])
@@ -797,9 +1079,17 @@ def build_rch_array(
     rch = np.where(ctx["butte_rch_mask"], rch * 0.25, rch)
     # M7 Tier-2: Teton Pass represented directly via Trail/Mosquito NHD L6 RIV;
     # keep modest diffuse hillside snowmelt fan runoff (~10.6 cfs) on Cache Creek fan
-    rch = np.where(ctx["cache_creek_mfr_mask"], rch + 0.0050 * rch_mult, rch)
+    rch = np.where(ctx["cache_creek_mfr_mask"], rch + 0.0050 * mfr_eff, rch)
+    if m9_on and "gv_canyon_mfr_mask" in ctx:
+        gv_mfr_rate = float(p.get("gv_canyon_mfr_rate", 0.0085))
+        rch = np.where(ctx["gv_canyon_mfr_mask"], rch + gv_mfr_rate * mfr_eff, rch)
     if irrig_mult > 0.0:
-        rch = np.where(act2d & ctx["irrig_mask"], rch + p["irrig_rate"] * irrig_mult, rch)
+        irr_add = p["irrig_rate"] * irrig_mult
+        if m9_on and "north_wb_irrig_mask" in ctx:
+            irr_fac = np.where(ctx["north_wb_irrig_mask"], 1.65, 1.0)
+            rch = np.where(act2d & ctx["irrig_mask"], rch + irr_add * irr_fac, rch)
+        else:
+            rch = np.where(act2d & ctx["irrig_mask"], rch + irr_add, rch)
     return rch
 
 

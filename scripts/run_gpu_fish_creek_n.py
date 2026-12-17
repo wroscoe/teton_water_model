@@ -238,7 +238,13 @@ def compute_kf(
 # ---------------------------------------------------------------------------
 # Source Temporal Load Schedules (Exact lb N/yr -> kg N per step)
 # ---------------------------------------------------------------------------
-def source_annual_delivered_lb_yr(src_id: int, year: float, quarter: int, scenario: str = "A") -> float:
+def source_annual_delivered_lb_yr(
+    src_id: int,
+    year: float,
+    quarter: int,
+    scenario: str = "A",
+    m10_vadose_priors: dict | None = None,
+) -> float:
     """Return instantaneous annualized delivered N load to groundwater (lb N/yr)
     for source `src_id` at calendar `year` and `quarter` (1..4)."""
     if src_id == 0:
@@ -271,8 +277,13 @@ def source_annual_delivered_lb_yr(src_id: int, year: float, quarter: int, scenar
             applied = 25000.0 + (28000.0 - 25000.0) * ((year - 2015.0) / 11.0)
         else:
             applied = 28000.0
-        f_deliv = {1: 0.82, 2: 0.54, 3: 0.54, 4: 0.82}[quarter]
-        val = applied * f_deliv
+        if m10_vadose_priors is not None:
+            # M10: emit applied load; cell-specific depth-aware TCD 2022 vadose delivery f_vad(r,c,qtr)
+            # is applied per septic particle in build_source_births()
+            val = applied
+        else:
+            f_deliv = {1: 0.82, 2: 0.54, 3: 0.54, 4: 0.82}[quarter]
+            val = applied * f_deliv
     elif src_id == 3:
         # Golf Courses (Shooting Star ~55% opened 2007-2009 + Teton Pines ~45%)
         # SIR Table 2: 20,000 lb/yr applied across 221 ac -> calibrated f_leach
@@ -302,7 +313,11 @@ def source_annual_delivered_lb_yr(src_id: int, year: float, quarter: int, scenar
     return val
 
 
-def build_timeline_and_emissions(quarters_sub: list[dict], dt: float):
+def build_timeline_and_emissions(
+    quarters_sub: list[dict],
+    dt: float,
+    m10_vadose_priors: dict | None = None,
+):
     """Build exact 5-day step timeline (1995 Q1 -> 2036 Q4) and per-step particle counts & masses."""
     q_starts = np.zeros(len(quarters_sub) + 1, dtype=np.float64)
     q_year_mid = np.zeros(len(quarters_sub), dtype=np.float64)
@@ -337,8 +352,8 @@ def build_timeline_and_emissions(quarters_sub: list[dict], dt: float):
         qtr = int(step_qtr[s])
         dt_s = min(dt, total_days - s * dt) if s == n_steps - 1 else dt
         for sid in range(N_SOURCES):
-            lb_yr_a = source_annual_delivered_lb_yr(sid, yr, qtr, "A")
-            lb_yr_b = source_annual_delivered_lb_yr(sid, yr, qtr, "B")
+            lb_yr_a = source_annual_delivered_lb_yr(sid, yr, qtr, "A", m10_vadose_priors=m10_vadose_priors)
+            lb_yr_b = source_annual_delivered_lb_yr(sid, yr, qtr, "B", m10_vadose_priors=m10_vadose_priors)
             step_mass_a[s, sid] = lb_yr_a * LB_TO_KG * (dt_s / 365.25)
             step_mass_b[s, sid] = lb_yr_b * LB_TO_KG * (dt_s / 365.25)
 
@@ -370,6 +385,8 @@ def build_source_births(
     h_l1_mean: np.ndarray,
     wseo_geo: dict,
     tr_wgs_utm: Transformer,
+    step_qtr: np.ndarray | None = None,
+    m10_vadose_priors: dict | None = None,
 ):
     """Pre-generate exact ordered birth positions (x, y, z), initial states, source IDs,
     and Scenario A/B per-particle masses (kg N) strictly in active West Bank alluvial aquifer."""
@@ -594,6 +611,18 @@ def build_source_births(
                 zs = top_m[rr, cc] - (4.0 * FT_TO_M)
                 birth_x[sl], birth_y[sl], birth_z[sl] = xs, ys, zs
                 birth_st[sl] = 1
+                if m10_vadose_priors is not None:
+                    rem_frac = float(m10_vadose_priors.get("mean_lysimeter_tn_removal_frac", 0.462))
+                    d_bypass = float(m10_vadose_priors.get("d_vad_bypass_m", 0.8))
+                    d_span = float(m10_vadose_priors.get("d_vad_full_removal_span_m", 4.2))
+                    w_mult = float(m10_vadose_priors.get("winter_cold_season_attenuation_multiplier", 0.65))
+                    q_cur = int(step_qtr[s]) if step_qtr is not None else 2
+                    att_q = rem_frac * (w_mult if q_cur in (1, 4) else 1.0)
+                    wt_c = np.minimum(top_m[rr, cc], np.nan_to_num(h_l1_mean[rr, cc], nan=top_m[rr, cc] - 2.0))
+                    d_vad_c = np.maximum(0.0, top_m[rr, cc] - wt_c)
+                    f_vad = (1.0 - att_q * np.clip((d_vad_c - d_bypass) / max(d_span, 1e-6), 0.0, 1.0)).astype(np.float32)
+                    birth_ma[sl] = (birth_ma[sl] * f_vad).astype(np.float32)
+                    birth_mb[sl] = (birth_mb[sl] * f_vad).astype(np.float32)
 
             elif sid == 3:
                 # Golf: Shooting Star (ramping 2006-2009 to 55%) + Teton Pines (45%)
@@ -646,7 +675,43 @@ def build_source_births(
 # ---------------------------------------------------------------------------
 # Main GPU Simulation Runner
 # ---------------------------------------------------------------------------
-def main() -> None:
+def main(argv: list[str] | None = None) -> None:
+    global GRID_NPZ, FLOW_NPZ, CAL_JSON, OUT_NPZ, OUT_PNG, OUT_JSON
+    import argparse
+    parser = argparse.ArgumentParser(description="West Bank / Fish Creek Multi-Source NO3-N 3D GPU Model")
+    parser.add_argument("--grid-npz", type=Path, default=None)
+    parser.add_argument("--flow-npz", type=Path, default=None)
+    parser.add_argument("--cal-json", type=Path, default=None)
+    parser.add_argument("--out-dir", type=Path, default=None)
+    parser.add_argument("--m10", action="store_true", default=False, help="Enable M10 TCD 2022 depth-aware vadose N attenuation priors (zero SIR 2013-5117 tuning)")
+    parser.add_argument("--priors-dir", type=Path, default=Path("/hd2/data/powjh-water-map/inputs/m10_science_priors"), help="Directory containing M10 vadose_nitrogen_and_source_priors.json")
+    args = parser.parse_args(argv)
+    m10_mode = bool(args.m10)
+    m10_vadose_priors = None
+    if m10_mode:
+        vp_path = args.priors_dir / "vadose_nitrogen_and_source_priors.json"
+        if vp_path.is_file():
+            m10_vadose_priors = json.loads(vp_path.read_text(encoding="utf-8")).get("tcd_2022_vadose_attenuation_model", {})
+        else:
+            m10_vadose_priors = {
+                "mean_lysimeter_tn_removal_frac": 0.462,
+                "d_vad_bypass_m": 0.8,
+                "d_vad_full_removal_span_m": 4.2,
+                "winter_cold_season_attenuation_multiplier": 0.65,
+            }
+        print(f"  [M10] TCD 2022 depth-aware vadose N attenuation enabled: rem={m10_vadose_priors.get('mean_lysimeter_tn_removal_frac', 0.462):.3f}, winter_mult={m10_vadose_priors.get('winter_cold_season_attenuation_multiplier', 0.65):.2f}")
+    if args.grid_npz is not None:
+        GRID_NPZ = args.grid_npz
+    if args.flow_npz is not None:
+        FLOW_NPZ = args.flow_npz
+    if args.cal_json is not None:
+        CAL_JSON = args.cal_json
+    if args.out_dir is not None:
+        args.out_dir.mkdir(parents=True, exist_ok=True)
+        OUT_NPZ = args.out_dir / "gpu_fish_creek_n.npz"
+        OUT_PNG = args.out_dir / "qa_fish_creek_n.png"
+        OUT_JSON = args.out_dir / "gpu_fish_creek_n.json"
+
     t_wall0 = time.perf_counter()
     assert torch.cuda.is_available(), "CUDA GPU is required"
     device = torch.device("cuda:0")
@@ -925,12 +990,15 @@ def main() -> None:
     (
         n_steps, fork_step, step_t, step_q, step_year, step_qtr,
         step_counts, step_mass_a, step_mass_b, q_year_mid, q_ndays,
-    ) = build_timeline_and_emissions(quarters_sub, DT_DAYS)
+    ) = build_timeline_and_emissions(quarters_sub, DT_DAYS, m10_vadose_priors=m10_vadose_priors)
 
     rng = np.random.default_rng(SEED)
     (
         step_tot, birth_x, birth_y, birth_z, birth_st, birth_src, birth_ma, birth_mb, seed_meta
-    ) = build_source_births(rng, step_counts, step_mass_a, step_mass_b, step_year, grid, h_l1_mean, wseo_geo, tr_wgs_utm)
+    ) = build_source_births(
+        rng, step_counts, step_mass_a, step_mass_b, step_year, grid, h_l1_mean, wseo_geo, tr_wgs_utm,
+        step_qtr=step_qtr, m10_vadose_priors=m10_vadose_priors,
+    )
 
     px = torch.from_numpy(birth_x).to(device)
     py = torch.from_numpy(birth_y).to(device)
@@ -1968,6 +2036,7 @@ def main() -> None:
         ],
         "quarterly_a": quarterly_a,
         "quarterly_b": quarterly_b,
+        "m10_mode": m10_mode,
     }
     OUT_JSON.parent.mkdir(parents=True, exist_ok=True)
     with open(OUT_JSON, "w") as f:

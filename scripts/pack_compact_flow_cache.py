@@ -201,18 +201,24 @@ def main(argv: list[str] | None = None) -> int:
     )
     parser.add_argument(
         "--input",
+        "--flow-npz",
+        dest="input",
         type=Path,
         default=DEFAULT_INPUT_NPZ,
         help=f"Input dense gpu_flow_*.npz (default: {DEFAULT_INPUT_NPZ})",
     )
     parser.add_argument(
         "--output",
+        "--out-npz",
+        dest="output",
         type=Path,
         default=DEFAULT_OUTPUT_NPZ,
         help=f"Output compact .npz path (default: {DEFAULT_OUTPUT_NPZ})",
     )
     parser.add_argument(
         "--grid",
+        "--grid-npz",
+        dest="grid",
         type=Path,
         default=DEFAULT_GRID_NPZ,
         help=f"Path to grid_3d.npz for active mask (default: {DEFAULT_GRID_NPZ})",

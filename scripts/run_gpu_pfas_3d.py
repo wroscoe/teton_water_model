@@ -205,7 +205,30 @@ def compute_kf(
     return kf, k_idx
 
 
-def main() -> None:
+def main(argv: list[str] | None = None) -> None:
+    global GRID_NPZ, FLOW_NPZ, CAL_JSON, OUT_NPZ, OUT_PNG, OUT_JSON
+    import argparse
+    parser = argparse.ArgumentParser(description="2M-Particle 3D RWPT+IST PFAS Transport")
+    parser.add_argument("--grid-npz", type=Path, default=None)
+    parser.add_argument("--flow-npz", type=Path, default=None)
+    parser.add_argument("--cal-json", type=Path, default=None)
+    parser.add_argument("--out-dir", type=Path, default=None)
+    parser.add_argument("--m10", action="store_true", default=False, help="Enable M10 clean science metadata mode (zero coordinate or dispersivity overrides)")
+    parser.add_argument("--priors-dir", type=Path, default=None, help="Optional M10 science priors directory")
+    args = parser.parse_args(argv)
+    m10_mode = bool(args.m10)
+    if args.grid_npz is not None:
+        GRID_NPZ = args.grid_npz
+    if args.flow_npz is not None:
+        FLOW_NPZ = args.flow_npz
+    if args.cal_json is not None:
+        CAL_JSON = args.cal_json
+    if args.out_dir is not None:
+        args.out_dir.mkdir(parents=True, exist_ok=True)
+        OUT_NPZ = args.out_dir / "gpu_pfas_3d.npz"
+        OUT_PNG = args.out_dir / "qa_gpu_pfas.png"
+        OUT_JSON = args.out_dir / "gpu_pfas_3d.json"
+
     t_wall0 = time.perf_counter()
     assert torch.cuda.is_available(), "CUDA GPU is required"
     device = torch.device("cuda:0")
@@ -1300,6 +1323,7 @@ def main() -> None:
             "river_capture_2036_pct_by_reach": riv_capture_by_group,
             "ghb_outflow_2036_pct": ghb_outflow_2036_pct,
             "residential_corridor_sep2025": res_stats,
+            "m10_mode": m10_mode,
         },
         "calibration_metrics": cal_summary,
         "well_verification_11": well_verification_11,

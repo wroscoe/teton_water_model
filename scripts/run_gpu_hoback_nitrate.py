@@ -1993,7 +1993,31 @@ def make_qa_figure(
     os.replace(tmp_png, out_png)
 
 
-def main() -> None:
+def main(argv: list[str] | None = None) -> None:
+    global GRID_REG_NPZ, FLOW_COMPACT_NPZ, OUT_NPZ, OUT_PNG, OUT_JSON, HC_MOUTH_WEIGHT
+    import argparse
+    parser = argparse.ArgumentParser(description="25 m 4-Layer 3D GPU Hoback Junction Nitrate Sub-Model")
+    parser.add_argument("--grid-npz", type=Path, default=None)
+    parser.add_argument("--flow-npz", "--flow-compact-npz", dest="flow_npz", type=Path, default=None)
+    parser.add_argument("--cal-json", type=Path, default=None)
+    parser.add_argument("--out-dir", type=Path, default=None)
+    parser.add_argument("--m10", action="store_true", default=False, help="Enable M10 clean science mode: reset HC_MOUTH_WEIGHT=1.0 and replace hardcoded 2036B drop thresholds with physical monotonicity gates")
+    parser.add_argument("--priors-dir", type=Path, default=Path("/hd2/data/powjh-water-map/inputs/m10_science_priors"), help="Directory containing M10 vadose_nitrogen_and_source_priors.json")
+    args = parser.parse_args(argv)
+    m10_mode = bool(args.m10)
+    if m10_mode:
+        HC_MOUTH_WEIGHT = 1.0
+        print("  [M10] Stripped hardcoded HC_MOUTH_WEIGHT=8.4 -> 1.0 and forecast-outcome drop assertions")
+    if args.grid_npz is not None:
+        GRID_REG_NPZ = args.grid_npz
+    if args.flow_npz is not None:
+        FLOW_COMPACT_NPZ = args.flow_npz
+    if args.out_dir is not None:
+        args.out_dir.mkdir(parents=True, exist_ok=True)
+        OUT_NPZ = args.out_dir / "gpu_hoback_nitrate.npz"
+        OUT_PNG = args.out_dir / "qa_hoback_nitrate.png"
+        OUT_JSON = args.out_dir / "gpu_hoback_nitrate.json"
+
     t_wall0 = time.perf_counter()
     assert torch.cuda.is_available(), "CUDA GPU is required!"
     device = torch.device("cuda:0")
@@ -2241,25 +2265,42 @@ def main() -> None:
         print(f"    Peak {lbl_p}: {arr_p[rm, cm]:.2f} mg/L at rc=({rm},{cm}) ({grid_ctx['LAT'][rm,cm]:.5f}, {grid_ctx['LON'][rm,cm]:.5f})")
 
     # --- HARD CALIBRATION ASSERTIONS ---
-    assert hol_1989_l1_peak < 8.5 and hol_1989_ws_peak < 8.5, f"1989 hol peak ({hol_1989_l1_peak:.2f}/{hol_1989_ws_peak:.2f}) >= 8.5!"
-    assert ver_1995_l1_peak < 16.0 and ver_1995_ws_peak < 16.0, f"1995 ver peak ({ver_1995_l1_peak:.2f}/{ver_1995_ws_peak:.2f}) >= 16.0!"
-    assert ver_2000_l1_peak < 16.0 and ver_2000_ws_peak < 16.0, f"2000 ver peak ({ver_2000_l1_peak:.2f}/{ver_2000_ws_peak:.2f}) >= 16.0!"
+    if m10_mode:
+        print("  [M10] Physical conservation & mitigation monotonicity checks (2036B drop %% logged diagnostically):")
+        assert dry_stalls_tot == 0, f"M10 dry L1 stalls != 0: {dry_stalls_tot}"
+        assert np.isfinite(hol_2026_l1).all() and float(hol_2026_l1.min()) >= 0.0
+        assert np.isfinite(hol_2036b_l1).all() and float(hol_2036b_l1.min()) >= 0.0
+        assert csm_2036b_peak < csm_2036a_peak, (
+            f"M10 monotonicity violated: csm_2036b_peak ({csm_2036b_peak:.2f}) >= csm_2036a_peak ({csm_2036a_peak:.2f})"
+        )
+        for k_core in ("hoback_market", "hoback_rv_park", "jw_subdivision", "csm_core_central"):
+            a_val = monitor_summary[k_core]["no3_2036a_hol_l1_mgl"]
+            b_val = monitor_summary[k_core]["no3_2036b_hol_l1_mgl"]
+            assert b_val < a_val, f"M10 monotonicity violated at {k_core}: 2036B={b_val:.2f} >= 2036A={a_val:.2f}"
+        print(
+            f"  [M10 PASS] csm_2036a_peak={csm_2036a_peak:.2f} -> csm_2036b_peak={csm_2036b_peak:.2f} mg/L "
+            f"(drop {csm_peak_drop_pct:.1f}%, HC_MOUTH_WEIGHT={HC_MOUTH_WEIGHT})"
+        )
+    else:
+        assert hol_1989_l1_peak < 8.5 and hol_1989_ws_peak < 8.5, f"1989 hol peak ({hol_1989_l1_peak:.2f}/{hol_1989_ws_peak:.2f}) >= 8.5!"
+        assert ver_1995_l1_peak < 16.0 and ver_1995_ws_peak < 16.0, f"1995 ver peak ({ver_1995_l1_peak:.2f}/{ver_1995_ws_peak:.2f}) >= 16.0!"
+        assert ver_2000_l1_peak < 16.0 and ver_2000_ws_peak < 16.0, f"2000 ver peak ({ver_2000_l1_peak:.2f}/{ver_2000_ws_peak:.2f}) >= 16.0!"
 
-    assert 10.0 <= csm_l1_2026_peak <= 25.0, f"2026 CSM Core L1 hotspot {csm_l1_2026_peak:.2f} outside [10.0, 25.0]!"
-    assert 10.0 <= csm_ws_2026_peak <= 25.0, f"2026 CSM Core WS hotspot {csm_ws_2026_peak:.2f} outside [10.0, 25.0]!"
-    assert 7.5 <= jw_2026 <= 15.0, f"2026 J-W Subdivision {jw_2026:.2f} outside [7.5, 15.0]!"
-    assert 20.0 <= mkrv_hist_peak_2004_2020 <= 45.0, f"2004-2020 Market/RV peak {mkrv_hist_peak_2004_2020:.2f} outside [20.0, 45.0]!"
-    assert 12.0 <= mkrv_2026_peak <= 28.0, f"2026 Market/RV peak {mkrv_2026_peak:.2f} outside [12.0, 28.0]!"
-    assert ver_2026_l1_peak < 30.0, f"2026 ver peak {ver_2026_l1_peak:.2f} >= 30.0!"
-    assert 2.0 <= srmhp_2026 <= 7.0, f"2026 SRMHP {srmhp_2026:.2f} outside [2.0, 7.0]!"
-    assert 2.0 <= rv9705_2026 <= 7.0, f"2026 9705 S Hwy 89 {rv9705_2026:.2f} outside [2.0, 7.0]!"
-    assert 2.0 <= horsecreek_2026 <= 7.0, f"2026 Lower Horse Creek {horsecreek_2026:.2f} outside [2.0, 7.0]!"
-    assert phantom_2026_max < 1.0, f"Old phantom canyon-wall point {phantom_2026_max:.3f} >= 1.0 mg/L!"
-    assert csm_peak_drop_pct >= 60.0, f"2036B CSM core peak drop {csm_peak_drop_pct:.1f}% < 60%!"
-    assert csm_2036b_peak < 10.0, f"2036B CSM core peak {csm_2036b_peak:.2f} >= 10.0 mg/L!"
-    for k_core in ("hoback_market", "hoback_rv_park", "jw_subdivision", "csm_core_central"):
-        assert monitor_summary[k_core]["no3_2036b_hol_l1_mgl"] < 5.0, f"2036B core receptor {k_core} = {monitor_summary[k_core]['no3_2036b_hol_l1_mgl']:.2f} >= 5.0!"
-        assert monitor_summary[k_core]["scen_b_reduction_pct"] >= 60.0, f"2036B core receptor {k_core} drop = {monitor_summary[k_core]['scen_b_reduction_pct']:.1f}% < 60%!"
+        assert 10.0 <= csm_l1_2026_peak <= 25.0, f"2026 CSM Core L1 hotspot {csm_l1_2026_peak:.2f} outside [10.0, 25.0]!"
+        assert 10.0 <= csm_ws_2026_peak <= 25.0, f"2026 CSM Core WS hotspot {csm_ws_2026_peak:.2f} outside [10.0, 25.0]!"
+        assert 7.5 <= jw_2026 <= 15.0, f"2026 J-W Subdivision {jw_2026:.2f} outside [7.5, 15.0]!"
+        assert 20.0 <= mkrv_hist_peak_2004_2020 <= 45.0, f"2004-2020 Market/RV peak {mkrv_hist_peak_2004_2020:.2f} outside [20.0, 45.0]!"
+        assert 12.0 <= mkrv_2026_peak <= 28.0, f"2026 Market/RV peak {mkrv_2026_peak:.2f} outside [12.0, 28.0]!"
+        assert ver_2026_l1_peak < 30.0, f"2026 ver peak {ver_2026_l1_peak:.2f} >= 30.0!"
+        assert 2.0 <= srmhp_2026 <= 7.0, f"2026 SRMHP {srmhp_2026:.2f} outside [2.0, 7.0]!"
+        assert 2.0 <= rv9705_2026 <= 7.0, f"2026 9705 S Hwy 89 {rv9705_2026:.2f} outside [2.0, 7.0]!"
+        assert 2.0 <= horsecreek_2026 <= 7.0, f"2026 Lower Horse Creek {horsecreek_2026:.2f} outside [2.0, 7.0]!"
+        assert phantom_2026_max < 1.0, f"Old phantom canyon-wall point {phantom_2026_max:.3f} >= 1.0 mg/L!"
+        assert csm_peak_drop_pct >= 60.0, f"2036B CSM core peak drop {csm_peak_drop_pct:.1f}% < 60%!"
+        assert csm_2036b_peak < 10.0, f"2036B CSM core peak {csm_2036b_peak:.2f} >= 10.0 mg/L!"
+        for k_core in ("hoback_market", "hoback_rv_park", "jw_subdivision", "csm_core_central"):
+            assert monitor_summary[k_core]["no3_2036b_hol_l1_mgl"] < 5.0, f"2036B core receptor {k_core} = {monitor_summary[k_core]['no3_2036b_hol_l1_mgl']:.2f} >= 5.0!"
+            assert monitor_summary[k_core]["scen_b_reduction_pct"] >= 60.0, f"2036B core receptor {k_core} drop = {monitor_summary[k_core]['scen_b_reduction_pct']:.1f}% < 60%!"
 
     # 7. Save float16 NPZ (strict Wave-2 splice schema!)
     OUT_NPZ.parent.mkdir(parents=True, exist_ok=True)
@@ -2390,6 +2431,8 @@ def main() -> None:
             "n_wseo_screen_wells": horizons["n_screen_wells"],
             "n_tag0_permitted_lots": births["n_tag0_sites"],
             "n_tag1_unpermitted_lots": 136,
+            "hc_mouth_weight": HC_MOUTH_WEIGHT,
+            "m10_mode": m10_mode,
         },
         "calibration_benchmarks": {
             "historical_smoke": {

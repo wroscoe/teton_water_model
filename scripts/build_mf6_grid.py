@@ -598,9 +598,83 @@ def build_alluvial_thickness(
     x_2d: np.ndarray,
     y_2d: np.ndarray,
     to_utm: pyproj.Transformer,
+    m9_physics: bool = False,
+    m10_grid: bool = False,
+    m10_priors_dir: Path | None = None,
 ) -> np.ndarray:
     """Build smooth Nolan & Miller (1995) / Nolan et al. (1998) valley-fill thickness B_alluv_m (m),
-    floored by nearby cleaned alluvial well depths + 15 m."""
+    floored by nearby cleaned alluvial well depths + 15 m (12 m in M10)."""
+    if m10_grid:
+        # M10: Load AMT/TDEM soundings directly from basin_thickness_and_stratigraphy_priors.json
+        # (WRIR 95-4204 Table 6 + Nolan et al. 1998; ZERO hardcoded sill_box!)
+        p_dir = m10_priors_dir or Path("/hd2/data/powjh-water-map/inputs/m10_science_priors")
+        bt_path = p_dir / "basin_thickness_and_stratigraphy_priors.json"
+        bt_doc = json.loads(bt_path.read_text(encoding="utf-8"))
+        soundings = bt_doc.get("amt_tdem_soundings") or []
+        if len(soundings) < 6:
+            raise RuntimeError(f"Expected >= 6 AMT/TDEM soundings in {bt_path}, found {len(soundings)}")
+        cx = np.array([float(s["utm_e_m"]) for s in soundings], dtype=np.float64)
+        cy = np.array([float(s["utm_n_m"]) for s in soundings], dtype=np.float64)
+        c_b = np.clip(np.array([float(s["aquifer_base_best_m"]) for s in soundings], dtype=np.float64), 25.0, 250.0)
+        rbf = RBFInterpolator(
+            np.column_stack([cx / 1000.0, cy / 1000.0]),
+            c_b,
+            kernel="thin_plate_spline",
+            smoothing=2.0,
+        )
+        xy_km = np.column_stack([x_2d.ravel() / 1000.0, y_2d.ravel() / 1000.0])
+        b_reg = np.clip(rbf(xy_km).reshape(NROW, NCOL), 25.0, 250.0)
+
+        # Taper smoothly to 10-15 m within 500 m of mapped bedrock/Teewinot/butte outcrops
+        # (Exclude Quaternary colluvium Qc/Qls which sits on top of valley alluvium!)
+        bedrock_mask = (base_zone == 6) | butte_mask | (~active)
+        dist_outcrop_m = distance_transform_edt(~bedrock_mask) * DELR
+        taper = np.clip(dist_outcrop_m / 500.0, 0.0, 1.0)
+        b_alluv = 10.0 + (b_reg - 10.0) * np.sqrt(taper)
+
+        wells_doc = json.loads((data_dir / "wells.geojson").read_text(encoding="utf-8"))
+        well_floor = np.zeros((NROW, NCOL), dtype=np.float64)
+        w_used = 0
+        for feat in wells_doc.get("features") or []:
+            p = feat.get("properties") or {}
+            d_ft = p.get("total_depth_ft")
+            if d_ft is None or float(d_ft) <= 0.0 or float(d_ft) > 950.0:
+                continue
+            lon, lat = feat["geometry"]["coordinates"][:2]
+            ux, uy = to_utm.transform(float(lon), float(lat))
+            c = int((ux - X_MIN) / DELR)
+            r = int((Y_MAX - uy) / DELC)
+            if 0 <= r < NROW and 0 <= c < NCOL and active[r, c] and (not butte_mask[r, c]) and base_zone[r, c] <= 4:
+                d_m = min(float(d_ft) * FT_TO_M + 15.0, 260.0)
+                if d_m > well_floor[r, c]:
+                    well_floor[r, c] = d_m
+                    w_used += 1
+
+        res_scale = 100.0 / DELR
+        if w_used > 0:
+            from scipy.ndimage import maximum_filter
+            # Normalized dilation/smoothing so real alluvial boreholes are NOT diluted by surrounding zeros!
+            mf_size = 2 * max(2, int(round(2.5 * res_scale))) + 1
+            wf_local = maximum_filter(well_floor, size=mf_size)
+            wf_mask = (wf_local > 0.0).astype(np.float64)
+            wf_num = gaussian_filter(wf_local, sigma=2.5 * res_scale)
+            wf_den = gaussian_filter(wf_mask, sigma=2.5 * res_scale)
+            # Blend normalized well floor smoothly where well support exists (wf_den > 0.05)
+            wf_norm = np.where(wf_den > 0.05, wf_num / np.maximum(wf_den, 1e-6), 0.0)
+            wf_blend = np.clip((wf_den - 0.05) / 0.35, 0.0, 1.0)
+            wf_eff = wf_norm * wf_blend
+            b_alluv = np.where((base_zone <= 4) & (~butte_mask) & active, np.maximum(b_alluv, wf_eff), b_alluv)
+
+        b_alluv = gaussian_filter(b_alluv, sigma=1.8 * res_scale)
+        b_alluv = np.where(bedrock_mask, np.minimum(b_alluv, 15.0), b_alluv)
+        b_alluv = np.clip(b_alluv, 10.0, 260.0).astype(np.float32)
+        print(
+            f"[STRAT-M10] AMT/TDEM ({len(soundings)} soundings, smoothing=2.0, 500m bedrock taper, zero sill_box) + "
+            f"{w_used} normalized well-depth floors: active range={b_alluv[active].min():.1f}..{b_alluv[active].max():.1f} m "
+            f"(median={float(np.median(b_alluv[active])):.1f} m)"
+        )
+        return b_alluv
+
     # Control points (lon, lat, thickness_m) from Nolan & Miller (1995) / Nolan et al. (1998)
     ctrl_pts = [
         # Mid-valley & Wilson deep graben fill (~200-245 m)
@@ -676,6 +750,23 @@ def build_alluvial_thickness(
 
     b_alluv = gaussian_filter(b_alluv, sigma=2.0 * res_scale)
     b_alluv = np.where(bedrock_mask, np.minimum(b_alluv, 15.0), b_alluv)
+    if m9_physics:
+        # K-05 (M9): Blacktail Butte - East Gros Ventre Butte structural bedrock/Teewinot sill
+        # across r=136..156, c=118..160 (scaled to active resolution) shoals b_alluv_m to 18.0 m
+        # so L2-L4 transition to low-K Zone 5/6 beneath the lower Gros Ventre upwelling reach.
+        r0_s = int(round(136 * res_scale))
+        r1_s = min(NROW, int(round(157 * res_scale)))
+        c0_s = int(round(118 * res_scale))
+        c1_s = min(NCOL, int(round(161 * res_scale)))
+        sill_box = np.zeros((NROW, NCOL), dtype=np.float64)
+        sill_box[r0_s:r1_s, c0_s:c1_s] = 1.0
+        sill_w = gaussian_filter(sill_box, sigma=1.8 * res_scale)
+        sill_w = np.clip(sill_w / max(float(sill_w.max()), 1e-6), 0.0, 1.0)
+        b_alluv = b_alluv * (1.0 - sill_w) + np.minimum(b_alluv, 18.0) * sill_w
+        print(
+            f"[STRAT-M9] Applied Zenith structural sill (r={r0_s}..{r1_s - 1}, c={c0_s}..{c1_s - 1}): "
+            f"median B_alluv_m in sill={float(np.median(b_alluv[r0_s:r1_s, c0_s:c1_s])):.1f} m"
+        )
     b_alluv = np.clip(b_alluv, 10.0, 260.0).astype(np.float32)
     print(
         f"[STRAT] B_alluv_m (from {w_used} alluvial well-depth constraints): "
@@ -700,7 +791,10 @@ def build_zones_3d(
     botm_m: np.ndarray,
     z_riv_floor: np.ndarray,
     dist_to_core_m: np.ndarray,
-) -> np.ndarray:
+    riv_cells: np.ndarray | None = None,
+    m9_physics: bool = False,
+    m10_grid: bool = False,
+) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, dict[str, Any]]:
     """Build 6x490x355 hydrogeologic zone_id map (0=inactive, 1..9=physical zones)."""
     # Identify exact Qtg symbols for JAC terrace detection & Ql windblown loess cap
     qtg_idxs = {i for i, p in enumerate(palette) if p["symbol"] in ("Qtg", "Qt")}
@@ -784,10 +878,229 @@ def build_zones_3d(
         z_k[~active] = 0
         zone_id[k] = z_k
 
+    kh_prior_mult_3d = np.ones((NLAY, NROW, NCOL), dtype=np.float32)
+    kv_aniso_mult_3d = np.ones((NLAY, NROW, NCOL), dtype=np.float32)
+    # Basin-wide Sy prior (used when m10_grid=True; populated cleanly by zone & lithology)
+    sy_prior_3d = np.full((NLAY, NROW, NCOL), 0.15, dtype=np.float32)
+    m9_zone_meta: dict[str, Any] = {"m9_physics": bool(m9_physics), "m10_grid": bool(m10_grid)}
+
+    if m10_grid:
+        res_scale = 100.0 / DELR
+        dh_riv = top_m.astype(np.float64) - z_riv_floor.astype(np.float64)
+
+        def _sym_mask(syms: set[str]) -> np.ndarray:
+            idxs = [i for i, pe in enumerate(palette) if pe.get("symbol") in syms]
+            return np.isin(geol_idx, idxs) if idxs else np.zeros((NROW, NCOL), dtype=bool)
+
+        # 1-cell RIV collar across all mainstem rivers (gid 1..7)
+        riv_mask_main = np.zeros((NROW, NCOL), dtype=bool)
+        if riv_cells is not None and len(riv_cells) > 0:
+            mr = riv_cells[riv_cells[:, 2] <= 7]
+            if len(mr) > 0:
+                riv_mask_main[mr[:, 0].astype(int), mr[:, 1].astype(int)] = True
+        riv_collar_1 = binary_dilation(riv_mask_main, iterations=max(1, int(round(res_scale))))
+
+        is_fine_veneer = _sym_mask({"Qfp", "Qs", "Qwl", "Ql"})
+        is_perched_terr = _sym_mask({"Qag", "Qt"})
+        is_periph_fan = _sym_mask({"Qf"})
+        is_bull_lake_till = _sym_mask({"Qg", "Qg2", "Qg2+Qc", "Qg3", "Qg4", "Qgt", "QTgd", "QTg", "Tg1"})
+        is_colluv_wall = _sym_mask({"Qc", "Qls", "Qlso", "Qlsoo", "Qlsy", "Qlg", "Qlt", "Qta", "Qtf"})
+        is_teewinot = _sym_mask({"Tte", "Ttec", "Ttem"})
+
+        # A. Elevated Terrace-Margin & Peripheral Fan Valley Fill (3.5 <= dh_riv <= 60 m outside 1-cell riv_collar)
+        # Strictly uniform basin-wide WSGS geology + DEM dh_riv rule (ZERO lat/lon boxes!)
+        upland_glacial_teewinot = active & (np.isin(base_zone, [4, 5]) | is_bull_lake_till | is_teewinot)
+        dist_upland_m = distance_transform_edt(~upland_glacial_teewinot) * DELR
+        perched_terr_mask = (
+            active
+            & (~butte_mask)
+            & (~riv_collar_1)
+            & is_perched_terr
+            & (dh_riv >= 3.5)
+            & (dh_riv <= 60.0)
+            & (dist_upland_m <= 1200.0)
+        )
+        periph_fan_mask = (
+            active
+            & (~butte_mask)
+            & (~riv_collar_1)
+            & is_periph_fan
+            & (dh_riv >= 3.5)
+            & (dh_riv <= 60.0)
+        )
+        n_terr_reclass = 0
+        for k in (0, 1, 2):
+            reclass_t = perched_terr_mask & np.isin(zone_id[k], [1, 2, 3])
+            zone_id[k, reclass_t] = 4
+            n_terr_reclass += int(reclass_t.sum())
+            kh_prior_mult_3d[k, perched_terr_mask & (zone_id[k] == 4)] = 0.45  # ~6.3 m/d = 20.7 ft/d fine terrace drift
+            fan_z3 = periph_fan_mask & (zone_id[k] == 3)
+            kh_prior_mult_3d[k, fan_z3] = np.minimum(kh_prior_mult_3d[k, fan_z3], 0.35)
+
+        # L2/L3 clay-rich Tertiary/basin-fill aquitard anisotropy where underlain by Zone 5/6 or near Teewinot
+        dist_tte_m = distance_transform_edt(~(active & is_teewinot)) * DELR if is_teewinot.any() else np.full((NROW, NCOL), 1e6)
+        underlain_tert = (perched_terr_mask | periph_fan_mask) & ((zone_id[3] >= 5) | (dist_tte_m <= 1200.0))
+        kv_aniso_mult_3d[2, underlain_tert] = np.minimum(kv_aniso_mult_3d[2, underlain_tert], 0.30)
+
+        # B. Bull Lake & Pre-Pinedale Glacial Till / Moraines (Pierce PP 1835) on valley/bench (dh_riv <= 60 m;
+        # avoid double-damping >60 m upland moraines which already receive 0.25x in build_kh_kv)
+        till_valley = active & (~butte_mask) & is_bull_lake_till & (dh_riv <= 60.0)
+        for k in (0, 1, 2):
+            m_tk = till_valley & (zone_id[k] == 4)
+            kh_prior_mult_3d[k, m_tk] = np.minimum(kh_prior_mult_3d[k, m_tk], 0.30)
+            kv_aniso_mult_3d[k, m_tk] = np.minimum(kv_aniso_mult_3d[k, m_tk], 0.25)
+
+        # C. Floodplain, Swamp & Lacustrine Fine Veneer (Qfp, Qs, Qwl, Ql): shallow L0 silt cap (SIR 2009-5160)
+        fine_active = active & (~butte_mask) & is_fine_veneer & (dh_riv <= 60.0)
+        kv_aniso_mult_3d[0, fine_active] = np.minimum(kv_aniso_mult_3d[0, fine_active], 0.25)
+
+        # D. Basin-Wide Valley-Wall Piedmont Colluvium / Landslide Interfingering (ZERO lat/lon boxes!)
+        gy_top, gx_top = np.gradient(top_m.astype(np.float64), DELC, DELR)
+        slope_deg = np.degrees(np.arctan(np.hypot(gx_top, gy_top)))
+        valley_wall = active & (np.isin(base_zone, [5, 6]) | is_colluv_wall) & (slope_deg > 8.0)
+        d_wall_m = distance_transform_edt(~valley_wall) * DELR if valley_wall.any() else np.full((NROW, NCOL), 1e6)
+        in_piedmont = active & (~butte_mask) & (d_wall_m <= 450.0) & (~riv_mask_main)
+        # Smooth transition from 0.25 at d=0 to 1.00 at d=450 m with 180 m e-folding length
+        norm_exp = 1.0 - math.exp(-450.0 / 180.0)
+        piedmont_mult = np.where(
+            in_piedmont,
+            0.25 + 0.75 * np.clip((1.0 - np.exp(-d_wall_m / 180.0)) / norm_exp, 0.0, 1.0),
+            1.0,
+        ).astype(np.float32)
+        n_piedmont_cells = 0
+        for k in (0, 1, 2):
+            m_pm = in_piedmont & np.isin(zone_id[k], [1, 2, 3, 8])
+            if k == 0:
+                n_piedmont_cells = int(m_pm.sum())
+            kh_prior_mult_3d[k, m_pm] = np.minimum(kh_prior_mult_3d[k, m_pm], piedmont_mult[m_pm])
+
+        # E. Basin-Wide Lithologic Specific Yield sy_prior_3d (ZERO lat >= 43.535 threshold!)
+        sy_base_by_lay = (0.19, 0.19, 0.18, 0.15, 0.10, 0.05)
+        for k in range(NLAY):
+            zk = zone_id[k]
+            sy_k = np.full((NROW, NCOL), sy_base_by_lay[k], dtype=np.float32)
+            if k <= 1:
+                sy_k[(zk == 1) | (zk == 2)] = 0.21
+                sy_k[zk == 3] = 0.19
+                sy_k[zk == 4] = 0.14
+                sy_k[zk == 5] = 0.10
+                sy_k[(zk == 6) | (zk == 9)] = 0.03
+                sy_k[zk == 7] = 0.18
+                sy_k[zk == 8] = 0.18
+                # Tie Sy = 0.15 directly to mapped Qfp/Qs/Qwl/Ql polygons basin-wide in L0 (and Qfp/Qs in L1)
+                if k == 0:
+                    sy_k[fine_active] = 0.15
+                else:
+                    sy_k[active & (~butte_mask) & _sym_mask({"Qfp", "Qs", "Qwl"})] = 0.15
+                # Bull Lake glacial till Sy = 0.13
+                sy_k[till_valley & (zk == 4)] = 0.13
+            elif k == 2:
+                sy_k[(zk == 1) | (zk == 2)] = 0.20
+                sy_k[zk == 3] = 0.19
+                sy_k[zk == 4] = 0.14
+                sy_k[zk == 5] = 0.10
+                sy_k[(zk == 6) | (zk == 9)] = 0.03
+                sy_k[zk == 7] = 0.18
+                sy_k[zk == 8] = 0.18
+            else:
+                sy_k[(zk == 6) | (zk == 9)] = 0.03
+            sy_prior_3d[k] = sy_k
+
+        m9_zone_meta.update({
+            "m10_perched_terrace_2d_cells": int(perched_terr_mask.sum()),
+            "m10_perched_terrace_reclass_l0_l2": int(n_terr_reclass),
+            "m10_peripheral_fan_2d_cells": int(periph_fan_mask.sum()),
+            "m10_bull_lake_till_valley_2d_cells": int(till_valley.sum()),
+            "m10_fine_veneer_l0_cells": int(fine_active.sum()),
+            "m10_valley_wall_piedmont_cells": int(n_piedmont_cells),
+            "m10_underlain_tertiary_kv_cells": int(underlain_tert.sum()),
+        })
+        print(
+            f"[ZONE-M10] Basin-wide WSGS+DEM hydrofacies (zero lat/lon boxes): "
+            f"perched_terr={int(perched_terr_mask.sum()):,} (reclass={n_terr_reclass:,}) | "
+            f"periph_fan={int(periph_fan_mask.sum()):,} | till_val={int(till_valley.sum()):,} | "
+            f"fine_Qfp/Qs/Qwl/Ql={int(fine_active.sum()):,} (Sy=0.15, L0 Kv=0.25x) | "
+            f"piedmont_450m={n_piedmont_cells:,}"
+        )
+
+    if m9_physics:
+        res_scale = 100.0 / DELR
+        # 1. K-04: Northern Gros Ventre terrace-margin fine glaciofluvial / Bull Lake-Pinedale facies
+        # Strictly WSGS geology + DEM height above z_riv_floor (ZERO well coordinates!)
+        gv_riv_mask = np.zeros((NROW, NCOL), dtype=bool)
+        if riv_cells is not None and len(riv_cells) > 0:
+            gv_rows = riv_cells[riv_cells[:, 2] == 3]
+            if len(gv_rows) > 0:
+                gv_riv_mask[gv_rows[:, 0].astype(int), gv_rows[:, 1].astype(int)] = True
+        gv_riv_collar = binary_dilation(gv_riv_mask, iterations=max(1, int(round(res_scale))))
+        gv_terrace_syms = {"Qag", "Qtg", "Qg2", "Qlb", "Qf", "Qc", "Qfp"}
+        gv_sym_idxs = [i for i, pe in enumerate(palette) if pe.get("symbol") in gv_terrace_syms]
+        is_gv_sym = np.isin(geol_idx, gv_sym_idxs) if gv_sym_idxs else np.zeros((NROW, NCOL), dtype=bool)
+        gv_terrace_till_mask = (
+            active
+            & (~butte_mask)
+            & east_of_snake
+            & (lat_2d >= 43.612)
+            & (lon_2d >= -110.655)
+            & (~gv_riv_collar)
+            & ((top_m - z_riv_floor) >= 3.2)
+            & is_gv_sym
+        )
+        # Reclassify Zone 1/2/3 in L0-L2 on gv_terrace_till_mask -> Zone 4 (fine glaciofluvial drift)
+        # and set kh_prior_mult_3d so prior kh = 3.6 m/d (11.8 ft/d) assuming k4=14.0 m/d (avoid double-damping >60m upland moraines)
+        k4_ref_mult = float(3.6 / 14.0)  # 0.25714 -> 3.6 m/d = 11.8 ft/d
+        not_upland_z4 = top_m <= (z_riv_floor + 60.0)
+        n_k04_reclass = 0
+        for k in (0, 1, 2):
+            reclass_k = gv_terrace_till_mask & np.isin(zone_id[k], [1, 2, 3])
+            zone_id[k, reclass_k] = 4
+            n_k04_reclass += int(reclass_k.sum())
+            set_prior_k = gv_terrace_till_mask & (zone_id[k] == 4) & not_upland_z4
+            kh_prior_mult_3d[k, set_prior_k] = k4_ref_mult
+        # L2/L3 clay-rich upper Teewinot aquitard anisotropy (kh/kv ~ 30 via 0.30x Kv mult on k=2)
+        kv_aniso_mult_3d[2, gv_terrace_till_mask] = 0.30
+
+        # 2. WB-08: Western Wilson piedmont / landslide-toe low-K taper (interfingered colluvium/overbank facies)
+        west_margin_wall = (
+            active
+            & west_of_snake
+            & (lat_2d >= 43.480)
+            & (lat_2d <= 43.525)
+            & (lon_2d <= -110.865)
+            & np.isin(base_zone, [4, 5, 6])
+        )
+        dist_west_margin_m = distance_transform_edt(~west_margin_wall) * DELR
+        # Smooth latitude envelope over 43.485..43.520 (0.005 deg fade at N/S edges)
+        lat_env = np.clip((lat_2d - 43.482) / 0.005, 0.0, 1.0) * np.clip((43.523 - lat_2d) / 0.005, 0.0, 1.0)
+        # Confine piedmont low-K transition strictly to <= 700 m from western valley wall:
+        # mult = 0.14 (~58 m/d = 190 ft/d) for d <= 520 m, tapering smoothly to 1.0 by d = 700 m
+        # so western Wilson (TCT-A4/A5 at 538-608 m) sits in the transition without damming TCT-A3 (1,217 m)!
+        u_w = np.clip((dist_west_margin_m - 520.0) / 180.0, 0.0, 1.0)
+        taper_w = 0.14 + 0.86 * (u_w ** 1.2)
+        wilson_mult = 1.0 - lat_env * (1.0 - taper_w)
+        wilson_mask = active & west_of_snake & (zone_id[0] == 8) & (wilson_mult < 0.999)
+        for k in (0, 1, 2):
+            apply_w = wilson_mask & (zone_id[k] == 8)
+            kh_prior_mult_3d[k, apply_w] = np.minimum(kh_prior_mult_3d[k, apply_w], wilson_mult[apply_w].astype(np.float32))
+
+        m9_zone_meta.update({
+            "k04_gv_terrace_till_2d_cells": int(gv_terrace_till_mask.sum()),
+            "k04_reclassified_l0_l2_cells": int(n_k04_reclass),
+            "k04_prior_mult": round(k4_ref_mult, 5),
+            "k04_l2_l3_kv_aniso_mult": 0.30,
+            "wb08_wilson_piedmont_cells": int(wilson_mask.sum()),
+            "wb08_min_kh_prior_mult": round(float(kh_prior_mult_3d[0, wilson_mask].min()), 4) if wilson_mask.any() else 1.0,
+        })
+        print(
+            f"[ZONE-M9] K-04 GV terrace-margin till: {int(gv_terrace_till_mask.sum()):,} 2D cells "
+            f"(reclassified {n_k04_reclass:,} L0-L2 cells -> Zone 4 @ {k4_ref_mult:.4f}x Kh, 0.30x L3 Kv) | "
+            f"WB-08 Wilson piedmont taper: {int(wilson_mask.sum()):,} cells (min mult={m9_zone_meta['wb08_min_kh_prior_mult']})"
+        )
+
     for k in range(NLAY):
         cnt = Counter(zone_id[k][active].tolist())
         print(f"  [ZONE] Layer {k + 1}: {dict(sorted(cnt.items()))}")
-    return zone_id
+    return zone_id, kh_prior_mult_3d, kv_aniso_mult_3d, sy_prior_3d, m9_zone_meta
 
 
 def build_riv_cells(
@@ -802,7 +1115,13 @@ def build_riv_cells(
     lat_2d: np.ndarray,
     to_utm: pyproj.Transformer,
     from_utm: pyproj.Transformer,
-) -> tuple[np.ndarray, dict[str, Any]]:
+    m9_physics: bool = False,
+    m10_grid: bool = False,
+    base_zone: np.ndarray | None = None,
+    geol_idx: np.ndarray | None = None,
+    palette: list[dict[str, str]] | None = None,
+    tucker_ranch_json: Path | None = None,
+) -> tuple[np.ndarray, np.ndarray, np.ndarray, dict[str, Any]]:
     """Rasterize the 5 valley rivers into 7 stream groups with exact 10m DEM
     thalweg extraction, monotonic downstream profiles, and verified chainage."""
 
@@ -1012,6 +1331,75 @@ def build_riv_cells(
             "total_drop_m": round(float(mono_thalweg[0] - mono_thalweg[-1]), 2),
             "gage_anchors": gage_anchors,
         }
+
+        if m9_physics and rkey == "fish_creek":
+            # WB-05 (M9): Extend upper Fish Creek / Lake Creek braided floodplain channel westward
+            # across Village Flats (E=512,250..513,050, N=4,823,150..4,824,450) along the 10 m 3DEP low thalweg.
+            fc_existing = [(int(r[0]), int(r[1]), float(r[3]), float(r[5])) for r in rows_out if int(r[2]) == 4]
+            fc_by_row: dict[int, tuple[int, float, float]] = {}
+            for fr, fc_c, ftw, fch in fc_existing:
+                if fr not in fc_by_row or fc_c < fc_by_row[fr][0]:
+                    fc_by_row[fr] = (fc_c, ftw, fch)
+            vf_added = 0
+            vf_tw_list = []
+            vf_box = (
+                active
+                & (x_2d >= 512250.0) & (x_2d <= 513050.0)
+                & (y_2d >= 4823150.0) & (y_2d <= 4824450.0)
+            )
+            vr_arr, vc_arr = np.nonzero(vf_box)
+            # Sample candidate cells strictly west of mainstem Fish Creek whose DEM sits in the flat floodplain swale
+            # (within +0.65 m of that row's Fish Creek thalweg)
+            cand_vf = []
+            for r_v, c_v in zip(vr_arr.tolist(), vc_arr.tolist()):
+                if (r_v, c_v) in occupied or r_v not in fc_by_row:
+                    continue
+                main_c, main_tw, main_ch = fc_by_row[r_v]
+                if c_v >= main_c or (main_c - c_v) * DELR > 550.0:
+                    continue
+                if float(top_m[r_v, c_v]) <= main_tw + 0.65:
+                    cand_vf.append((r_v, c_v, main_tw, main_ch))
+            # Keep cells connected (8-neighbor) to mainstem Fish Creek via iterative flood-fill
+            cand_map = {(r_v, c_v): (main_tw, main_ch) for r_v, c_v, main_tw, main_ch in cand_vf}
+            accepted_vf: set[tuple[int, int]] = set()
+            changed = True
+            while changed:
+                changed = False
+                for rc_v in list(cand_map.keys()):
+                    if rc_v in accepted_vf:
+                        continue
+                    r_v, c_v = rc_v
+                    if any((r_v + dr, c_v + dc) in occupied or (r_v + dr, c_v + dc) in accepted_vf
+                           for dr in (-1, 0, 1) for dc in (-1, 0, 1)):
+                        accepted_vf.add(rc_v)
+                        changed = True
+            gspec_fc = RIV_GROUPS[4]
+            for r_v, c_v in sorted(accepted_vf):
+                main_tw, main_ch = cand_map[(r_v, c_v)]
+                # Sample 10 m DEM 5th-percentile thalweg inside cell, capped at main_tw + 0.25 m
+                tw_raw, _ = _cell_min_dem_m(r_v, c_v, LineString([(x_2d[r_v, c_v] - 10.0, y_2d[r_v, c_v]), (x_2d[r_v, c_v] + 10.0, y_2d[r_v, c_v])]))
+                tw_v = min(tw_raw, main_tw + 0.25)
+                rbot_v = tw_v - float(gspec_fc["bed_depth_m"])
+                occupied[(r_v, c_v)] = tw_v
+                vf_added += 1
+                vf_tw_list.append(tw_v)
+                rows_out.append([
+                    float(r_v),
+                    float(c_v),
+                    4.0,
+                    round(tw_v, 3),
+                    round(rbot_v, 3),
+                    round(main_ch, 5),
+                    round(float(DELR), 2),
+                    float(gspec_fc["width_m"]),
+                ])
+            river_meta["fish_creek"]["m9_village_flats_ext_cells"] = vf_added
+            if vf_added > 0:
+                print(
+                    f"  [RIV-M9] WB-05 Village Flats Fish Creek westward extension: +{vf_added} cells "
+                    f"(thalweg={min(vf_tw_list):.2f}..{max(vf_tw_list):.2f} m / "
+                    f"{min(vf_tw_list) * M_TO_FT:.1f}..{max(vf_tw_list) * M_TO_FT:.1f} ft NAVD88)"
+                )
 
     # -------------------------------------------------------------------------
     # M7 Tier-2: NHD Layer 6 perennial & valley-floor tributaries (gid 8 & 9)
@@ -1256,10 +1644,171 @@ def build_riv_cells(
                 }
         river_meta["tributaries"] = trib_meta
 
+    # M10 Basin-Wide Floodplain Braided Anabranches (replaces WB-05 single UTM box uniformly!)
+    if m10_grid and base_zone is not None:
+        from scipy.ndimage import uniform_filter
+        tucker_excl = np.zeros((NROW, NCOL), dtype=bool)
+        if tucker_ranch_json is not None and tucker_ranch_json.is_file():
+            tr_doc = json.loads(tucker_ranch_json.read_text(encoding="utf-8"))
+            for cell_d in tr_doc.get("drn_cells") or []:
+                rt, ct = int(cell_d["row"]), int(cell_d["col"])
+                if 0 <= rt < NROW and 0 <= ct < NCOL:
+                    tucker_excl[rt, ct] = True
+        main_mask = np.zeros((NROW, NCOL), dtype=bool)
+        main_tw = np.full((NROW, NCOL), np.nan, dtype=np.float64)
+        main_gid = np.zeros((NROW, NCOL), dtype=np.int32)
+        main_ch = np.zeros((NROW, NCOL), dtype=np.float64)
+        for row_r in rows_out:
+            g = int(row_r[2])
+            if 1 <= g <= 6:
+                r_i, c_i = int(row_r[0]), int(row_r[1])
+                main_mask[r_i, c_i] = True
+                main_tw[r_i, c_i] = float(row_r[3])
+                main_gid[r_i, c_i] = g
+                main_ch[r_i, c_i] = float(row_r[5])
+        dist_m, nn_idx = distance_transform_edt(~main_mask, return_indices=True)
+        dist_m = dist_m * DELR
+        nn_tw = main_tw[nn_idx[0], nn_idx[1]]
+        nn_gid = main_gid[nn_idx[0], nn_idx[1]]
+        nn_ch = main_ch[nn_idx[0], nn_idx[1]]
+
+        occ_mask = np.zeros((NROW, NCOL), dtype=bool)
+        for r_o, c_o in occupied:
+            occ_mask[r_o, c_o] = True
+
+        # Active concave floodplain swales (TPI <= 0, base_zone in 1..2) within 500 m of mainstems
+        # where cell elevation sits within +0.20 m of nearest mainstem thalweg (excluding Tucker Ranch ponds)
+        win_tpi = max(3, int(round(5.0 * (100.0 / DELR))))
+        if win_tpi % 2 == 0:
+            win_tpi += 1
+        tpi_local = top_m.astype(np.float64) - uniform_filter(top_m.astype(np.float64), size=win_tpi, mode="nearest")
+        cand_ana = (
+            active
+            & (~occ_mask)
+            & (~tucker_excl)
+            & (dist_m <= 500.0)
+            & np.isin(base_zone, [1, 2])
+            & (top_m.astype(np.float64) <= nn_tw + 0.20)
+            & (tpi_local <= 0.0)
+        )
+        lbl_a, _ = label(cand_ana | main_mask, structure=np.ones((3, 3), dtype=int))
+        main_lbls = set(lbl_a[main_mask].tolist()) - {0}
+        conn_ana = cand_ana & np.isin(lbl_a, list(main_lbls))
+        ar, ac = np.nonzero(conn_ana)
+        ana_counts: dict[int, int] = {}
+        for r_a, c_a in zip(ar.tolist(), ac.tolist()):
+            if (r_a, c_a) in occupied:
+                continue
+            g_a = int(nn_gid[r_a, c_a])
+            tw_m = float(nn_tw[r_a, c_a])
+            ch_a = float(nn_ch[r_a, c_a])
+            gspec = RIV_GROUPS[g_a]
+            tw_raw, _ = _cell_min_dem_m(
+                r_a, c_a,
+                LineString([(x_2d[r_a, c_a] - 10.0, y_2d[r_a, c_a]), (x_2d[r_a, c_a] + 10.0, y_2d[r_a, c_a])]),
+            )
+            if tw_raw > tw_m + 0.50:
+                continue
+            tw_v = min(tw_raw, tw_m + 0.25)
+            rbot_v = tw_v - float(gspec["bed_depth_m"])
+            # Realistic braided side-channel width (20% of mainstem, capped at 6 m)
+            ana_wid = round(min(6.0, max(2.0, 0.20 * float(gspec["width_m"]))), 2)
+            occupied[(r_a, c_a)] = tw_v
+            ana_counts[g_a] = ana_counts.get(g_a, 0) + 1
+            rows_out.append([
+                float(r_a),
+                float(c_a),
+                float(g_a),
+                round(tw_v, 3),
+                round(rbot_v, 3),
+                round(ch_a, 5),
+                round(float(DELR), 2),
+                ana_wid,
+            ])
+        river_meta["m10_basin_wide_anabranches"] = {
+            "total_added": int(sum(ana_counts.values())),
+            "by_gid": {str(k): int(v) for k, v in sorted(ana_counts.items())},
+        }
+        print(f"  [RIV-M10] Basin-wide DEM floodplain anabranches: +{sum(ana_counts.values())} cells ({ana_counts})")
+
     riv_cells = np.asarray(rows_out, dtype=np.float64)
     # Verify uniqueness of (row, col)
     rc_pairs = [(int(row[0]), int(row[1])) for row in riv_cells]
     assert len(rc_pairs) == len(set(rc_pairs)), "Duplicate (row, col) detected in riv_cells!"
+
+    # Compute M10 sidecar arrays (preserving exact (N_riv, 8) shape of riv_cells for backward compatibility!):
+    # 1. riv_incision_m: DEM bank-to-thalweg relief using local 200 m floodplain bench (p20 of 5x5 top_m)
+    # 2. riv_bed_kv_mult: SIR 2009-5160 Table 2 sediment-coupled streambed factor (slope + Qfp/Qs silt),
+    #    normalized per reach gid so group c_map[gid] retains physical units.
+    n_riv = len(riv_cells)
+    riv_incision_m = np.zeros(n_riv, dtype=np.float32)
+    riv_bed_kv_mult = np.ones(n_riv, dtype=np.float32)
+    if m10_grid and n_riv > 0:
+        from scipy.ndimage import percentile_filter
+        win_sz = max(3, int(round(5.0 * (100.0 / DELR))))
+        if win_sz % 2 == 0:
+            win_sz += 1
+        bank_p25 = percentile_filter(top_m.astype(np.float64), percentile=25, size=win_sz, mode="nearest")
+        rr_all = riv_cells[:, 0].astype(int)
+        cc_all = riv_cells[:, 1].astype(int)
+        tw_all = riv_cells[:, 3].astype(np.float64)
+        riv_incision_m = np.clip(tw_all - bank_p25[rr_all, cc_all] + 0.15, -0.65, 0.35).astype(np.float32)
+
+        # Surficial silty floodplain mask (Qfp/Qs) for SIR 2009-5160 Table 2 Kv/Kh anisotropy
+        if geol_idx is not None and palette is not None:
+            silt_idxs = [i for i, pe in enumerate(palette) if pe.get("symbol") in ("Qfp", "Qs", "Qwl")]
+            is_silt_2d = np.isin(geol_idx, silt_idxs) if silt_idxs else np.zeros((NROW, NCOL), dtype=bool)
+        else:
+            is_silt_2d = np.zeros((NROW, NCOL), dtype=bool)
+
+        raw_kv_m = np.ones(n_riv, dtype=np.float64)
+        for gid_u in sorted(RIV_GROUPS):
+            idx_g = np.flatnonzero(riv_cells[:, 2].astype(int) == gid_u)
+            if len(idx_g) == 0:
+                continue
+            sub_ch = riv_cells[idx_g, 5]
+            order = np.argsort(sub_ch)
+            idx_ord = idx_g[order]
+            tw_o = riv_cells[idx_ord, 3]
+            cl_o = np.cumsum(np.maximum(riv_cells[idx_ord, 6], 10.0))
+            if len(idx_ord) >= 3:
+                # Smooth monotonic slope estimate along stream reach
+                slopes = np.abs(np.gradient(tw_o, cl_o))
+                slopes = np.convolve(np.pad(slopes, 2, mode="edge"), np.ones(5) / 5.0, mode="valid")
+            else:
+                slopes = np.full(len(idx_ord), 0.004, dtype=np.float64)
+
+            for loc_i, g_pos in enumerate(idx_ord):
+                s_ch = float(slopes[loc_i])
+                r_g, c_g = int(riv_cells[g_pos, 0]), int(riv_cells[g_pos, 1])
+                silt_cell = bool(is_silt_2d[r_g, c_g])
+                # SIR 2009-5160 Table 2: high-gradient cobble (>=0.006 -> 1.0), mid gravel (~0.0025 -> 0.35),
+                # low-gradient silty Qfp/Qs (<=0.0015 -> 0.12; coarse gravel -> 0.22)
+                if s_ch >= 0.006:
+                    kv_f = 1.0
+                elif s_ch >= 0.0025:
+                    t = (s_ch - 0.0025) / (0.006 - 0.0025)
+                    kv_f = 0.35 + 0.65 * t
+                else:
+                    floor_kv = 0.12 if silt_cell else 0.22
+                    t = np.clip((s_ch - 0.0010) / (0.0025 - 0.0010), 0.0, 1.0)
+                    kv_f = floor_kv + (0.35 - floor_kv) * t
+                if silt_cell:
+                    kv_f *= 0.80
+                raw_kv_m[g_pos] = kv_f
+            # Normalize per reach gid so group conductance c_map[gid] retains physical units
+            g_mean = float(np.mean(raw_kv_m[idx_g]))
+            if g_mean > 1e-6:
+                raw_kv_m[idx_g] = np.clip(raw_kv_m[idx_g] / g_mean, 0.25, 2.50)
+        riv_bed_kv_mult = raw_kv_m.astype(np.float32)
+        river_meta["m10_incision_and_anisotropy"] = {
+            "riv_incision_m_range": [round(float(riv_incision_m.min()), 3), round(float(riv_incision_m.max()), 3)],
+            "riv_bed_kv_mult_range": [round(float(riv_bed_kv_mult.min()), 3), round(float(riv_bed_kv_mult.max()), 3)],
+        }
+        print(
+            f"  [RIV-M10] DEM incision d0 range={riv_incision_m.min():+.2f}..{riv_incision_m.max():+.2f} m | "
+            f"SIR 2009-5160 streambed Kv mult range={riv_bed_kv_mult.min():.2f}..{riv_bed_kv_mult.max():.2f}"
+        )
 
     grp_counts = Counter(int(row[2]) for row in riv_cells)
     print(f"[RIV] Total unique RIV cells: {len(riv_cells):,}")
@@ -1270,7 +1819,7 @@ def build_riv_cells(
             f"  group {gid} ({gname:17s}): {grp_counts[gid]:4d} cells | "
             f"thalweg={sub[:, 3].max():.1f} -> {sub[:, 3].min():.1f} m"
         )
-    return riv_cells, river_meta
+    return riv_cells, riv_incision_m, riv_bed_kv_mult, river_meta
 
 
 def compute_valley_floor_datum(riv_cells: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
@@ -1312,6 +1861,8 @@ def build_drn_cells(
     from_utm: pyproj.Transformer,
     geol_idx: np.ndarray,
     palette: list[dict[str, Any]],
+    m9_physics: bool = False,
+    tucker_ranch_json: Path | None = None,
 ) -> tuple[np.ndarray, dict[str, Any]]:
     """Build three-tier DEM-only topographic drains (DRN) strictly from 10m 3DEP DEM + geology
     (zero well-head leakage, zero external API calls):
@@ -1454,6 +2005,41 @@ def build_drn_cells(
         & ((base_zone >= 5) | butte_mask | (top_m > z_riv_floor + 35.0))
     )
 
+    n_gv_drn_suppressed = 0
+    if m9_physics:
+        # K-05 (M9): Suppress competing Tier 1/2 canyon DRN cells within 200 m of Gros Ventre (gid == 3)
+        # so canyon mountain-front groundwater discharges directly into the incised Gros Ventre River!
+        gv_mask_2d = np.zeros((NROW, NCOL), dtype=bool)
+        gv_rows_d = riv_cells[riv_cells[:, 2] == 3]
+        if len(gv_rows_d) > 0:
+            gv_mask_2d[gv_rows_d[:, 0].astype(int), gv_rows_d[:, 1].astype(int)] = True
+        dist_gv_m = distance_transform_edt(~gv_mask_2d) * DELR
+        gv_sup = (is_canyon | is_seep) & (dist_gv_m <= 200.0)
+        n_gv_drn_suppressed = int(gv_sup.sum())
+        is_canyon = is_canyon & (~gv_sup)
+        is_seep = is_seep & (~gv_sup)
+
+    # WB-12 (M9/M10): Load Tucker Ranch Reservoir No. 23 & 24 spillway DRN cells (drn_type = 4, exempt from drn_t3_scale)
+    tucker_drn_rows: list[tuple[float, float, float, float, float]] = []
+    tucker_mask = np.zeros((NROW, NCOL), dtype=bool)
+    if tucker_ranch_json is not None and tucker_ranch_json.is_file():
+        tr_doc = json.loads(tucker_ranch_json.read_text(encoding="utf-8"))
+        for cell_d in tr_doc.get("drn_cells") or []:
+            r_t = int(cell_d["row"])
+            c_t = int(cell_d["col"])
+            if 0 <= r_t < NROW and 0 <= c_t < NCOL and active[r_t, c_t] and (not riv_mask[r_t, c_t]):
+                tucker_mask[r_t, c_t] = True
+                tucker_drn_rows.append((
+                    float(r_t),
+                    float(c_t),
+                    4.0,
+                    float(cell_d["elev_m"]),
+                    float(cell_d["cond_m2d"]),
+                ))
+        # Ensure zero duplicate (r, c) cells across DRN tiers
+        is_canyon = is_canyon & (~tucker_mask)
+        is_seep = is_seep & (~tucker_mask)
+
     # Physically scaled DRN conductances:
     #   Tier 1 (line feature): scales with cell length (DELR / 100.0)
     #   Tier 2 & Tier 3 (areal seepage): scales with cell area ((DELR * DELC) / 10000.0)
@@ -1485,12 +2071,16 @@ def build_drn_cells(
         & (~riv_collar)
         & (~is_canyon)
         & (~is_seep)
+        & (~tucker_mask)
         & (valley_excl | ((~butte_mask) & (base_zone <= 4) & (top_m <= z_riv_floor + 40.0)))
     )
     vr, vc = np.where(is_valley_seep)
     for r, c in zip(vr.tolist(), vc.tolist()):
         cond_v = c_t3_qs if bool(is_swamp_qs[r, c]) else c_t3_other
         rows_list.append((float(r), float(c), 3.0, float(top_m[r, c]), cond_v))
+
+    # Tier 4 (M9 WB-12): Tucker Ranch Reservoir spillway drains
+    rows_list.extend(tucker_drn_rows)
 
     drn_cells = np.array(rows_list, dtype=np.float64)
     n_canyon = int(is_canyon.sum())
@@ -1508,12 +2098,15 @@ def build_drn_cells(
         "valley_qs_seep_cells": n_qs_seep,
         "valley_seep_cond_m2d": c_t3_other,
         "valley_qs_cond_m2d": c_t3_qs,
+        "tucker_ranch_drn_type4_cells": int(len(tucker_drn_rows)),
+        "gv_canyon_drn_suppressed_cells": n_gv_drn_suppressed,
         "valley_excluded_active_cells": int((active & valley_excl).sum()),
     }
     print(
         f"[DRN] Built {len(drn_cells):,} DEM topographic drains in {time.monotonic() - t0:.2f}s: "
         f"canyon_thalweg={n_canyon:,} (C={c_t1:.2f}), seepage_face={n_seep:,} (C={c_t2:.2f}), "
-        f"valley_seep={n_vseep:,} (Qs={n_qs_seep:,} @ C={c_t3_qs:.2f}, other @ C={c_t3_other:.2f})"
+        f"valley_seep={n_vseep:,} (Qs={n_qs_seep:,} @ C={c_t3_qs:.2f}, other @ C={c_t3_other:.2f}), "
+        f"tucker_type4={len(tucker_drn_rows)} (gv_suppressed={n_gv_drn_suppressed})"
     )
     return drn_cells, drn_meta
 
@@ -1862,7 +2455,23 @@ def main() -> int:
     parser = argparse.ArgumentParser(description="Build 3D UTM 12N MODFLOW 6 hydrostratigraphic grid.")
     parser.add_argument("--delr-m", type=float, default=100.0, help="Horizontal cell spacing in meters (default: 100.0).")
     parser.add_argument("--out-dir", type=Path, default=MF6_DIR, help="Output directory for grid_3d.npz/meta/QA PNG.")
+    parser.add_argument("--m9-physics", action="store_true", help="Enable M9 hydrostratigraphic/RIV/DRN physics upgrades.")
+    parser.add_argument("--m10-grid", action="store_true", help="Enable M10 first-principles basin-wide geology, AMT thickness, anabranches & streambed anisotropy.")
+    parser.add_argument(
+        "--m10-priors-dir",
+        type=Path,
+        default=Path("/hd2/data/powjh-water-map/inputs/m10_science_priors"),
+        help="Directory with M10 physical priors (used with --m10-grid).",
+    )
+    parser.add_argument(
+        "--tucker-ranch-json",
+        type=Path,
+        default=Path("/hd2/data/powjh-water-map/inputs/m9_calibration/tucker_ranch_reservoirs_drn_navd88.json"),
+        help="NAVD88 Tucker Ranch reservoir spillway DRN JSON (used with --m9-physics or --m10-grid).",
+    )
     args = parser.parse_args()
+    if args.m9_physics and args.m10_grid:
+        raise ValueError("--m9-physics and --m10-grid are mutually exclusive!")
 
     configure_grid_resolution(args.delr_m)
     t0 = time.monotonic()
@@ -1894,10 +2503,19 @@ def main() -> int:
             f"{check_name} ({rc_r},{rc_c}) was erroneously masked into Zone 9 bedrock buttes!"
         )
     b_alluv_m = build_alluvial_thickness(
-        DATA_DIR, top_m, base_zone, butte_mask, active, x_2d, y_2d, to_utm
+        DATA_DIR, top_m, base_zone, butte_mask, active, x_2d, y_2d, to_utm,
+        m9_physics=args.m9_physics,
+        m10_grid=args.m10_grid,
+        m10_priors_dir=args.m10_priors_dir,
     )
-    riv_cells, river_meta = build_riv_cells(
-        rivers_utm, active, top_m, dem_arr, dem_inv, x_2d, y_2d, lon_2d, lat_2d, to_utm, from_utm
+    riv_cells, riv_incision_m, riv_bed_kv_mult, river_meta = build_riv_cells(
+        rivers_utm, active, top_m, dem_arr, dem_inv, x_2d, y_2d, lon_2d, lat_2d, to_utm, from_utm,
+        m9_physics=args.m9_physics,
+        m10_grid=args.m10_grid,
+        base_zone=base_zone,
+        geol_idx=geol_idx,
+        palette=palette,
+        tucker_ranch_json=args.tucker_ranch_json if args.m10_grid else None,
     )
     z_riv_floor, z_base_floor = compute_valley_floor_datum(riv_cells)
     ghb_north, ghb_south, irrig_mask, jac_apron_mask = build_boundary_masks(
@@ -1906,18 +2524,22 @@ def main() -> int:
     drn_cells, drn_meta = build_drn_cells(
         dem_arr, dem_tr, dem_inv, active, top_m, base_zone, butte_mask, irrig_mask,
         riv_cells, z_riv_floor, lon_2d, lat_2d, from_utm, geol_idx, palette,
+        m9_physics=args.m9_physics,
+        tucker_ranch_json=args.tucker_ranch_json if (args.m9_physics or args.m10_grid) else None,
     )
     botm_m = build_layer_bottoms(top_m, base_zone, b_alluv_m, riv_cells, drn_cells, z_base_floor)
-    zone_id = build_zones_3d(
+    zone_id, kh_prior_mult_3d, kv_aniso_mult_3d, sy_prior_3d, m9_zone_meta = build_zones_3d(
         base_zone, geol_idx, palette, active, butte_mask, x_2d, lon_2d, lat_2d,
         snake_x_row, b_alluv_m, top_m, botm_m, z_riv_floor, dist_to_core_m,
+        riv_cells=riv_cells,
+        m9_physics=args.m9_physics,
+        m10_grid=args.m10_grid,
     )
 
     # Save grid_3d.npz atomically
     npz_path = out_dir / "grid_3d.npz"
     tmp_npz = out_dir / "grid_3d.tmp.npz"
-    np.savez_compressed(
-        tmp_npz,
+    save_kwargs: dict[str, Any] = dict(
         xc=xc,
         yc=yc,
         lon_grid=lon_2d,
@@ -1939,6 +2561,16 @@ def main() -> int:
         irrig_mask=irrig_mask,
         jac_apron_mask=jac_apron_mask,
     )
+    if args.m9_physics:
+        save_kwargs["kh_prior_mult_3d"] = kh_prior_mult_3d
+        save_kwargs["kv_aniso_mult_3d"] = kv_aniso_mult_3d
+    elif args.m10_grid:
+        save_kwargs["kh_prior_mult_3d"] = kh_prior_mult_3d
+        save_kwargs["kv_aniso_mult_3d"] = kv_aniso_mult_3d
+        save_kwargs["sy_prior_3d"] = sy_prior_3d
+        save_kwargs["riv_incision_m"] = riv_incision_m
+        save_kwargs["riv_bed_kv_mult"] = riv_bed_kv_mult
+    np.savez_compressed(tmp_npz, **save_kwargs)
     os.replace(tmp_npz, npz_path)
     print(f"[OUT] Wrote {npz_path} ({npz_path.stat().st_size / 1e6:.2f} MB)")
 
@@ -2000,12 +2632,8 @@ def main() -> int:
             "jac_apron_cells": int(jac_apron_mask.sum()),
             "jac_apron_bbox_wgs84": list(JAC_APRON_BOX),
         },
-        "npz_arrays": [
-            "xc", "yc", "lon_grid", "lat_grid", "top_m", "botm_m", "idomain", "zone_id",
-            "vadose_prior_m", "wt_prior_m", "b_alluv_m", "butte_mask", "riv_cells",
-            "drn_cells", "z_riv_floor", "dist_to_core_m",
-            "ghb_north", "ghb_south", "irrig_mask", "jac_apron_mask",
-        ],
+        "m9_physics": m9_zone_meta,
+        "npz_arrays": list(save_kwargs.keys()),
     }
     meta_path = out_dir / "grid_3d_meta.json"
     tmp_meta = out_dir / "grid_3d_meta.tmp.json"

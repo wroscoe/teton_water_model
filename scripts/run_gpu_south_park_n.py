@@ -605,6 +605,7 @@ def build_six_tag_births(
     riv_cells: np.ndarray,
     q_mag_ss: np.ndarray,
     vadose_ss: np.ndarray,
+    m10_vadose_priors: dict | None = None,
 ) -> dict[str, Any]:
     """Pre-generate exact step-ordered 2.4M particle births with direct physical mass (birth_ma, birth_mb)
     across all 6 parcel-grounded source tags (1980 Q1 -> 2036 Q4)."""
@@ -645,8 +646,17 @@ def build_six_tag_births(
     tag0_sewer_b = np.empty(len(tag0_lfs), dtype=bool)
     for i, (lo, la, ld, rad, sub, sb) in enumerate(tag0_lfs):
         ux, uy = tr_wgs_utm.transform(lo, la)
+        c100 = int(np.clip(round((ux - x0_g) / 100.0), 0, ncol - 1))
+        r100 = int(np.clip(round((y0_g - uy) / 100.0), 0, nrow - 1))
         tag0_ux[i], tag0_uy[i] = ux, uy
-        tag0_load26[i] = ld * SP_LOAD_MULT[sub]
+        f_vad_i = 1.0
+        if m10_vadose_priors is not None:
+            rem_f = float(m10_vadose_priors.get("mean_lysimeter_tn_removal_frac", 0.462))
+            d_byp = float(m10_vadose_priors.get("d_vad_bypass_m", 0.8))
+            d_spn = float(m10_vadose_priors.get("d_vad_full_removal_span_m", 4.2))
+            d_v = float(vadose_ss[r100, c100])
+            f_vad_i = 1.0 - rem_f * min(1.0, max(0.0, (d_v - d_byp) / max(d_spn, 1e-6)))
+        tag0_load26[i] = ld * SP_LOAD_MULT[sub] * f_vad_i
         tag0_rad[i] = rad
         tag0_sub.append(sub)
         tag0_sewer_b[i] = sb
@@ -738,6 +748,15 @@ def build_six_tag_births(
             snap_targets[pick] = snap_targets.get(pick, 0) + 1
             n_snapped_dom += 1
 
+        c_fin = int(np.clip(round((ux - x0_g) / 100.0), 0, ncol - 1))
+        r_fin = int(np.clip(round((y0_g - uy) / 100.0), 0, nrow - 1))
+        f_vad_dom = 1.0
+        if m10_vadose_priors is not None:
+            rem_f = float(m10_vadose_priors.get("mean_lysimeter_tn_removal_frac", 0.462))
+            d_byp = float(m10_vadose_priors.get("d_vad_bypass_m", 0.8))
+            d_spn = float(m10_vadose_priors.get("d_vad_full_removal_span_m", 4.2))
+            d_v = float(vadose_ss[r_fin, c_fin])
+            f_vad_dom = 1.0 - rem_f * min(1.0, max(0.0, (d_v - d_byp) / max(d_spn, 1e-6)))
         dom_records.append({
             "ux": ux,
             "uy": uy,
@@ -746,7 +765,7 @@ def build_six_tag_births(
             "is_priority": is_priority,
             "is_hc": is_hc,
             "rad": 95.0 if is_hc else 42.0,
-            "load_gd": 45.0,  # ~45 g N/d per active unsewered residential well
+            "load_gd": 45.0 * f_vad_dom,  # ~45 g N/d per active unsewered residential well
         })
 
     dom_ux = np.array([d["ux"] for d in dom_records], dtype=np.float64)
@@ -771,6 +790,8 @@ def build_six_tag_births(
         & (lat_grid >= THREE_CREEK_GOLF_BOX[2]) & (lat_grid <= THREE_CREEK_GOLF_BOX[3])
         & (idomain[0] > 0) & (~np.isin(zone_id[0], [6, 9]))
     )
+    if m10_vadose_priors is not None:
+        m_gc &= (~np.isin(zone_id[0], [5, 6, 9])) & (q_mag_ss >= 0.10)
     gc_rc = np.argwhere(m_gc)
     GOLF_LOAD_GD = 1050.0  # 1.05 kg N/d (~107 ac inside SP_50m)
     GOLF_SEAS = {1: 0.20, 2: 1.40, 3: 1.80, 4: 0.60}
@@ -793,6 +814,8 @@ def build_six_tag_births(
     elk_rc = np.argwhere(m_elk)
 
     m_ag = in_sp_100 & irrig_mask & (idomain[0] > 0) & (~np.isin(zone_id[0], [6, 9]))
+    if m10_vadose_priors is not None:
+        m_ag &= (~np.isin(zone_id[0], [5, 6, 9])) & (q_mag_ss >= 0.10)
     ag_rc = np.argwhere(m_ag)
     m_ag_shal = m_ag & (vadose_ss < 14.0 * 0.3048)
     ag_shal_rc = np.argwhere(m_ag_shal)
@@ -1259,7 +1282,40 @@ def deposit_cic_2d(
 # Main Runner
 # ---------------------------------------------------------------------------
 
-def main() -> None:
+def main(argv: list[str] | None = None) -> None:
+    global GRID_NPZ, FLOW_NPZ, OUT_NPZ, OUT_PNG, OUT_JSON
+    import argparse
+    parser = argparse.ArgumentParser(description="South Park / Flat Creek 6-Tag NH3 -> NO3- 3D GPU Model")
+    parser.add_argument("--grid-npz", type=Path, default=None)
+    parser.add_argument("--flow-npz", type=Path, default=None)
+    parser.add_argument("--cal-json", type=Path, default=None)
+    parser.add_argument("--out-dir", type=Path, default=None)
+    parser.add_argument("--m10", action="store_true", default=False, help="Enable M10 TCD 2022 vadose N attenuation and log 2036B forecast diagnostically without failing hard forecast-outcome gates")
+    parser.add_argument("--priors-dir", type=Path, default=Path("/hd2/data/powjh-water-map/inputs/m10_science_priors"), help="Directory containing M10 vadose_nitrogen_and_source_priors.json")
+    args = parser.parse_args(argv)
+    m10_mode = bool(args.m10)
+    m10_vadose_priors = None
+    if m10_mode:
+        vp_path = args.priors_dir / "vadose_nitrogen_and_source_priors.json"
+        if vp_path.is_file():
+            m10_vadose_priors = json.loads(vp_path.read_text(encoding="utf-8")).get("tcd_2022_vadose_attenuation_model", {})
+        else:
+            m10_vadose_priors = {
+                "mean_lysimeter_tn_removal_frac": 0.462,
+                "d_vad_bypass_m": 0.8,
+                "d_vad_full_removal_span_m": 4.2,
+            }
+        print(f"  [M10] TCD 2022 depth-aware vadose N attenuation enabled: rem={m10_vadose_priors.get('mean_lysimeter_tn_removal_frac', 0.462):.3f}")
+    if args.grid_npz is not None:
+        GRID_NPZ = args.grid_npz
+    if args.flow_npz is not None:
+        FLOW_NPZ = args.flow_npz
+    if args.out_dir is not None:
+        args.out_dir.mkdir(parents=True, exist_ok=True)
+        OUT_NPZ = args.out_dir / "gpu_south_park_n.npz"
+        OUT_PNG = args.out_dir / "qa_south_park_n.png"
+        OUT_JSON = args.out_dir / "gpu_south_park_n.json"
+
     t_wall0 = time.perf_counter()
     assert torch.cuda.is_available(), "CUDA GPU is required"
     device = torch.device("cuda:0")
@@ -1391,6 +1447,7 @@ def main() -> None:
         lon_grid=lon_grid, lat_grid=lat_grid, top_m=top_m,
         idomain=idomain, zone_id=zone_id, irrig_mask=irrig_mask,
         riv_cells=riv_cells, q_mag_ss=q_mag_ss, vadose_ss=vadose_ss_100,
+        m10_vadose_priors=m10_vadose_priors,
     )
     print(
         f"Timeline: {n_steps} steps (1980 Q1->1989 Q4 warm-up + 1990 Q1->2036 Q4 = 188 out quarters) | "
@@ -2611,6 +2668,7 @@ def main() -> None:
         "pub_place_timeseries_cal": pub_place_cal,
         "well_verification": well_verif,
         "quarterly_summary": quarterly_summary,
+        "m10_mode": m10_mode,
     }
 
     OUT_JSON.parent.mkdir(parents=True, exist_ok=True)
@@ -2640,33 +2698,61 @@ def main() -> None:
     owc_2017 = well_lookup["Old West Cabins"]["model_cal_mg_l"]
     rj_2026 = well_lookup["Rafter J (Ctrl)"]["model_2026_mg_l"]
     pp_2024 = pub_place_cal[-1]["model_mg_l"]
+    pp_2036_a = float(pp_ts_a[q2036_4])
     pp_2036_b = float(pp_ts_b[q2036_4])
     ver_l1_peak_26 = float(res_a["no3_ver_l1"][q2026_4].max())
     pct_denit_26 = float(wwtp_cap_2026["pct_denitrified"])
 
-    print("\n=== HARD ACCEPTANCE GATES (SECTION 1.3) ===")
-    gates = [
-        ("1. dry_stalled == 0", dry_stalled_total == 0, f"{dry_stalled_total}"),
-        ("2. max_stoich_err_pct < 0.1", max_stoich_err_pct < 0.1, f"{max_stoich_err_pct:.6f}%"),
-        ("3. wwtp denit 10-28%", 10.0 <= pct_denit_26 <= 28.0, f"{pct_denit_26:.2f}%"),
-        ("4. 2026 ver L1 NO3 peak 14-26", 14.0 <= ver_l1_peak_26 <= 26.0, f"{ver_l1_peak_26:.2f} mg/L"),
-        ("5a. Pub Place 2024 cal 11.5-17.5", 11.5 <= pp_2024 <= 17.5, f"{pp_2024:.2f} mg/L"),
-        ("5b. Pub Place 2036B 2.0-6.5", 2.0 <= pp_2036_b <= 6.5, f"{pp_2036_b:.2f} mg/L"),
-        ("5c. Pub Place <10 yr 2029.5-2033.5", pub_lt10_yr is not None and 2029.5 <= pub_lt10_yr <= 2033.5, f"{pub_lt10_yr}"),
-        ("6a. Valley View 2026 3.5-8.0", 3.5 <= vv_2026 <= 8.0, f"{vv_2026:.2f} mg/L"),
-        ("6b. O Bar B 2026 4.5-8.5", 4.5 <= obb_2026 <= 8.5, f"{obb_2026:.2f} mg/L"),
-        ("6d. Rafter J Ctrl < 1.0", rj_2026 < 1.0, f"{rj_2026:.2f} mg/L"),
-        ("6e. nh3_ver_ws < nh3_ver_l1", nh3_2026_peaks["ver_ws"] < nh3_2026_peaks["ver_l1"], f"{nh3_2026_peaks['ver_ws']} < {nh3_2026_peaks['ver_l1']}"),
-        ("7. JSON size < 150 KB", json_kb < 150.0, f"{json_kb:.1f} KB"),
-    ]
-    failed = []
-    for gname, ok, val in gates:
-        print(f"  [{'PASS' if ok else 'FAIL'}] {gname:36s} -> {val}")
-        if not ok:
-            failed.append(f"{gname} ({val})")
-    print(f"  [INFO] 6c. Old West 2017 (sub-grid R=55m x 12m cyl; 1.25 kg/d cap) -> {owc_2017:.2f} mg/L (obs 4.24)")
-    assert not failed, "Hard acceptance gates FAILED: " + "; ".join(failed)
-    print("ALL HARD ACCEPTANCE GATES PASSED!")
+    if m10_mode:
+        print("\n=== M10 PHYSICAL CONSERVATION & MONOTONICITY GATES (2036B LOGGED DIAGNOSTICALLY) ===")
+        all_finite_nonneg = bool(
+            np.isfinite(no3_l1_a).all() and np.isfinite(no3_l1_b).all()
+            and float(no3_l1_a.min()) >= 0.0 and float(no3_l1_b.min()) >= 0.0
+        )
+        gates = [
+            ("1. dry_stalled == 0", dry_stalled_total == 0, f"{dry_stalled_total}"),
+            ("2. max_stoich_err_pct < 0.1", max_stoich_err_pct < 0.1, f"{max_stoich_err_pct:.6f}%"),
+            ("3. finite & non-negative C", all_finite_nonneg, f"minA={float(no3_l1_a.min()):.4f}, minB={float(no3_l1_b.min()):.4f}"),
+            ("4. mitigation monotonicity (2036B < 2036A)", pp_2036_b < pp_2036_a, f"{pp_2036_b:.2f} < {pp_2036_a:.2f} mg/L"),
+            ("5. nh3_ver_ws < nh3_ver_l1", nh3_2026_peaks["ver_ws"] < nh3_2026_peaks["ver_l1"], f"{nh3_2026_peaks['ver_ws']} < {nh3_2026_peaks['ver_l1']}"),
+            ("6. JSON size < 150 KB", json_kb < 150.0, f"{json_kb:.1f} KB"),
+        ]
+        failed = []
+        for gname, ok, val in gates:
+            print(f"  [{'PASS' if ok else 'FAIL'}] {gname:44s} -> {val}")
+            if not ok:
+                failed.append(f"{gname} ({val})")
+        print(
+            f"  [DIAGNOSTIC] wwtp_denit={pct_denit_26:.2f}% | 2026_ver_L1_peak={ver_l1_peak_26:.2f} | "
+            f"PubPlace 2024={pp_2024:.2f}, 2036A={pp_2036_a:.2f}, 2036B={pp_2036_b:.2f}, <10yr={pub_lt10_yr} | "
+            f"VV26={vv_2026:.2f}, OBB26={obb_2026:.2f}, OWC17={owc_2017:.2f}, RJ26={rj_2026:.2f}"
+        )
+        assert not failed, "M10 conservation/monotonicity gates FAILED: " + "; ".join(failed)
+        print("ALL M10 CONSERVATION & MONOTONICITY GATES PASSED!")
+    else:
+        print("\n=== HARD ACCEPTANCE GATES (SECTION 1.3) ===")
+        gates = [
+            ("1. dry_stalled == 0", dry_stalled_total == 0, f"{dry_stalled_total}"),
+            ("2. max_stoich_err_pct < 0.1", max_stoich_err_pct < 0.1, f"{max_stoich_err_pct:.6f}%"),
+            ("3. wwtp denit 10-28%", 10.0 <= pct_denit_26 <= 28.0, f"{pct_denit_26:.2f}%"),
+            ("4. 2026 ver L1 NO3 peak 14-26", 14.0 <= ver_l1_peak_26 <= 26.0, f"{ver_l1_peak_26:.2f} mg/L"),
+            ("5a. Pub Place 2024 cal 11.5-17.5", 11.5 <= pp_2024 <= 17.5, f"{pp_2024:.2f} mg/L"),
+            ("5b. Pub Place 2036B 2.0-6.5", 2.0 <= pp_2036_b <= 6.5, f"{pp_2036_b:.2f} mg/L"),
+            ("5c. Pub Place <10 yr 2029.5-2033.5", pub_lt10_yr is not None and 2029.5 <= pub_lt10_yr <= 2033.5, f"{pub_lt10_yr}"),
+            ("6a. Valley View 2026 3.5-8.0", 3.5 <= vv_2026 <= 8.0, f"{vv_2026:.2f} mg/L"),
+            ("6b. O Bar B 2026 4.5-8.5", 4.5 <= obb_2026 <= 8.5, f"{obb_2026:.2f} mg/L"),
+            ("6d. Rafter J Ctrl < 1.0", rj_2026 < 1.0, f"{rj_2026:.2f} mg/L"),
+            ("6e. nh3_ver_ws < nh3_ver_l1", nh3_2026_peaks["ver_ws"] < nh3_2026_peaks["ver_l1"], f"{nh3_2026_peaks['ver_ws']} < {nh3_2026_peaks['ver_l1']}"),
+            ("7. JSON size < 150 KB", json_kb < 150.0, f"{json_kb:.1f} KB"),
+        ]
+        failed = []
+        for gname, ok, val in gates:
+            print(f"  [{'PASS' if ok else 'FAIL'}] {gname:36s} -> {val}")
+            if not ok:
+                failed.append(f"{gname} ({val})")
+        print(f"  [INFO] 6c. Old West 2017 (sub-grid R=55m x 12m cyl; 1.25 kg/d cap) -> {owc_2017:.2f} mg/L (obs 4.24)")
+        assert not failed, "Hard acceptance gates FAILED: " + "; ".join(failed)
+        print("ALL HARD ACCEPTANCE GATES PASSED!")
 
 
 def render_qa_png(

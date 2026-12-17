@@ -17,6 +17,7 @@ All headwater/tributary regressions are strictly out-of-sample:
 
 from __future__ import annotations
 
+import argparse
 import datetime as dt
 import json
 import math
@@ -148,9 +149,51 @@ def compute_stats(series: list[dict[str, Any]]) -> dict[str, Any]:
 
 
 def main() -> int:
-    forcing = json.loads(FORCING_JSON.read_text(encoding="utf-8"))
-    grid_meta = json.loads(GRID_META_JSON.read_text(encoding="utf-8"))
-    cal_meta = json.loads(CAL_JSON.read_text(encoding="utf-8")) if CAL_JSON.is_file() else {}
+    parser = argparse.ArgumentParser(description="Build 10-year quarterly streamflow validation dataset.")
+    parser.add_argument("--grid-npz", type=Path, default=GRID_NPZ, help="Path to grid_3d.npz")
+    parser.add_argument("--grid-meta", type=Path, default=None, help="Path to grid_3d_meta.json (default: sibling of --grid-npz)")
+    parser.add_argument("--flow-npz", type=Path, default=FLOW_233_NPZ, help="Path to gpu_flow_233sp.npz")
+    parser.add_argument("--cal-json", type=Path, default=CAL_JSON, help="Path to gpu_calibration.json")
+    parser.add_argument("--forcing-json", type=Path, default=FORCING_JSON, help="Path to forcing_quarterly.json")
+    parser.add_argument("--out-json", type=Path, default=OUT_JSON, help="Output path for streamflow_10yr.json")
+    parser.add_argument("--m10", action="store_true", help="Enable M10 surface-water ditch & Jackson winter thaw-well accounting")
+    parser.add_argument(
+        "--priors-dir",
+        type=Path,
+        default=Path("/hd2/data/powjh-water-map/inputs/m10_science_priors"),
+        help="Directory with M10 physical priors (surface_water_transfers_and_diversions.json)",
+    )
+    args = parser.parse_args()
+
+    # Load M10 metered surface-water transfer & thaw-well quarterly schedules when --m10 is enabled
+    m10_on = bool(args.m10)
+    sp_ditch_q: dict[int, float] = {1: 0.0, 2: 0.0, 3: 0.0, 4: 0.0}
+    fc_net_div_q: dict[int, float] = {1: 0.0, 2: 0.0, 3: 0.0, 4: 0.0}
+    thaw_well_q: dict[int, float] = {1: 0.0, 2: 0.0, 3: 0.0, 4: 0.0}
+    if m10_on:
+        sw_p = args.priors_dir / "surface_water_transfers_and_diversions.json"
+        if not sw_p.is_file():
+            raise FileNotFoundError(f"M10 surface transfers prior missing: {sw_p}")
+        sw_doc = json.loads(sw_p.read_text(encoding="utf-8"))
+        sp_m = [float(x) for x in sw_doc["south_park_supply_ditch"]["monthly_cfs_jan_dec"]]
+        fc_m = [float(x) for x in sw_doc["flat_creek_diversions"]["monthly_net_consumptive_cfs_jan_dec"]]
+        tw_m = [float(x) for x in sw_doc["jackson_winter_thaw_wells"]["monthly_cfs_jan_dec"]]
+        for qn in (1, 2, 3, 4):
+            sl = slice(3 * (qn - 1), 3 * qn)
+            sp_ditch_q[qn] = round(float(np.mean(sp_m[sl])), 3)
+            fc_net_div_q[qn] = round(float(np.mean(fc_m[sl])), 3)
+            thaw_well_q[qn] = round(float(np.mean(tw_m[sl])), 3)
+
+    grid_npz_path: Path = args.grid_npz
+    grid_meta_path: Path = args.grid_meta if args.grid_meta is not None else (grid_npz_path.parent / "grid_3d_meta.json")
+    flow_npz_path: Path = args.flow_npz
+    cal_json_path: Path = args.cal_json
+    forcing_path: Path = args.forcing_json
+    out_json_path: Path = args.out_json
+
+    forcing = json.loads(forcing_path.read_text(encoding="utf-8"))
+    grid_meta = json.loads(grid_meta_path.read_text(encoding="utf-8"))
+    cal_meta = json.loads(cal_json_path.read_text(encoding="utf-8")) if cal_json_path.is_file() else {}
     model_version = str(cal_meta.get("model_version", "M8a"))
 
     # Map (year, quarter) -> SP index (1..232 in gpu_flow_233sp.npz, where index 0 is SS)
@@ -159,7 +202,7 @@ def main() -> int:
         fq_by_yq[(int(qrec["year"]), int(qrec["quarter"]))] = (idx_q + 1, qrec)
 
     # Load RIV cells and compute exact reach masks aligned to USGS gauge anchors
-    grid = np.load(GRID_NPZ)
+    grid = np.load(grid_npz_path)
     riv_cells = grid["riv_cells"]  # columns: row, col, group_id, thalweg_m, rbot_m, chainage_frac, cell_len_m, width_m
     gid = riv_cells[:, 2].astype(np.int32)
     ch = riv_cells[:, 5].astype(np.float64)
@@ -185,7 +228,7 @@ def main() -> int:
     mask_hoback_above_gauge = (gid == 7) & (ch <= ch_hoback)
 
     # Read ONLY q_riv from gpu_flow_233sp.npz (fast mmap)
-    with np.load(FLOW_233_NPZ, mmap_mode="r") as f233:
+    with np.load(flow_npz_path, mmap_mode="r") as f233:
         q_riv_all = np.array(f233["q_riv"], dtype=np.float64)  # (233, n_riv)
 
     def gw_gain_cfs(sp_idx: int, mask: np.ndarray) -> float:
@@ -230,7 +273,8 @@ def main() -> int:
             if yq in q_flat and yq in q_cache and yq in fq_by_yq:
                 sp_idx, _ = fq_by_yq[yq]
                 gw_fl = gw_gain_cfs(sp_idx, mask_flat_above_cache)
-                fl_y.append(q_flat[yq][0] - q_cache[yq][0] - gw_fl)
+                m10_flat_adj = (sp_ditch_q[qn] - fc_net_div_q[qn] + thaw_well_q[qn]) if m10_on else 0.0
+                fl_y.append(q_flat[yq][0] - q_cache[yq][0] - gw_fl - m10_flat_adj)
                 fl_x1.append(q_cache[yq][0])
                 fl_q.append(qn)
     beta_flat_hw = fit_ols_with_season(
@@ -285,7 +329,8 @@ def main() -> int:
 
         # 2. Gros Ventre @ Zenith (13015000): seasonal gauge (Q2/Q3 observed, Q1/Q4 seasonal_offline)
         gw_gv = gw_gain_cfs(sp_idx, mask_gv_reach)  # negative = losing fan
-        gv_pred = max(0.0, kelly_obs + gw_gv)
+        ditch_gv_to_flat = sp_ditch_q[qn] if m10_on else 0.0
+        gv_pred = max(0.0, kelly_obs - ditch_gv_to_flat + gw_gv)
         if qn in (2, 3) and yq in q_zenith:
             gv_act: float | None = round(q_zenith[yq][0], 1)
             gv_stat = "observed"
@@ -294,13 +339,16 @@ def main() -> int:
             gv_act = None
             gv_stat = "seasonal_offline"
             gv_for_snake = gv_pred
-        series_gv.append({
+        gv_row: dict[str, Any] = {
             "actual_cfs": gv_act,
             "actual_status": gv_stat,
             "pred_cfs": round(gv_pred, 1),
             "gw_cfs": round(gw_gv, 1),
             "upstream_cfs": round(kelly_obs, 1),
-        })
+        }
+        if m10_on:
+            gv_row["ditch_export_cfs"] = round(ditch_gv_to_flat, 1)
+        series_gv.append(gv_row)
 
         # 1. Snake River below Flat Creek (13018750)
         gw_snake = gw_gain_cfs(sp_idx, mask_snake_plus_sc)
@@ -329,15 +377,21 @@ def main() -> int:
         # 4. Flat Creek below Cache Creek (13018350)
         gw_flat = gw_gain_cfs(sp_idx, mask_flat_above_cache)
         upper_flat_hw = max(0.0, predict_ols_with_season(beta_flat_hw, [cache_obs], qn))
-        flat_up = cache_obs + upper_flat_hw
+        flat_net_transfer = (sp_ditch_q[qn] - fc_net_div_q[qn] + thaw_well_q[qn]) if m10_on else 0.0
+        flat_up = cache_obs + upper_flat_hw + flat_net_transfer
         flat_pred = max(0.0, flat_up + gw_flat)
-        series_flat.append({
+        flat_row: dict[str, Any] = {
             "actual_cfs": round(flat_obs, 1) if flat_obs is not None else None,
             "actual_status": "observed" if flat_obs is not None else "missing",
             "pred_cfs": round(flat_pred, 1),
             "gw_cfs": round(gw_flat, 1),
             "upstream_cfs": round(flat_up, 1),
-        })
+        }
+        if m10_on:
+            flat_row["ditch_import_cfs"] = round(sp_ditch_q[qn], 1)
+            flat_row["diversion_net_loss_cfs"] = round(fc_net_div_q[qn], 1)
+            flat_row["thaw_well_cfs"] = round(thaw_well_q[qn], 1)
+        series_flat.append(flat_row)
 
         # 5. Hoback River near Jackson (13019500): observed 2022 Q2 - 2026 Q3
         gw_hoback = gw_gain_cfs(sp_idx, mask_hoback_above_gauge)
@@ -375,7 +429,7 @@ def main() -> int:
             "gauge_id": "13018750",
             "gauge_url": "https://waterdata.usgs.gov/monitoring-location/13018750/",
             "category": "mainstem",
-            "formula_label": "Moose (13013650) + GV@Zenith + Fish Ck + Flat Ck + M8a GW Gain (Snake + Spring Ck)",
+            "formula_label": f"Moose (13013650) + GV@Zenith + Fish Ck + Flat Ck + {model_version} GW Gain (Snake + Spring Ck)",
             "gw_role": "Net gaining mainstem (+180 to +240 cfs regional aquifer discharge in lower reach, offsetting upper-reach losses)",
             "stats": compute_stats(series_snake),
             "series": series_snake,
@@ -387,7 +441,11 @@ def main() -> int:
             "gauge_id": "13015000",
             "gauge_url": "https://waterdata.usgs.gov/monitoring-location/13015000/",
             "category": "tributary",
-            "formula_label": "Kelly (13014500) + M8a GW Loss (Gros Ventre fan)",
+            "formula_label": (
+                f"Kelly (13014500) - South Park Supply Ditch (55 cfs May-Sep) + {model_version} GW Loss (Gros Ventre fan)"
+                if m10_on
+                else f"Kelly (13014500) + {model_version} GW Loss (Gros Ventre fan)"
+            ),
             "gw_role": "Major losing alluvial fan (~90-140 cfs recharge from river into the Jackson Hole aquifer)",
             "stats": compute_stats(series_gv),
             "series": series_gv,
@@ -399,7 +457,7 @@ def main() -> int:
             "gauge_id": "13016450",
             "gauge_url": "https://waterdata.usgs.gov/monitoring-location/13016450/",
             "category": "tributary",
-            "formula_label": "Pre-2016 Headwater OLS (1996-2015 on Cache Ck + Moose) + M8a GW Gain (Fish Ck)",
+            "formula_label": f"Pre-2016 Headwater OLS (1996-2015 on Cache Ck + Moose) + {model_version} GW Gain (Fish Ck)",
             "gw_role": "Strongly gaining spring creek (~55-75 cfs aquifer discharge sustaining baseflow year-round)",
             "stats": compute_stats(series_fish),
             "series": series_fish,
@@ -411,7 +469,11 @@ def main() -> int:
             "gauge_id": "13018350",
             "gauge_url": "https://waterdata.usgs.gov/monitoring-location/13018350/",
             "category": "tributary",
-            "formula_label": "Cache Ck (13018300) + Pre-2016 Upper Flat Headwater OLS (1989-2015) + M8a GW Gain",
+            "formula_label": (
+                f"Cache Ck (13018300) + Pre-2016 Upper Flat OLS + South Park Ditch - Diversions + 7 cfs Winter Thaw Wells + {model_version} GW Gain"
+                if m10_on
+                else f"Cache Ck (13018300) + Pre-2016 Upper Flat Headwater OLS (1989-2015) + {model_version} GW Gain"
+            ),
             "gw_role": "Losing upper fan transitioning to strong lower spring-fed gaining reach through Town of Jackson",
             "stats": compute_stats(series_flat),
             "series": series_flat,
@@ -423,7 +485,7 @@ def main() -> int:
             "gauge_id": "13019500",
             "gauge_url": "https://waterdata.usgs.gov/monitoring-location/13019500/",
             "category": "tributary",
-            "formula_label": "Zero-Parameter Drainage-Area Snowmelt Routing (Kelly + Buffalo Fork) + M8a GW Gain",
+            "formula_label": f"Zero-Parameter Drainage-Area Snowmelt Routing (Kelly + Buffalo Fork) + {model_version} GW Gain",
             "gw_role": "Snowmelt-dominated mountain river with modest alluvial-canyon groundwater gain (~4-7 cfs)",
             "stats": compute_stats(series_hoback),
             "series": series_hoback,
@@ -435,7 +497,7 @@ def main() -> int:
             "gauge_id": "ungauged_benchmark",
             "gauge_url": "https://waterdata.usgs.gov/wy/nwis/rt",
             "category": "tributary",
-            "formula_label": "Direct M8a Groundwater Discharge (West Bank Spring Creek gid=8)",
+            "formula_label": f"Direct {model_version} Groundwater Discharge (West Bank Spring Creek gid=8)",
             "gw_role": "100% groundwater-fed spring creek; compared directly against 20-35 cfs Teton County/USGS field benchmark",
             "benchmark_range_cfs": [20.0, 35.0],
             "stats": compute_stats(series_spring),
@@ -458,10 +520,17 @@ def main() -> int:
         "quarters": quarters_out,
         "streams": streams_out,
     }
+    if m10_on:
+        payload["m10_surface_transfers_quarterly_cfs"] = {
+            "south_park_supply_ditch_gv_to_flat": {f"Q{q}": sp_ditch_q[q] for q in (1, 2, 3, 4)},
+            "flat_creek_diversions_net_consumptive": {f"Q{q}": fc_net_div_q[q] for q in (1, 2, 3, 4)},
+            "jackson_winter_thaw_wells": {f"Q{q}": thaw_well_q[q] for q in (1, 2, 3, 4)},
+        }
 
     out_bytes = (json.dumps(payload, indent=2, ensure_ascii=False) + "\n").encode("utf-8")
-    OUT_JSON.write_bytes(out_bytes)
-    print(f"Wrote {OUT_JSON} ({len(out_bytes) / 1024:.1f} KB) | 43 quarters, 6 streams:")
+    out_json_path.parent.mkdir(parents=True, exist_ok=True)
+    out_json_path.write_bytes(out_bytes)
+    print(f"Wrote {out_json_path} ({len(out_bytes) / 1024:.1f} KB) | 43 quarters, 6 streams:")
     for st in streams_out:
         s = st["stats"]
         print(

@@ -12,8 +12,11 @@ Evaluates the 3D contaminant transport sub-models and valley plume archive using
 
 from __future__ import annotations
 
+import argparse
 import json
 import math
+import struct
+import subprocess
 from pathlib import Path
 from typing import Any
 
@@ -23,9 +26,80 @@ from scipy.stats import spearmanr
 
 ROOT_DIR = Path(__file__).resolve().parent.parent
 GPU_DIR = Path("/hd2/cache/powjh-water-map/mf6/gpu")
+SUBMODEL_JSON_DIR = ROOT_DIR / "data"
+DATA_DIR = ROOT_DIR / "data"
+FLOW_DIR = ROOT_DIR / "data"
 RUN_DIR = Path("/hd2/cache/powjh-water-map/eval_runs")
 
 TO_UTM = Transformer.from_crs("EPSG:4326", "EPSG:26912", always_xy=True)
+TO_3857 = Transformer.from_crs("EPSG:4326", "EPSG:3857", always_xy=True)
+
+
+def _resolve_sub_json(name: str) -> Path:
+    for d in (SUBMODEL_JSON_DIR, GPU_DIR, DATA_DIR, ROOT_DIR / "data"):
+        p = d / name
+        if p.is_file():
+            return p
+    return ROOT_DIR / "data" / name
+
+
+def decode_vpl1_contaminant(vpl_path: Path, cid: int) -> dict[str, Any]:
+    """Decode all 4 horizons x 2 tracks for a single contaminant cid from VPL1."""
+    raw = vpl_path.read_bytes()
+    hdr = struct.unpack_from("<4sHHHHBBBBddddIIIIII8s", raw, 0)
+    assert hdr[0] == b"VPL1"
+    nx, ny = hdr[3], hdr[4]
+    x_min, y_min, dx, dy = hdr[9], hdr[10], hdr[11], hdr[12]
+    contam_off, toc_off = hdr[16], hdr[17]
+    c_meta = struct.unpack_from("<12sfffff", raw, contam_off + cid * 32)
+    c_min, c_max = float(c_meta[1]), float(c_meta[2])
+    lmin, lmax = math.log10(c_min), math.log10(c_max)
+    grids = np.zeros((4, 2, ny, nx), dtype=np.float32)
+    for h in range(4):
+        for tr in range(2):
+            idx = (cid * 4 + h) * 2 + tr
+            off, blen, n_runs = struct.unpack_from("<III", raw, toc_off + idx * 12)
+            if n_runs == 0:
+                continue
+            flat = np.zeros(ny * nx, dtype=np.uint8)
+            pos = off
+            for _ in range(n_runs):
+                s_idx = raw[pos] | (raw[pos + 1] << 8) | (raw[pos + 2] << 16)
+                rlen = raw[pos + 3]
+                pos += 4
+                flat[s_idx : s_idx + rlen] = np.frombuffer(raw, dtype=np.uint8, count=rlen, offset=pos)
+                pos += rlen
+            q = flat.reshape(ny, nx)
+            nz = q > 0
+            out = np.zeros((ny, nx), dtype=np.float32)
+            out[nz] = np.power(10.0, lmin + (q[nz].astype(np.float32) - 1.0) / 254.0 * (lmax - lmin))
+            grids[h, tr] = out
+    return {
+        "nx": nx,
+        "ny": ny,
+        "x_min": x_min,
+        "y_min": y_min,
+        "y_max": y_min + ny * dy,
+        "dx": dx,
+        "dy": dy,
+        "grids": grids,
+    }
+
+
+def sample_vpl1_point(vpl: dict[str, Any], lon: float, lat: float, box_r: int = 0) -> dict[str, float]:
+    mx, my = TO_3857.transform(lon, lat)
+    c = int(np.clip(math.floor((mx - vpl["x_min"]) / vpl["dx"]), 0, vpl["nx"] - 1))
+    r = int(np.clip(math.floor((vpl["y_max"] - my) / vpl["dy"]), 0, vpl["ny"] - 1))
+    r0, r1 = max(0, r - box_r), min(vpl["ny"], r + box_r + 1)
+    c0, c1 = max(0, c - box_r), min(vpl["nx"], c + box_r + 1)
+    g = vpl["grids"]
+    return {
+        "ver_l1": float(g[0, 0, r0:r1, c0:c1].max()),
+        "ver_ws": float(g[3, 0, r0:r1, c0:c1].max()),
+        "hol_l1": float(g[0, 1, r0:r1, c0:c1].max()),
+        "hol_ws": float(g[3, 1, r0:r1, c0:c1].max()),
+        "hol_max_all_h": float(g[:, 1, r0:r1, c0:c1].max()),
+    }
 
 
 def sample_grid_utm(arr_2d: np.ndarray, xc: np.ndarray, yc: np.ndarray, lon: float, lat: float, radius_m: float = 0.0) -> float:
@@ -63,7 +137,7 @@ def log10_metrics(obs: list[float], pred: list[float], floor: float = 0.05) -> d
 
 def eval_pfas() -> dict[str, Any]:
     z = np.load(GPU_DIR / "gpu_pfas_3d.npz")
-    meta = json.loads((ROOT_DIR / "data" / "gpu_pfas_3d.json").read_text())
+    meta = json.loads(_resolve_sub_json("gpu_pfas_3d.json").read_text())
     xc, yc = z["xc_50"], z["yc_50"]
     year_mid = z["year_mid"]
     q_2020 = int(np.argmin(np.abs(year_mid - 2020.125)))
@@ -144,7 +218,7 @@ def eval_pfas() -> dict[str, Any]:
 
 def eval_south_park() -> dict[str, Any]:
     z = np.load(GPU_DIR / "gpu_south_park_n.npz")
-    meta = json.loads((ROOT_DIR / "data" / "gpu_south_park_n.json").read_text())
+    meta = json.loads(_resolve_sub_json("gpu_south_park_n.json").read_text())
     xc, yc = z["xc_50"], z["yc_50"]
     ym = z["year_mid"]
     no3_l1 = z["conc_no3_l1_a"].astype(np.float64)
@@ -237,7 +311,7 @@ def eval_south_park() -> dict[str, Any]:
 
 def eval_fish_creek() -> dict[str, Any]:
     z = np.load(GPU_DIR / "gpu_fish_creek_n.npz")
-    meta = json.loads((ROOT_DIR / "data" / "gpu_fish_creek_n.json").read_text())
+    meta = json.loads(_resolve_sub_json("gpu_fish_creek_n.json").read_text())
     xc, yc = z["xc_50"], z["yc_50"]
     ym = z["year_mid"]
     q_2011 = int(np.argmin(np.abs(ym - 2011.0)))
@@ -305,7 +379,7 @@ def eval_fish_creek() -> dict[str, Any]:
 
 def eval_hoback() -> dict[str, Any]:
     z = np.load(GPU_DIR / "gpu_hoback_nitrate.npz")
-    meta = json.loads((ROOT_DIR / "data" / "gpu_hoback_nitrate.json").read_text())
+    meta = json.loads(_resolve_sub_json("gpu_hoback_nitrate.json").read_text())
     xc, yc = z["xc"], z["yc"]
     # 2026 is last index of years_hist (index -1)
     hol_l1 = (z["conc_no3_ver_l1_hist"][-1].astype(np.float64) + z["conc_no3_est_l1_hist"][-1].astype(np.float64)) + 0.14
@@ -334,7 +408,7 @@ def eval_hoback() -> dict[str, Any]:
 
 def eval_wqp_and_sc_mixing() -> dict[str, Any]:
     wqs = json.loads((ROOT_DIR / "data" / "wq_stations.geojson").read_text())["features"]
-    vs = json.loads((ROOT_DIR / "data" / "valley_30yr_summary.json").read_text())
+    vs = json.loads((DATA_DIR / "valley_30yr_summary.json").read_text())
 
     # Conservative Specific Conductance (SC) mixing audit across Jackson Hole:
     # Observed medians from WQP stations
@@ -389,17 +463,283 @@ def eval_wqp_and_sc_mixing() -> dict[str, Any]:
     }
 
 
-def main() -> None:
-    RUN_DIR.mkdir(parents=True, exist_ok=True)
-    out = {
+def eval_kelly_nitrate_and_hwy189_pfas(cand_data_dir: Path, m8a_data_dir: Path) -> dict[str, Any]:
+    """Benchmark M8a vs candidate on Kelly blind nitrate (K-09/K-10) & Hwy 189 north-Jackson PFAS cleanup."""
+    cand_vpl_p = cand_data_dir / "valley_plumes_2026_init.bin"
+    m8a_vpl_p = m8a_data_dir / "valley_plumes_2026_init.bin"
+    out: dict[str, Any] = {}
+
+    kelly_sites = [
+        ("TW1", -110.619585, 43.623830, 0.11),
+        ("TW2", -110.619957, 43.623669, 0.16),
+        ("NPS-DOM-140", -110.622659, 43.625275, 0.76),
+        ("KELLY-SCH-3", -110.628080, 43.622280, 6.60),
+    ]
+    for label, vpath in (("m8a", m8a_vpl_p), ("candidate", cand_vpl_p)):
+        if not vpath.is_file():
+            continue
+        v_no3 = decode_vpl1_contaminant(vpath, 0)
+        v_pfas = decode_vpl1_contaminant(vpath, 1)
+        site_rows = {}
+        for sid, lon, lat, obs in kelly_sites:
+            s0 = sample_vpl1_point(v_no3, lon, lat, box_r=0)
+            s1 = sample_vpl1_point(v_no3, lon, lat, box_r=1)
+            site_rows[sid] = {
+                "obs_mg_l": obs,
+                "site_ver_l1_plus_bg": round(s0["ver_l1"] + 0.14, 3),
+                "site_hol_l1_plus_bg": round(s0["hol_l1"] + 0.14, 3),
+                "site_hol_ws_plus_bg": round(s0["hol_ws"] + 0.14, 3),
+                "site_hol_max_h_plus_bg": round(s0["hol_max_all_h"] + 0.14, 3),
+                "box3x3_hol_max_plus_bg": round(s1["hol_max_all_h"] + 0.14, 3),
+            }
+        # Kelly townsite box max (43.615..43.632, -110.640..-110.615)
+        mx0, my0 = TO_3857.transform(-110.640, 43.615)
+        mx1, my1 = TO_3857.transform(-110.615, 43.632)
+        c0 = int(np.clip(math.floor((mx0 - v_no3["x_min"]) / v_no3["dx"]), 0, v_no3["nx"] - 1))
+        c1 = int(np.clip(math.ceil((mx1 - v_no3["x_min"]) / v_no3["dx"]), 0, v_no3["nx"]))
+        r0 = int(np.clip(math.floor((v_no3["y_max"] - my1) / v_no3["dy"]), 0, v_no3["ny"] - 1))
+        r1 = int(np.clip(math.ceil((v_no3["y_max"] - my0) / v_no3["dy"]), 0, v_no3["ny"]))
+        kelly_box_max = float(v_no3["grids"][:, 1, r0:r1, c0:c1].max()) + 0.14
+
+        # Hwy 189 north-Jackson PFAS box: 43.485..43.520, -110.768..-110.750
+        px0, py0 = TO_3857.transform(-110.768, 43.485)
+        px1, py1 = TO_3857.transform(-110.750, 43.520)
+        pc0 = int(np.clip(math.floor((px0 - v_pfas["x_min"]) / v_pfas["dx"]), 0, v_pfas["nx"] - 1))
+        pc1 = int(np.clip(math.ceil((px1 - v_pfas["x_min"]) / v_pfas["dx"]), 0, v_pfas["nx"]))
+        pr0 = int(np.clip(math.floor((v_pfas["y_max"] - py1) / v_pfas["dy"]), 0, v_pfas["ny"] - 1))
+        pr1 = int(np.clip(math.ceil((v_pfas["y_max"] - py0) / v_pfas["dy"]), 0, v_pfas["ny"]))
+        hwy189_ver_max = float(v_pfas["grids"][:, 0, pr0:pr1, pc0:pc1].max())
+        hwy189_hol_max = float(v_pfas["grids"][:, 1, pr0:pr1, pc0:pc1].max())
+        jac_ver_l1_max = float(v_pfas["grids"][0, 0].max())
+
+        out[label] = {
+            "kelly_nitrate_sites": site_rows,
+            "kelly_townsite_max_hol_mg_l": round(kelly_box_max, 3),
+            "hwy189_north_jackson_pfas_ver_max_ppt": round(hwy189_ver_max, 4),
+            "hwy189_north_jackson_pfas_hol_max_ppt": round(hwy189_hol_max, 4),
+            "jac_airport_pfas_ver_l1_max_ppt": round(jac_ver_l1_max, 2),
+        }
+    return out
+
+
+WW_BENCHMARK_24_SITES: list[dict[str, Any]] = [
+    # Wilson corridor
+    {"id": "wilson_core", "label": "Wilson Core (Hwy 22)", "region": "Wilson", "lon": -110.8735, "lat": 43.4965},
+    {"id": "wilson_south", "label": "Wilson South (Fall Ck Rd)", "region": "Wilson", "lon": -110.8695, "lat": 43.4855},
+    {"id": "wilson_crescent_h", "label": "Crescent H Ranch", "region": "Wilson", "lon": -110.8648, "lat": 43.4634},
+    # Teton Village / TVWSD
+    {"id": "tvwsd_downgrad_near", "label": "TVWSD UIC Near Downgradient", "region": "Teton Village / TVWSD", "lon": -110.8330, "lat": 43.5775},
+    {"id": "tvwsd_shooting_star", "label": "Shooting Star (TVWSD Plume)", "region": "Teton Village / TVWSD", "lon": -110.8365, "lat": 43.5680},
+    {"id": "village_flats_mid", "label": "Village Flats Mid", "region": "Teton Village / TVWSD", "lon": -110.8390, "lat": 43.5565},
+    # Aspens / Teton Pines / APWSD
+    {"id": "teton_pines_south", "label": "Teton Pines South", "region": "Aspens / Teton Pines", "lon": -110.8485, "lat": 43.5290},
+    {"id": "aspens_core", "label": "The Aspens Core", "region": "Aspens / Teton Pines", "lon": -110.8545, "lat": 43.5240},
+    {"id": "apwsd_downgrad_5d", "label": "APWSD Deep 5D Downgradient", "region": "Aspens / Teton Pines", "lon": -110.8595, "lat": 43.5110},
+    # Hoback Bench
+    {"id": "hoback_csm_core", "label": "Hoback Junction CSM Core", "region": "Hoback Bench", "lon": -110.7295, "lat": 43.3245},
+    {"id": "hoback_jw_subdiv", "label": "Hoback J-W Subdivision", "region": "Hoback Bench", "lon": -110.7315, "lat": 43.3210},
+    {"id": "hoback_srmhp", "label": "Hoback SRMHP / Hwy 89", "region": "Hoback Bench", "lon": -110.7245, "lat": 43.3375},
+    # South Park
+    {"id": "sp_pub_place", "label": "South Park Pub Place", "region": "South Park", "lon": -110.7759, "lat": 43.4202},
+    {"id": "sp_valley_view", "label": "South Park Valley View", "region": "South Park", "lon": -110.7795, "lat": 43.4130},
+    {"id": "sp_wwtp_downgrad", "label": "Jackson WWTP Lagoon Downgrad", "region": "South Park", "lon": -110.7810, "lat": 43.3955},
+    {"id": "sp_three_creek", "label": "South Park Three Creek / S Hwy 89", "region": "South Park", "lon": -110.7740, "lat": 43.3840},
+    # Kelly Townsite
+    {"id": "kelly_school3", "label": "Kelly School Well #3", "region": "Kelly Townsite", "lon": -110.6281, "lat": 43.6223},
+    {"id": "kelly_townsite_west", "label": "Kelly Townsite West Margin", "region": "Kelly Townsite", "lon": -110.6315, "lat": 43.6230},
+    {"id": "kelly_nps_dom140", "label": "Kelly NPS-DOM-140", "region": "Kelly Townsite", "lon": -110.6227, "lat": 43.6253},
+    # Foothill Margins
+    {"id": "foothill_mosq_creek", "label": "Fall Creek / Mosquito Ck Margin", "region": "Foothill Margins", "lon": -110.8805, "lat": 43.4435},
+    {"id": "foothill_spring_gulch", "label": "Spring Gulch East Margin", "region": "Foothill Margins", "lon": -110.7685, "lat": 43.5210},
+    {"id": "foothill_indian_trails", "label": "Indian Trails / Rafter J Margin", "region": "Foothill Margins", "lon": -110.7905, "lat": 43.4415},
+    # Upgradient Clean Controls
+    {"id": "ctrl_kelly_tw1", "label": "Control: Kelly TW1 (Upgradient)", "region": "Clean Controls", "lon": -110.6196, "lat": 43.6238},
+    {"id": "ctrl_jac_jh1", "label": "Control: JAC Airport JH-1 (Upgradient)", "region": "Clean Controls", "lon": -110.7340, "lat": 43.6042},
+]
+
+
+def eval_wastewater_24site_crosscheck(cand_data_dir: Path, flow_dir: Path) -> dict[str, Any]:
+    """
+    Run automated Node.js cross-check comparing M9 3D conservative '% Wastewater'
+    (gpu_wastewater_3d.npz) against static/capture_zone.js + static/capture_water_quality.js
+    on M9 flow_field.bin / flow_field_3d.bin across 24 valley benchmark sites.
+    """
+    ww_npz_p = cand_data_dir / "gpu_wastewater_3d.npz"
+    if not ww_npz_p.is_file():
+        return {"available": False, "reason": f"Missing {ww_npz_p.name}"}
+
+    ff_bin = flow_dir / "flow_field.bin"
+    ff_meta = flow_dir / "flow_field_meta.json"
+    ff3d_bin = cand_data_dir / "flow_field_3d.bin"
+    if not ff_bin.is_file():
+        ff_bin = ROOT_DIR / "data" / "flow_field.bin"
+        ff_meta = ROOT_DIR / "data" / "flow_field_meta.json"
+    if not ff3d_bin.is_file():
+        ff3d_bin = ROOT_DIR / "data" / "flow_field_3d.bin"
+
+    node_script = """
+import fs from "node:fs";
+import path from "node:path";
+import { createFlowField } from "./static/flow_model.js";
+import { createFlowField3D } from "./static/flow_model_3d.js";
+import { createCaptureZoneAnalysis, evaluateUpgradientSources } from "./static/capture_zone.js";
+import { evaluateCaptureWaterQuality } from "./static/capture_water_quality.js";
+
+const cfg = JSON.parse(process.argv[1]);
+const loadAB = (p) => {
+  const b = fs.readFileSync(p);
+  return b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength);
+};
+const meta = JSON.parse(fs.readFileSync(cfg.ffMeta, "utf8"));
+const ff = createFlowField(meta, loadAB(cfg.ffBin));
+const ff3d = createFlowField3D(loadAB(cfg.ff3dBin));
+const septicGeojson = JSON.parse(fs.readFileSync(path.join(cfg.repoData, "septic_systems.geojson"), "utf8"));
+const gapSummary = JSON.parse(fs.readFileSync(path.join(cfg.repoData, "wastewater_gap_summary.json"), "utf8"));
+const verifiedSources = JSON.parse(fs.readFileSync(path.join(cfg.repoData, "verified_sources.geojson"), "utf8"));
+const wqStations = JSON.parse(fs.readFileSync(path.join(cfg.repoData, "wq_stations.geojson"), "utf8"));
+
+const rows = [];
+for (const s of cfg.sites) {
+  const analysis = createCaptureZoneAnalysis({ flowField: ff, flowField3d: ff3d, lon: s.lon, lat: s.lat, depthKey: "mid" });
+  const upg = evaluateUpgradientSources(analysis, verifiedSources);
+  const wq = evaluateCaptureWaterQuality({
+    analysis, flowField: ff, flowField3d: ff3d,
+    septicGeojson, wastewaterGapSummary: gapSummary,
+    verifiedSourcesGeojson: verifiedSources, upgradientSources: upg,
+    wqStationsGeojson: wqStations, depthKey: "mid",
+  });
+  rows.push({
+    id: s.id,
+    valid: Boolean(wq.valid),
+    cz_pct_septic_mid: wq.valid ? Number(wq.pctSeptic[1]) : 0.0,
+    cz_pct_uic_mid: wq.valid ? Number(wq.pctUic[1]) : 0.0,
+    cz_pct_cons_mid: wq.valid ? Number(wq.pctConservative[1]) : 0.0,
+    cz_pct_total_mid: wq.valid ? Number(wq.pctTotal[1]) : 0.0,
+    cz_septic_count: wq.valid ? Number(wq.septicCounts.total) : 0,
+  });
+}
+process.stdout.write(JSON.stringify(rows));
+"""
+    cfg_arg = json.dumps({
+        "ffMeta": str(ff_meta),
+        "ffBin": str(ff_bin),
+        "ff3dBin": str(ff3d_bin),
+        "repoData": str(ROOT_DIR / "data"),
+        "sites": WW_BENCHMARK_24_SITES,
+    })
+    proc = subprocess.run(
+        ["node", "--input-type=module", "-e", node_script, cfg_arg],
+        cwd=str(ROOT_DIR),
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    cz_rows = {r["id"]: r for r in json.loads(proc.stdout)}
+
+    ww = np.load(ww_npz_p)
+    p_sep = ww["pct_septic_2026"]  # (4, NY, NX)
+    p_uic = ww["pct_uic_2026"]
+    p_tot = ww["pct_total_2026"]
+    x_min = float(ww["x_min_3857"])
+    y_max = float(ww["y_max_3857"])
+    dx = float(ww["dx"])
+    dy = float(ww["dy"])
+    ny, nx = p_tot.shape[1], p_tot.shape[2]
+
+    rows = []
+    for s in WW_BENCHMARK_24_SITES:
+        mx, my = TO_3857.transform(s["lon"], s["lat"])
+        c = int(np.clip(math.floor((mx - x_min) / dx), 0, nx - 1))
+        r = int(np.clip(math.floor((y_max - my) / dy), 0, ny - 1))
+        cz = cz_rows[s["id"]]
+        rows.append({
+            **s,
+            "cz_pct_septic_mid": round(cz["cz_pct_septic_mid"], 3),
+            "cz_pct_uic_mid": round(cz["cz_pct_uic_mid"], 3),
+            "cz_pct_cons_mid": round(cz["cz_pct_cons_mid"], 3),
+            "cz_septic_count": cz["cz_septic_count"],
+            "m9_3d_septic_ws": round(float(p_sep[3, r, c]), 3),
+            "m9_3d_uic_ws": round(float(p_uic[3, r, c]), 3),
+            "m9_3d_total_ws": round(float(p_tot[3, r, c]), 3),
+            "m9_3d_total_l1": round(float(p_tot[0, r, c]), 3),
+            "m9_3d_total_l2": round(float(p_tot[1, r, c]), 3),
+            "m9_3d_total_l3": round(float(p_tot[2, r, c]), 3),
+            "m9_3d_uic_l1": round(float(p_uic[0, r, c]), 3),
+            "m9_3d_uic_l2": round(float(p_uic[1, r, c]), 3),
+            "m9_3d_uic_l3": round(float(p_uic[2, r, c]), 3),
+        })
+
+    cz_tot = [r["cz_pct_cons_mid"] for r in rows]
+    m9_tot = [r["m9_3d_total_ws"] for r in rows]
+    m9_l1 = [r["m9_3d_total_l1"] for r in rows]
+    rho_ws, p_ws = spearmanr(cz_tot, m9_tot)
+    rho_l1, p_l1 = spearmanr(cz_tot, m9_l1)
+    rho_sep, p_sep_v = spearmanr([r["cz_pct_septic_mid"] for r in rows], [r["m9_3d_septic_ws"] for r in rows])
+
+    apwsd_row = next(r for r in rows if r["id"] == "apwsd_downgrad_5d")
+    tvwsd_row = next(r for r in rows if r["id"] == "tvwsd_downgrad_near")
+    tw1_row = next(r for r in rows if r["id"] == "ctrl_kelly_tw1")
+    jh1_row = next(r for r in rows if r["id"] == "ctrl_jac_jh1")
+
+    return {
+        "available": True,
+        "n_sites": len(rows),
+        "spearman_total_ws_vs_cz_cons": {
+            "rho": round(float(rho_ws) if np.isfinite(rho_ws) else 0.0, 4),
+            "p_value": round(float(p_ws) if np.isfinite(p_ws) else 1.0, 6),
+        },
+        "spearman_total_l1_vs_cz_cons": {
+            "rho": round(float(rho_l1) if np.isfinite(rho_l1) else 0.0, 4),
+            "p_value": round(float(p_l1) if np.isfinite(p_l1) else 1.0, 6),
+        },
+        "spearman_septic_ws_vs_cz": {
+            "rho": round(float(rho_sep) if np.isfinite(rho_sep) else 0.0, 4),
+            "p_value": round(float(p_sep_v) if np.isfinite(p_sep_v) else 1.0, 6),
+        },
+        "clean_controls_pct_ws": {
+            "kelly_tw1": tw1_row["m9_3d_total_ws"],
+            "jac_jh1": jh1_row["m9_3d_total_ws"],
+        },
+        "vertical_5d_stratification": {
+            "apwsd_uic_L1_L2_L3_pct": [apwsd_row["m9_3d_uic_l1"], apwsd_row["m9_3d_uic_l2"], apwsd_row["m9_3d_uic_l3"]],
+            "tvwsd_uic_L1_L2_L3_pct": [tvwsd_row["m9_3d_uic_l1"], tvwsd_row["m9_3d_uic_l2"], tvwsd_row["m9_3d_uic_l3"]],
+        },
+        "sites": rows,
+    }
+
+
+def main(argv: list[str] | None = None) -> None:
+    global GPU_DIR, SUBMODEL_JSON_DIR, DATA_DIR, FLOW_DIR
+    parser = argparse.ArgumentParser(description="Transport Holdout & M9 vs M8a Benchmark Evaluator")
+    parser.add_argument("--gpu-dir", type=Path, default=None, help="Directory with submodel .npz/.json files")
+    parser.add_argument("--data-dir", type=Path, default=None, help="Directory with valley_plumes_2026_init.bin & valley_30yr_summary.json")
+    parser.add_argument("--flow-dir", type=Path, default=None, help="Directory with flow_field.bin & flow_field_meta.json")
+    parser.add_argument("--m8a-data-dir", type=Path, default=ROOT_DIR / "data", help="Baseline M8a data directory")
+    parser.add_argument("--out-json", type=Path, default=None, help="Output JSON path")
+    args = parser.parse_args(argv)
+
+    if args.gpu_dir is not None:
+        GPU_DIR = args.gpu_dir
+        SUBMODEL_JSON_DIR = args.gpu_dir
+    if args.data_dir is not None:
+        DATA_DIR = args.data_dir
+    if args.flow_dir is not None:
+        FLOW_DIR = args.flow_dir
+
+    out_path = args.out_json if args.out_json is not None else (RUN_DIR / "transport_holdout_results.json")
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    out: dict[str, Any] = {
         "pfas_holdout": eval_pfas(),
         "south_park_holdout": eval_south_park(),
         "fish_creek_holdout": eval_fish_creek(),
         "hoback_audit": eval_hoback(),
         "wqp_and_stream_chemistry": eval_wqp_and_sc_mixing(),
     }
-    p = RUN_DIR / "transport_holdout_results.json"
-    p.write_text(json.dumps(out, indent=2))
+    if args.data_dir is not None:
+        out["kelly_and_hwy189_benchmark"] = eval_kelly_nitrate_and_hwy189_pfas(DATA_DIR, args.m8a_data_dir)
+        out["wastewater_3d_24site_crosscheck"] = eval_wastewater_24site_crosscheck(DATA_DIR, FLOW_DIR)
+
+    out_path.write_text(json.dumps(out, indent=2), encoding="utf-8")
     print("=== OPTION B TRANSPORT HOLDOUT SUMMARY ===")
     print("PFAS LOO-CV (4 wells):", out["pfas_holdout"]["loo_cv_4wells"]["metrics"])
     print("PFAS 2-Anchor Holdout (JH-2, JH-1.5D):", out["pfas_holdout"]["two_anchor_holdout_JH2_JH15D"])
@@ -410,7 +750,12 @@ def main() -> None:
     print("Fish Creek Fixed-50m vs 175m:", out["fish_creek_holdout"]["fixed_50m_metrics"], "vs", out["fish_creek_holdout"]["tuned_175m_metrics"])
     print("Fish Creek Winter Stream N Flux:", out["fish_creek_holdout"]["independent_stream_n_flux_audit"]["modeled_total_load_kg_yr"], "vs empirical winter", out["fish_creek_holdout"]["independent_stream_n_flux_audit"]["empirical_winter_baseflow_41cfs_flux_kg_yr_at_med_to_max_no3"])
     print("Snake River SC Mixing:", out["wqp_and_stream_chemistry"]["conservative_sc_mixing_test"])
-    print("Saved ->", p)
+    if "kelly_and_hwy189_benchmark" in out:
+        print("Kelly & Hwy 189 Benchmark:", json.dumps(out["kelly_and_hwy189_benchmark"], indent=2))
+    if "wastewater_3d_24site_crosscheck" in out:
+        wwc = out["wastewater_3d_24site_crosscheck"]
+        print("3D % Wastewater 24-Site Cross-Check:", {k: v for k, v in wwc.items() if k != "sites"})
+    print("Saved ->", out_path)
 
 
 if __name__ == "__main__":

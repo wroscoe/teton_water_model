@@ -527,11 +527,28 @@ def run_gpu_inversion_fold(
     return h_m_np, fluxes, meta
 
 
-def evaluate_seasonal_swings(ctx: dict[str, Any]) -> dict[str, Any]:
-    """Evaluate modeled vs observed peak-to-trough seasonal head swings across ALL multi-year USGS wells."""
+def evaluate_seasonal_swings(
+    ctx: dict[str, Any],
+    flow_npz: Path = PROD_NPZ,
+    monthly_npz: Path | None = None,
+) -> dict[str, Any]:
+    """Evaluate modeled vs observed peak-to-trough seasonal head swings across ALL multi-year USGS wells.
+
+    When `monthly_npz` (gpu_flow_697m.npz) is provided, evaluates true monthly 12-month peak-to-trough
+    swings across 1995-2025; otherwise falls back to quarterly 4-quarter swings from `flow_npz`.
+    """
     gwl = json.loads((ROOT_DIR / "data" / "gw_levels.json").read_text(encoding="utf-8"))["sites"]
-    z = np.load(PROD_NPZ)
-    h_l1 = z["h_l1"]  # (233, 490, 355) in m NAVD88; index 1..192 = 1979 Q1..2026 Q4
+    use_monthly = monthly_npz is not None and Path(monthly_npz).is_file()
+    if use_monthly:
+        zm = np.load(monthly_npz, mmap_mode="r")
+        h_l1 = zm["h_l1"]  # (697, nrow, ncol)
+        yr_m = np.array(zm["year"], dtype=np.int32)
+        mo_m = np.array(zm["month"], dtype=np.int32)
+    else:
+        z = np.load(flow_npz, mmap_mode="r")
+        h_l1 = z["h_l1"]  # (233, nrow, ncol)
+        yr_m = None
+        mo_m = None
     lon_g = ctx["lon_grid"]
     lat_g = ctx["lat_grid"]
     act2d = ctx["act2d"]
@@ -565,12 +582,20 @@ def evaluate_seasonal_swings(ctx: dict[str, Any]) -> dict[str, Any]:
         obs_med_swing = float(np.median(obs_swings))
         if obs_med_swing < 0.2:
             continue
-        # Modeled annual swing across 1995..2025 (SP indices 65..188)
+        # Modeled annual swing across 1995..2025
         mod_swings = []
-        for yr_idx in range(16, 47):  # 1995..2025
-            q_vals = h_l1[1 + yr_idx * 4 : 1 + (yr_idx + 1) * 4, r, c] * M_TO_FT
-            if np.all(np.isfinite(q_vals)):
-                mod_swings.append(float(np.max(q_vals) - np.min(q_vals)))
+        if use_monthly and yr_m is not None:
+            for yr_val in range(1995, 2026):
+                m_idx = np.flatnonzero(yr_m == yr_val)
+                if len(m_idx) == 12:
+                    m_vals = np.array(h_l1[m_idx, r, c], dtype=np.float64) * M_TO_FT
+                    if np.all(np.isfinite(m_vals)):
+                        mod_swings.append(float(np.max(m_vals) - np.min(m_vals)))
+        else:
+            for yr_idx in range(16, 47):  # 1995..2025
+                q_vals = np.array(h_l1[1 + yr_idx * 4 : 1 + (yr_idx + 1) * 4, r, c], dtype=np.float64) * M_TO_FT
+                if np.all(np.isfinite(q_vals)):
+                    mod_swings.append(float(np.max(q_vals) - np.min(q_vals)))
         if not mod_swings:
             continue
         mod_med_swing = float(np.median(mod_swings))
@@ -588,6 +613,7 @@ def evaluate_seasonal_swings(ctx: dict[str, Any]) -> dict[str, Any]:
     obs_all = [r["obs_med_swing_ft"] for r in site_rows]
     mod_all = [r["mod_med_swing_ft"] for r in site_rows]
     return {
+        "resolution": "monthly_697m" if use_monthly else "quarterly_233sp",
         "n_multiyear_usgs_sites": len(site_rows),
         "median_obs_swing_ft": round(float(np.median(obs_all)), 2) if obs_all else None,
         "median_mod_swing_ft": round(float(np.median(mod_all)), 2) if mod_all else None,
@@ -596,21 +622,121 @@ def evaluate_seasonal_swings(ctx: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def evaluate_blind_2025_2026(
+    ctx: dict[str, Any],
+    h_ss_m: np.ndarray,
+    h_l1_ts: np.ndarray | None = None,
+    yr_arr: np.ndarray | None = None,
+    mo_arr: np.ndarray | None = None,
+) -> dict[str, Any]:
+    """Evaluate candidate flow model blindly on eval_vault/blind_2025_2026/ (OGC 2025-2026 + WSGS 2023-2026)."""
+    import pyproj
+    blind_dir = VAULT_DIR / "blind_2025_2026"
+    to_utm = pyproj.Transformer.from_crs("EPSG:4326", "EPSG:26912", always_xy=True)
+    xc, yc = ctx["xc"], ctx["yc"]
+    delr_m, delc_m = float(ctx["delr_m"]), float(ctx["delc_m"])
+    nrow, ncol = ctx["nrow"], ctx["ncol"]
+    top_ft = ctx["top"] * M_TO_FT
+    act2d = ctx["act2d"]
+
+    out: dict[str, Any] = {}
+    ogc_path = blind_dir / "usgs_ogc_gw_2018_2026.json"
+    if ogc_path.is_file():
+        doc = json.loads(ogc_path.read_text(encoding="utf-8"))
+        dtw_errs_25_26 = []
+        n_sites_seen = set()
+        for feat in doc.get("features", []):
+            props = feat.get("properties") or {}
+            t_str = str(props.get("time") or "")
+            if len(t_str) < 7:
+                continue
+            yr = int(t_str[:4])
+            mo = int(t_str[5:7])
+            if yr < 2025:
+                continue
+            val = props.get("value")
+            geom = feat.get("geometry") or {}
+            coords = geom.get("coordinates") or []
+            if val is None or len(coords) < 2:
+                continue
+            obs_dtw_ft = float(val)
+            ux, uy = to_utm.transform(float(coords[0]), float(coords[1]))
+            r = int(round((yc[0] - uy) / delc_m))
+            c = int(round((ux - xc[0]) / delr_m))
+            if not (0 <= r < nrow and 0 <= c < ncol and act2d[r, c]):
+                continue
+            n_sites_seen.add(props.get("monitoring_location_id"))
+            if h_l1_ts is not None and yr_arr is not None and mo_arr is not None:
+                match = np.flatnonzero((yr_arr == yr) & (mo_arr == mo))
+                h_ft_sim = float(h_l1_ts[match[0], r, c]) * M_TO_FT if len(match) else float(h_ss_m[0, r, c]) * M_TO_FT
+            else:
+                h_ft_sim = float(h_ss_m[0, r, c]) * M_TO_FT
+            sim_dtw_ft = float(top_ft[r, c]) - h_ft_sim
+            dtw_errs_25_26.append(sim_dtw_ft - obs_dtw_ft)
+        if dtw_errs_25_26:
+            ea = np.asarray(dtw_errs_25_26, dtype=np.float64)
+            out["usgs_ogc_2025_2026"] = {
+                "n_obs": int(len(ea)),
+                "n_sites": int(len(n_sites_seen)),
+                "dtw_medae_ft": round(float(np.median(np.abs(ea))), 2),
+                "dtw_mae_ft": round(float(np.mean(np.abs(ea))), 2),
+                "dtw_rmse_ft": round(float(np.sqrt(np.mean(ea * ea))), 2),
+                "dtw_bias_ft": round(float(np.mean(ea)), 2),
+            }
+
+    wsgs_path = blind_dir / "wsgs_2023_2026_blind.geojson"
+    if wsgs_path.is_file():
+        doc_w = json.loads(wsgs_path.read_text(encoding="utf-8"))
+        w_errs = []
+        for feat in doc_w.get("features", []):
+            props = feat.get("properties") or {}
+            coords = (feat.get("geometry") or {}).get("coordinates") or []
+            swl = props.get("StaticWaterLevel_Ft") or props.get("StaticWaterLevel")
+            if swl is None or len(coords) < 2:
+                continue
+            ux, uy = to_utm.transform(float(coords[0]), float(coords[1]))
+            r = int(round((yc[0] - uy) / delc_m))
+            c = int(round((ux - xc[0]) / delr_m))
+            if not (0 <= r < nrow and 0 <= c < ncol and act2d[r, c]):
+                continue
+            sim_dtw = float(top_ft[r, c]) - float(h_ss_m[0, r, c]) * M_TO_FT
+            w_errs.append(sim_dtw - float(swl))
+        if w_errs:
+            wa = np.asarray(w_errs, dtype=np.float64)
+            out["wsgs_2023_2026_blind"] = {
+                "n_wells": int(len(wa)),
+                "dtw_medae_ft": round(float(np.median(np.abs(wa))), 2),
+                "dtw_mae_ft": round(float(np.mean(np.abs(wa))), 2),
+                "dtw_bias_ft": round(float(np.mean(wa)), 2),
+            }
+    return out
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="Sealed multi-axis holdout vault & flow ablation suite.")
     parser.add_argument("--mf6-dir", type=Path, default=None, help="Override MF6 root directory (default: /hd2/cache/powjh-water-map/mf6)")
     parser.add_argument("--grid-dir", type=Path, default=None, help="Override directory containing grid_3d.npz & grid_3d_meta.json")
     parser.add_argument("--out-dir", type=Path, default=RUN_DIR, help="Output directory for flow_ablation_results.json")
+    parser.add_argument("--single-candidate", action="store_true", help="Fast evaluation of a single candidate flow NPZ (no full M0..M4 ablation)")
+    parser.add_argument("--flow-npz", type=Path, default=None, help="Path to candidate gpu_flow_233sp.npz (for --single-candidate)")
+    parser.add_argument("--monthly-npz", type=Path, default=None, help="Optional path to candidate gpu_flow_697m.npz (for monthly swings & 2025-2026 blind eval)")
+    parser.add_argument("--cal-json", type=Path, default=None, help="Optional path to candidate gpu_calibration.json")
+    parser.add_argument("--out-json", type=Path, default=None, help="Exact output JSON path (for --single-candidate)")
+    parser.add_argument("--label", type=str, default="M9_candidate", help="Candidate label in --single-candidate JSON")
+    parser.add_argument("--m10", action="store_true", help="Load grid context with M10 physics metadata when evaluating M10 candidate")
     args = parser.parse_args()
+    if args.m10 and args.label == "M9_candidate":
+        args.label = "M10_candidate"
 
-    VAULT_DIR.mkdir(parents=True, exist_ok=True)
+    if not args.single_candidate:
+        VAULT_DIR.mkdir(parents=True, exist_ok=True)
     out_dir: Path = args.out_dir
     out_dir.mkdir(parents=True, exist_ok=True)
     grid_dir = args.grid_dir if args.grid_dir is not None else args.mf6_dir
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
-    print(f"[EVAL] Starting sealed holdout vault & flow ablation on {device}")
+    print(f"[EVAL] Starting sealed holdout vault & flow evaluation on {device} (single_candidate={args.single_candidate}, m10={args.m10})")
 
-    ctx = gwf_mod.load_static_context(grid_dir=grid_dir)
+    ctx = gwf_mod.load_static_context(grid_dir=grid_dir, m10_physics=args.m10)
     delr_m = float(ctx.get("delr_m", 100.0))
     wseo_years = match_wseo_years(ctx)
 
@@ -668,11 +794,101 @@ def main() -> None:
             "wseo_post2016": len(triplets_wseo_post),
         },
     }
-    (VAULT_DIR / "flow_vault_meta.json").write_text(json.dumps(vault_meta, indent=2))
+    if not args.single_candidate:
+        (VAULT_DIR / "flow_vault_meta.json").write_text(json.dumps(vault_meta, indent=2))
     print("[VAULT]", json.dumps(vault_meta))
 
     # Load empirical river benchmarks
     river_emp = json.loads(RIVER_BAL_JSON.read_text()) if RIVER_BAL_JSON.exists() else []
+
+    def score_model(name: str, h_m_3d: np.ndarray, fluxes: dict[str, float] | None, extra: dict[str, Any]) -> dict[str, Any]:
+        h_ft_3d = h_m_3d * M_TO_FT
+        r1, c1 = ctx["jac_rc"]["JH-1"]
+        r3, c3 = ctx["jac_rc"]["JH-3"]
+        jac_grad = float((h_m_3d[1, r1, c1] - h_m_3d[1, r3, c3]) / ctx["jh1_jh3_dist_m"])
+        out = {
+            "model": name,
+            "jac_grad_jh1_jh3": round(jac_grad, 5),
+            "usgs_outer_4km": evaluate_head_metrics(h_ft_3d, usgs_roles["outer_test"], ctx["top"]),
+            "wseo_outer_4km": evaluate_head_metrics(h_ft_3d, wseo_roles["outer_test"], ctx["top"]),
+            "usgs_inner_val": evaluate_head_metrics(h_ft_3d, usgs_roles["inner_val"], ctx["top"]),
+            "wseo_inner_val": evaluate_head_metrics(h_ft_3d, wseo_roles["inner_val"], ctx["top"]),
+            "usgs_inner_train": evaluate_head_metrics(h_ft_3d, usgs_roles["inner_train"], ctx["top"]),
+            "wseo_inner_train": evaluate_head_metrics(h_ft_3d, wseo_roles["inner_train"], ctx["top"]),
+            "wseo_post2016": evaluate_head_metrics(h_ft_3d, wseo_post2016, ctx["top"]),
+            "usgs_all": evaluate_head_metrics(h_ft_3d, ctx["usgs_obs"], ctx["top"]),
+            "wseo_all": evaluate_head_metrics(h_ft_3d, ctx["wseo_obs"], ctx["top"]),
+            "gradients_usgs_all": evaluate_gradient_triplets(h_m_3d, triplets_usgs_all, delr_m=delr_m),
+            "gradients_usgs_outer": evaluate_gradient_triplets(h_m_3d, triplets_usgs_outer, delr_m=delr_m),
+            "gradients_wseo_post2016": evaluate_gradient_triplets(h_m_3d, triplets_wseo_post, delr_m=delr_m),
+            "stream_flux_cfs": fluxes,
+            "meta": extra,
+        }
+        return out
+
+    if args.single_candidate:
+        flow_npz_path = args.flow_npz if args.flow_npz is not None else PROD_NPZ
+        cal_json_path = args.cal_json if args.cal_json is not None else (flow_npz_path.parent / "gpu_calibration.json")
+        with np.load(flow_npz_path, mmap_mode="r") as z_cand:
+            h_ss_cand = np.array(z_cand["h_ss"], dtype=np.float64)
+            q_riv0 = np.array(z_cand["q_riv"][0], dtype=np.float64) * M3D_TO_CFS
+        riv_gid = ctx["riv_valid"][:, 2].astype(np.int32)
+        riv_ch = ctx["riv_valid"][:, 5].astype(np.float64)
+        fl_cand = {
+            gwf_mod.RIV_GROUP_NAMES[g]: round(float(q_riv0[riv_gid == g].sum()), 2)
+            for g in sorted(gwf_mod.RIV_GROUP_NAMES)
+        }
+        fl_cand["gv_upstream_canyon"] = round(float(q_riv0[(riv_gid == 3) & (riv_ch < 0.3956)].sum()), 2)
+        fl_cand["gv_kelly_to_zenith_fan"] = round(float(q_riv0[(riv_gid == 3) & (riv_ch >= 0.3956) & (riv_ch <= 0.8406)].sum()), 2)
+        fl_cand["gv_zenith_sill"] = round(float(q_riv0[(riv_gid == 3) & (riv_ch > 0.8406)].sum()), 2)
+
+        cal_meta = json.loads(cal_json_path.read_text(encoding="utf-8")) if cal_json_path.is_file() else {}
+        extra_meta = {
+            "flow_npz": str(flow_npz_path),
+            "monthly_npz": str(args.monthly_npz) if args.monthly_npz is not None else None,
+            "model_version": cal_meta.get("model_version"),
+            "max_abs_inc_mb_pct": cal_meta.get("transient_233sp", {}).get("max_abs_inc_pct_discrepancy"),
+            "max_abs_cum_mb_pct": cal_meta.get("transient_233sp", {}).get("max_abs_cum_pct_discrepancy"),
+            "jac_vel_l2_ft_d": cal_meta.get("inversion", {}).get("after_metrics", {}).get("jac_vel_l2_ft_d"),
+            "jac_seasonal_swings_ft": cal_meta.get("transient_233sp", {}).get("jac_seasonal_swings_ft"),
+        }
+        scored = score_model(args.label, h_ss_cand, fl_cand, extra_meta)
+        swings_q = evaluate_seasonal_swings(ctx, flow_npz=flow_npz_path, monthly_npz=None)
+        swings_m = (
+            evaluate_seasonal_swings(ctx, flow_npz=flow_npz_path, monthly_npz=args.monthly_npz)
+            if (args.monthly_npz is not None and Path(args.monthly_npz).is_file())
+            else None
+        )
+        h_l1_m_ts = yr_m_arr = mo_m_arr = None
+        if args.monthly_npz is not None and Path(args.monthly_npz).is_file():
+            zm_b = np.load(args.monthly_npz, mmap_mode="r")
+            h_l1_m_ts = zm_b["h_l1"]
+            yr_m_arr = np.array(zm_b["year"], dtype=np.int32)
+            mo_m_arr = np.array(zm_b["month"], dtype=np.int32)
+        blind_2526 = evaluate_blind_2025_2026(ctx, h_ss_cand, h_l1_ts=h_l1_m_ts, yr_arr=yr_m_arr, mo_arr=mo_m_arr)
+
+        single_out = {
+            "vault": vault_meta,
+            "empirical_river_benchmarks": river_emp,
+            "candidate": scored,
+            "blind_2025_2026": blind_2526,
+            "seasonal_swing_validation_quarterly": swings_q,
+            "seasonal_swing_validation_monthly": swings_m,
+        }
+        out_path = args.out_json if args.out_json is not None else (out_dir / f"holdout_flow_{args.label}.json")
+        out_path.parent.mkdir(parents=True, exist_ok=True)
+        out_path.write_text(json.dumps(single_out, indent=2) + "\n", encoding="utf-8")
+        print(
+            f"[SINGLE-CANDIDATE DONE] {args.label} -> {out_path}\n"
+            f"  USGS outer_4km MedAE={scored['usgs_outer_4km']['medae_ft']} ft (n={scored['usgs_outer_4km']['n']}) | "
+            f"WSEO outer_4km MedAE={scored['wseo_outer_4km']['medae_ft']} ft (n={scored['wseo_outer_4km']['n']}) | "
+            f"WSEO post2016={scored['wseo_post2016']['medae_ft']} ft\n"
+            f"  Grad triplets USGS outer angle err={scored['gradients_usgs_outer'].get('median_angle_err_deg')} deg | "
+            f"blind_2025_2026={blind_2526}\n"
+            f"  Swings quarterly={swings_q.get('median_mod_swing_ft')} ft | "
+            f"monthly={swings_m.get('median_mod_swing_ft') if swings_m else None} ft (obs={swings_q.get('median_obs_swing_ft')} ft)"
+        )
+        return
 
     # Prepare GPU flow model & base params
     model = gpu_mod.GPUFlowModel3D(ctx, device)
@@ -691,29 +907,6 @@ def main() -> None:
     h_prior_t = torch.from_numpy(
         np.broadcast_to(ctx["wt_init"][None, :, :], (ctx["nlay"], ctx["nrow"], ctx["ncol"])).copy() - H_REF
     ).to(device=device, dtype=torch.float64)
-
-    def score_model(name: str, h_m_3d: np.ndarray, fluxes: dict[str, float] | None, extra: dict[str, Any]) -> dict[str, Any]:
-        h_ft_3d = h_m_3d * M_TO_FT
-        r1, c1 = ctx["jac_rc"]["JH-1"]
-        r3, c3 = ctx["jac_rc"]["JH-3"]
-        jac_grad = float((h_m_3d[1, r1, c1] - h_m_3d[1, r3, c3]) / ctx["jh1_jh3_dist_m"])
-        out = {
-            "model": name,
-            "jac_grad_jh1_jh3": round(jac_grad, 5),
-            "usgs_outer_4km": evaluate_head_metrics(h_ft_3d, usgs_roles["outer_test"], ctx["top"]),
-            "wseo_outer_4km": evaluate_head_metrics(h_ft_3d, wseo_roles["outer_test"], ctx["top"]),
-            "usgs_inner_train": evaluate_head_metrics(h_ft_3d, usgs_roles["inner_train"], ctx["top"]),
-            "wseo_inner_train": evaluate_head_metrics(h_ft_3d, wseo_roles["inner_train"], ctx["top"]),
-            "wseo_post2016": evaluate_head_metrics(h_ft_3d, wseo_post2016, ctx["top"]),
-            "usgs_all": evaluate_head_metrics(h_ft_3d, ctx["usgs_obs"], ctx["top"]),
-            "wseo_all": evaluate_head_metrics(h_ft_3d, ctx["wseo_obs"], ctx["top"]),
-            "gradients_usgs_all": evaluate_gradient_triplets(h_m_3d, triplets_usgs_all, delr_m=delr_m),
-            "gradients_usgs_outer": evaluate_gradient_triplets(h_m_3d, triplets_usgs_outer, delr_m=delr_m),
-            "gradients_wseo_post2016": evaluate_gradient_triplets(h_m_3d, triplets_wseo_post, delr_m=delr_m),
-            "stream_flux_cfs": fluxes,
-            "meta": extra,
-        }
-        return out
 
     results = {"vault": vault_meta, "empirical_river_benchmarks": river_emp, "models": {}}
 
