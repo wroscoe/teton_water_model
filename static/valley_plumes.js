@@ -1090,6 +1090,137 @@ export function decodeRunsIntoScratch(bytes, byteOffset, byteLen, nRuns, scratch
   }
 }
 
+function sampleTier1RunPixel(tier1, cid, horizon, track, targetPix) {
+  if (!tier1 || cid < 0 || cid >= tier1.nContam) return 0;
+  const h = Math.max(0, Math.min(tier1.nHorizons - 1, horizon));
+  const tr = Math.max(0, Math.min(tier1.nTracks - 1, track));
+  const idx = (cid * tier1.nHorizons + h) * tier1.nTracks + tr;
+  const off = tier1.tocBase + tier1.tocOffsets[idx];
+  const len = tier1.tocLens[idx];
+  const runs = tier1.tocRuns[idx];
+  const bytes = tier1.bytes;
+  if (!bytes || !len || !runs) return 0;
+  let p = off;
+  const end = Math.min(bytes.length, off + len);
+  for (let i = 0; i < runs; i++) {
+    if (p + 4 > end) break;
+    const pix = bytes[p] | (bytes[p + 1] << 8) | (bytes[p + 2] << 16);
+    const rlen = bytes[p + 3];
+    p += 4;
+    if (p + rlen > end) break;
+    if (targetPix >= pix && targetPix < pix + rlen) {
+      return bytes[p + (targetPix - pix)];
+    }
+    p += rlen;
+  }
+  return 0;
+}
+
+/**
+ * Lightweight 2026 Tier-1 point summary across all modeled contaminants without
+ * mutating active map rendering scratch arrays. Returns null values if tier1 is unloaded.
+ */
+export function sampleTier1Summary(tier1, lat, lon, opts = {}) {
+  const depthKey = String(opts?.depthKey || "mid").toLowerCase();
+  const hDepth =
+    Number.isInteger(opts?.horizon)
+      ? Math.max(0, Math.min(3, opts.horizon))
+      : depthKey === "shallow"
+        ? 0
+        : depthKey === "deep"
+          ? 2
+          : depthKey === "ws"
+            ? 3
+            : 1;
+  const siteData = opts?.benzeneSiteData || defaultBenzeneSiteData || null;
+  let benzene = null;
+  if (siteData && Number.isFinite(Number(lat)) && Number.isFinite(Number(lon))) {
+    const bz = sampleBenzeneSitesAtLatLng(lat, lon, {
+      siteData,
+      year: 2026,
+      scenario: "historical",
+      horizon: hDepth,
+      confidence: "holistic",
+      dewateringGpm: 0,
+    });
+    benzene = bz && Number.isFinite(bz.conc) ? bz.conc : 0;
+  }
+  if (!tier1 || !Number.isFinite(Number(lat)) || !Number.isFinite(Number(lon))) {
+    return {
+      ready: false,
+      active: false,
+      nitrate: null,
+      nitrateDepth: null,
+      nitrateWS: null,
+      pfas: null,
+      pfasDepth: null,
+      ammonia: null,
+      ecoli: null,
+      pesticides: null,
+      benzene,
+    };
+  }
+  const [mx, my] = lonLatToMerc3857(lon, lat);
+  const col = Math.floor((mx - tier1.xMin) / tier1.dx);
+  const row = Math.floor((tier1.yMax - my) / tier1.dy);
+  if (col < 0 || col >= tier1.nx || row < 0 || row >= tier1.ny) {
+    return {
+      ready: true,
+      active: false,
+      nitrate: null,
+      nitrateDepth: null,
+      nitrateWS: null,
+      pfas: null,
+      pfasDepth: null,
+      ammonia: null,
+      ecoli: null,
+      pesticides: null,
+      benzene,
+    };
+  }
+  const pix = row * tier1.nx + col;
+  if (tier1.activeMap[pix] < 0) {
+    return {
+      ready: true,
+      active: false,
+      nitrate: null,
+      nitrateDepth: null,
+      nitrateWS: null,
+      pfas: null,
+      pfasDepth: null,
+      ammonia: null,
+      ecoli: null,
+      pesticides: null,
+      benzene,
+    };
+  }
+  const tr = opts?.track !== undefined ? opts.track : tier1.nTracks > 1 ? 1 : 0;
+  const hWs = Math.min(3, tier1.nHorizons - 1);
+  const readConc = (cid, h) => {
+    const meta = tier1.contamMeta[cid];
+    if (!meta || !meta.tables) return null;
+    const q = sampleTier1RunPixel(tier1, cid, h, tr, pix);
+    return meta.tables.qToConc[q];
+  };
+  const nitrateDepth = readConc(0, hDepth);
+  const nitrateWS = readConc(0, hWs);
+  const pfasDepth = readConc(1, hDepth);
+  const pfasWS = readConc(1, hWs);
+  return {
+    ready: true,
+    active: true,
+    nitrate: nitrateDepth,
+    nitrateDepth,
+    nitrateWS,
+    pfas: pfasWS,
+    pfasDepth,
+    ammonia: readConc(2, hWs),
+    pesticides: readConc(4, hWs),
+    ecoli: readConc(5, hWs),
+    benzene,
+  };
+}
+
 function popcount4(mask) {
   const m = mask & 0x0f;
   return ((m >> 0) & 1) + ((m >> 1) & 1) + ((m >> 2) & 1) + ((m >> 3) & 1);
@@ -4140,6 +4271,13 @@ export function createValleyPlumesController({ basePath = "" } = {}) {
     siteContourGrid = null;
   }
 
+  function samplePointSummary(lat, lon, opts = {}) {
+    return sampleTier1Summary(tier1, lat, lon, {
+      ...opts,
+      benzeneSiteData: opts?.benzeneSiteData || getActiveBenzeneSiteData(),
+    });
+  }
+
   return {
     init,
     attachToMap,
@@ -4149,6 +4287,7 @@ export function createValleyPlumesController({ basePath = "" } = {}) {
     subscribe,
     sampleAtLatLng,
     sampleVerticalColumn,
+    samplePointSummary,
     getMemoryUsageBytes,
     getMeta,
     getContaminantDefs,

@@ -56,6 +56,7 @@ import {
   createCaptureZoneOverlay,
   evaluateUpgradientSources,
 } from "./capture_zone.js";
+import { evaluateCaptureWaterQuality } from "./capture_water_quality.js";
 
 const $ = (id) => document.getElementById(id);
 
@@ -479,6 +480,7 @@ function init() {
   const loadGwLevels = createMemoLoader("data/gw_levels.json");
   const loadSprings = createMemoLoader("data/springs.geojson");
   const loadSeptic = createMemoLoader("data/septic_systems.geojson");
+  const loadWastewaterGapSummary = createMemoLoader("data/wastewater_gap_summary.json");
   const loadFaults = createMemoLoader("data/faults.geojson");
   const loadDetailedGeol = createMemoLoader("data/geology_detailed.geojson");
   const loadBedrockGeol = createMemoLoader("data/geology_bedrock.geojson");
@@ -587,6 +589,12 @@ function init() {
   let captureDepthKey = "mid";
   let captureAnalysis = null;
   let captureUpgradient = null;
+  let captureWaterQuality = null;
+  let captureShowSeptics = true;
+  let captureLazyLoading = false;
+  let captureSepticCache = null;
+  let captureGapCache = null;
+  let captureWqpCache = null;
   let captureRunSeq = 0;
   let labHydrationSeq = 0;
   let isHydrating = false;
@@ -2518,6 +2526,20 @@ function init() {
       } else {
         const a = captureAnalysis;
         const up = captureUpgradient || { activeSources: [], mitigatedSources: [], counts: { total: 0, tier1: 0, tier2: 0, tier3: 0, mitigated: 0 } };
+        const wq = captureWaterQuality && captureWaterQuality.valid ? captureWaterQuality : null;
+        const fmtPct = (v) => {
+          const n = Number(v) || 0;
+          if (n < 0.05) return "< 0.1%";
+          return n < 10 ? `${n.toFixed(1)}%` : `${Math.round(n)}%`;
+        };
+        const fmtPctRange = (lo, hi) => {
+          const aLo = Number(lo) || 0;
+          const aHi = Number(hi) || 0;
+          if (aHi < 0.05) return "< 0.1%";
+          const sLo = aLo < 0.05 ? "<0.1" : aLo.toFixed(1);
+          const sHi = aHi < 10 ? aHi.toFixed(1) : String(Math.round(aHi));
+          return `${sLo}–${sHi}%`;
+        };
         const areaText =
           a.zone15YrSqMi >= 0.3
             ? `${a.zone15YrSqMi.toFixed(2)} sq mi`
@@ -2527,9 +2549,12 @@ function init() {
         if (mobilePeekEl) {
           const siteCnt = up.counts?.total ?? 0;
           const siteCls = siteCnt > 0 ? "fsc-peek-chip is-alert fsc-peek-chip-btn" : "fsc-peek-chip is-muted fsc-peek-chip-btn";
+          const wwChip = wq && !captureLazyLoading
+            ? `<span class="fsc-peek-chip num">${fmtPct(wq.pctTotal[1])} WW</span>`
+            : "";
           mobilePeekEl.innerHTML = `
+            ${wwChip}
             <span class="fsc-peek-chip num">${a.speedFtDay.toFixed(1)} ft/d</span>
-            <span class="fsc-peek-chip num">WT ~${Math.round(a.waterTableDepthFt)} ft</span>
             <span class="fsc-peek-chip num">5-yr ${reach5Str}</span>
             <button type="button" class="${siteCls} num" data-fsc-expand="true">${siteCnt} site${siteCnt === 1 ? "" : "s"}</button>
           `;
@@ -2549,22 +2574,256 @@ function init() {
 
         if (capReportEl) {
           capReportEl.classList.remove("is-hidden");
-          const statsHtml = `
-            <div class="fsc-cap-stats num">
-              <div class="fsc-cap-stat">
-                <span class="fsc-cap-stat-val">${a.speedFtDay.toFixed(1)} ft/d</span>
-                <span class="fsc-cap-stat-lbl">Flow speed</span>
+
+          // 1. 3-tile KPI summary grid
+          let kpiHtml = "";
+          if (wq) {
+            const d = wq.dilution;
+            const sepC = wq.septicCounts;
+            const sanN = wq.sanitaryFacilities.length;
+            const unvParts = [];
+            if (sepC.unknown > 0) unvParts.push(`${sepC.unknown} unverified`);
+            if (sepC.outsideGap > 0) unvParts.push(`${sepC.outsideGap} outside 2018 survey`);
+            const unvNote = unvParts.length ? `<span class="fsc-cap-kpi-note">${esc(unvParts.join(" · "))}</span>` : "";
+            let vadoseNote = "";
+            if (sepC.total > 0 && wq.vadose) {
+              const v = wq.vadose;
+              const vParts = [];
+              if (v.shallow15Count > 0 && v.deep50Count > 0) {
+                vParts.push(`${v.shallow15Count} <15 ft · ${v.deep50Count} >50 ft DTW`);
+              } else if (v.shallow15Count > 0) {
+                vParts.push(`${v.shallow15Count} <15 ft DTW`);
+              } else if (v.deep50Count > 0) {
+                vParts.push(`${v.deep50Count} >50 ft DTW`);
+              } else if (v.mid50Count > 0) {
+                vParts.push(`${v.mid50Count} 15–50 ft DTW`);
+              }
+              const lagStr =
+                v.avgVadoseLagYr < 0.05
+                  ? "<0.1 yr"
+                  : v.avgVadoseLagYr >= 10
+                    ? `${Math.round(v.avgVadoseLagYr)} yr`
+                    : `${v.avgVadoseLagYr.toFixed(1)} yr`;
+              vParts.push(`${lagStr} soil lag`);
+              if (v.divertPct >= 5) {
+                vParts.push(`~${Math.round(v.deliveryPct)}% reaches WT`);
+              }
+              vadoseNote = `<span class="fsc-cap-kpi-sub num">${esc(vParts.join(" · "))}</span>`;
+            }
+            const extraChips = [];
+            if (wq.industrialDrains5ak.length > 0) {
+              extraChips.push(`<span class="fsc-cap-chip is-muted">${wq.industrialDrains5ak.length} industrial drain${wq.industrialDrains5ak.length === 1 ? "" : "s"} (5A/5K, 0% sewage)</span>`);
+            }
+            const fuelCnt = (wq.sourceFlags.openLustCount || 0) + (wq.sourceFlags.vrpCount || 0);
+            if (fuelCnt > 0) {
+              extraChips.push(`<span class="fsc-cap-chip is-amber">${fuelCnt} active fuel/VRP site${fuelCnt === 1 ? "" : "s"}</span>`);
+            }
+            const extraChipsHtml = extraChips.length ? `<div class="fsc-cap-chip-row">${extraChips.join("")}</div>` : "";
+            const qGwStr = d.qGwM2d[1] >= 1 ? d.qGwM2d[1].toFixed(1) : d.qGwM2d[1].toFixed(2);
+            const ratioStr = d.dilutionRatio != null ? ` · 1 : ${d.dilutionRatio.toLocaleString("en-US")}` : "";
+            let modelCheckStr = `Est. NO3-N ${wq.estNo3[1].toFixed(2)} mg/L`;
+            if (wq.vplSummary?.ready && wq.vplSummary.active) {
+              const no3Show = Number(wq.vplSummary.nitrateWS ?? wq.vplSummary.nitrateDepth ?? 0);
+              modelCheckStr = `M8a 2026: NO3 ${no3Show.toFixed(2)} mg/L`;
+              if ((wq.vplSummary.pfas ?? 0) >= 0.2) {
+                modelCheckStr += ` · PFAS ${Number(wq.vplSummary.pfas).toFixed(1)} ppt`;
+              }
+            }
+            kpiHtml = `
+              <div class="fsc-cap-kpi-grid">
+                <div class="fsc-cap-kpi">
+                  <span class="fsc-cap-kpi-lbl">Est. Wastewater Share</span>
+                  <span class="fsc-cap-kpi-val num">${captureLazyLoading ? "…" : fmtPct(wq.pctTotal[1])}</span>
+                  <span class="fsc-cap-kpi-sub num">${captureLazyLoading ? "Loading septic inventory…" : `Range ${fmtPctRange(wq.pctTotal[0], wq.pctTotal[2])}`}</span>
+                  <span class="fsc-cap-kpi-sub num">${fmtPct(wq.pctSeptic[1])} septic · ${fmtPct(wq.pctUic[1])} injection/UIC</span>
+                  <span class="fsc-cap-regime-badge is-${esc(d.regimeTone)}">${esc(d.regimeLabel)}</span>
+                </div>
+                <div class="fsc-cap-kpi">
+                  <span class="fsc-cap-kpi-lbl">Upgradient Systems in Flow</span>
+                  <span class="fsc-cap-kpi-val num">${captureLazyLoading ? "…" : `${sepC.total.toLocaleString("en-US")} septics · ${sanN} UIC`}</span>
+                  <span class="fsc-cap-kpi-sub num">${sepC.tier1} &lt;1 yr · ${sepC.tier2} 1–5 yr · ${sepC.tier3} 5–15 yr</span>
+                  ${vadoseNote}
+                  ${unvNote}
+                  ${extraChipsHtml}
+                </div>
+                <div class="fsc-cap-kpi">
+                  <span class="fsc-cap-kpi-lbl">Dilution &amp; 3D Model Check</span>
+                  <span class="fsc-cap-kpi-val num">q<sub>gw</sub> ${qGwStr} m²/d</span>
+                  <span class="fsc-cap-kpi-sub num">${esc(depthPreset.shortLabel)} well · WT ~${Math.round(a.waterTableDepthFt)} ft${esc(ratioStr)}</span>
+                  <span class="fsc-cap-kpi-sub num">${esc(modelCheckStr)}</span>
+                </div>
               </div>
-              <div class="fsc-cap-stat">
-                <span class="fsc-cap-stat-val">~${Math.round(a.waterTableDepthFt)} ft</span>
-                <span class="fsc-cap-stat-lbl">Water table</span>
+            `;
+          } else {
+            kpiHtml = `
+              <div class="fsc-cap-stats num">
+                <div class="fsc-cap-stat">
+                  <span class="fsc-cap-stat-val">${a.speedFtDay.toFixed(1)} ft/d</span>
+                  <span class="fsc-cap-stat-lbl">Flow speed</span>
+                </div>
+                <div class="fsc-cap-stat">
+                  <span class="fsc-cap-stat-val">~${Math.round(a.waterTableDepthFt)} ft</span>
+                  <span class="fsc-cap-stat-lbl">Water table</span>
+                </div>
+                <div class="fsc-cap-stat">
+                  <span class="fsc-cap-stat-val">${reach5Str}</span>
+                  <span class="fsc-cap-stat-lbl">5-yr reach</span>
+                </div>
               </div>
-              <div class="fsc-cap-stat">
-                <span class="fsc-cap-stat-val">${a.reach5YrMi >= 0.2 ? `${a.reach5YrMi.toFixed(1)} mi` : `${Math.round(a.reach5YrMi * 5280)} ft`}</span>
-                <span class="fsc-cap-stat-lbl">5-yr reach</span>
+            `;
+          }
+
+          // 2. Map overlay toggle for upgradient septics
+          const septicToggleHtml = wq
+            ? `
+              <div class="fsc-cap-toggle-row">
+                <label class="fsc-cap-toggle-lbl">
+                  <input type="checkbox" data-cap-toggle-septics="true"${captureShowSeptics ? " checked" : ""} />
+                  <span>Show upgradient septics on map (<span class="num">${wq.septicCounts.total.toLocaleString("en-US")}</span>)</span>
+                </label>
+                ${captureLazyLoading ? `<span class="fsc-cap-loading-note">Loading septic inventory…</span>` : ""}
               </div>
-            </div>
-          `;
+            `
+            : "";
+
+          // 3. "What Is Likely to Be in Your Water" section
+          let constituentsHtml = "";
+          if (wq && wq.constituents.length > 0) {
+            const prominent = wq.constituents.filter((c) => c.tier !== "low");
+            const lowList = wq.constituents.filter((c) => c.tier === "low");
+            const promRows = prominent
+              .map((c) => {
+                const badgeCls = c.tier === "likely" ? "is-likely" : "is-possible";
+                const measHtml = c.measuredNote
+                  ? `<span class="fsc-cap-const-meas num">${esc(c.measuredNote)}</span>`
+                  : "";
+                return `
+                  <div class="fsc-cap-const-row">
+                    <div class="fsc-cap-const-head">
+                      <span class="fsc-cap-const-name">${esc(c.name)}</span>
+                      <span class="fsc-cap-const-badge ${badgeCls}">${esc(c.tierLabel)}</span>
+                    </div>
+                    <p class="fsc-cap-const-reason">${esc(c.reason)}</p>
+                    ${measHtml}
+                  </div>
+                `;
+              })
+              .join("");
+
+            let lowHtml = "";
+            if (lowList.length > 0) {
+              const lowNames = lowList.map((c) => c.name).join(", ");
+              const lowDetailRows = lowList
+                .map(
+                  (c) => `
+                    <div class="fsc-cap-const-row is-compact">
+                      <div class="fsc-cap-const-head">
+                        <span class="fsc-cap-const-name">${esc(c.name)}</span>
+                        <span class="fsc-cap-const-badge is-low">${esc(c.tierLabel)}</span>
+                      </div>
+                      <p class="fsc-cap-const-reason">${esc(c.reason)}</p>
+                    </div>
+                  `
+                )
+                .join("");
+              lowHtml = `
+                <details class="fsc-cap-low-details">
+                  <summary class="fsc-cap-low-summary">
+                    <span class="fsc-cap-const-badge is-low">Low · Background (${lowList.length})</span>
+                    <span class="fsc-cap-low-names">${esc(lowNames)}</span>
+                  </summary>
+                  <div class="fsc-cap-const-list">${lowDetailRows}</div>
+                </details>
+              `;
+            }
+
+            let wqpLineHtml = "";
+            if (wq.nearestWqp) {
+              const nw = wq.nearestWqp;
+              const vals = [];
+              if (nw.nitrateN != null) vals.push(`NO3-N ${nw.nitrateN.toFixed(2)} mg/L`);
+              if (nw.chloride != null) vals.push(`Cl ${nw.chloride.toFixed(1)} mg/L`);
+              if (nw.arsenic != null) vals.push(`As ${nw.arsenic.toFixed(1)} ug/L`);
+              if (nw.ecoli != null) vals.push(`E. coli ${nw.ecoli} CFU/100 mL`);
+              if (vals.length > 0) {
+                wqpLineHtml = `
+                  <p class="fsc-cap-wqp-line num">
+                    Nearest public WQP ${esc(nw.siteType.toLowerCase())} (${esc(nw.name)}, ${(nw.distM / 1000).toFixed(1)} km): ${esc(vals.join(" · "))}${nw.sampleDate ? ` (${esc(nw.sampleDate.slice(0, 10))})` : ""}
+                  </p>
+                `;
+              }
+            }
+
+            constituentsHtml = `
+              <div class="fsc-cap-section">
+                <div class="fsc-cap-list-head">
+                  <span>What Is Likely to Be in Your Water</span>
+                  <span class="num">${prominent.length} flagged · ${lowList.length} background</span>
+                </div>
+                <div class="fsc-cap-const-list">${promRows || '<p class="fsc-cap-empty">No elevated contaminant pathways flagged; all 7 groups sit near valley background.</p>'}</div>
+                ${lowHtml}
+                ${wqpLineHtml}
+              </div>
+            `;
+          }
+
+          // 4. Expandable dilution math & assumptions
+          let mathHtml = "";
+          if (wq) {
+            const d = wq.dilution;
+            const facLines = wq.sanitaryFacilities.length
+              ? wq.sanitaryFacilities
+                  .map(
+                    (f) =>
+                      `<li>${esc(f.name)} — ${f.flowGpdMid.toLocaleString("en-US")} gpd mid, ${f.effluentNMid.toFixed(1)} mg/L N, ${f.screenM} m screen</li>`
+                  )
+                  .join("")
+              : "<li>None in active capture zone</li>";
+            const v = wq.vadose;
+            const pctConsMid = Array.isArray(d.pctConservative) ? d.pctConservative[1] : wq.pctTotal[1];
+            const lagMathStr = v
+              ? v.avgVadoseLagYr < 0.05
+                ? "&lt;0.1 yr"
+                : v.avgVadoseLagYr >= 10
+                  ? `${Math.round(v.avgVadoseLagYr)} yr`
+                  : `${v.avgVadoseLagYr.toFixed(1)} yr`
+              : "";
+            const vadoseMathHtml = v
+              ? `
+                    <span>Percolation to WT: ~${Math.round(v.deliveryPct)}% (${Math.round(v.divertPct)}% slope bypass · ${Math.round(v.etLossPct)}% ET)</span>
+                    <span>Soil transit lag: ${lagMathStr}</span>
+                    <span>Conservative solute share: ${fmtPct(pctConsMid)}</span>`
+              : "";
+            mathHtml = `
+              <details class="fsc-cap-math-details">
+                <summary class="fsc-cap-mit-summary">Show dilution math &amp; assumptions</summary>
+                <div class="fsc-cap-math-body num">
+                  <div class="fsc-cap-math-grid">
+                    <span>Darcy q<sub>0</sub>: ${d.q0Mday.toFixed(3)} m/d</span>
+                    <span>Porosity n<sub>e</sub>: ${d.neEff.toFixed(2)}</span>
+                    <span>Pore v: ${d.vPoreMday.toFixed(2)} m/d</span>
+                    <span>Mix b<sub>mix</sub>: ${d.bMixM[2]}–${d.bMixM[0]} m</span>
+                    <span>Dilution q<sub>gw</sub>: ${d.qGwM2d[2].toFixed(2)}–${d.qGwM2d[0].toFixed(2)} m²/d</span>
+                    <span>Mean path L: ${Math.round(d.meanAdvLengthM).toLocaleString("en-US")} m</span>
+                    <span>River atten: ${d.riverAttenPct.toFixed(1)}%</span>
+                    <span>Vadose N factor: ${d.vadoseN[0].toFixed(2)}–${d.vadoseN[2].toFixed(2)}</span>${vadoseMathHtml}
+                  </div>
+                  <p class="fsc-cap-math-note">
+                    Domestic septic flow: 160 / 246 / 360 gpd (Low / Mid / High) at 42 mg/L raw N (0.5x N for Advanced Treatment); +8.5% post-2018 gap on High bound.
+                  </p>
+                  <div class="fsc-cap-math-facs">
+                    <span class="fsc-cap-math-subhead">Active sanitary UIC / WWTP sites included:</span>
+                    <ul>${facLines}</ul>
+                  </div>
+                  <p class="fsc-cap-math-cite">
+                    Sources: Trihydro 2024 WQMP; Nelson Eng. &amp; Alder Env. 2018; WDEQ Class V UIC; USGS SIR 2013-5184 &amp; 2009-5160; M8a 3D Transport.
+                  </p>
+                </div>
+              </details>
+            `;
+          }
+
+          // 5. Existing clickable upgradient sources list + mitigated sites + well-testing CTA
           let listHtml = "";
           if (up.activeSources.length > 0) {
             const items = up.activeSources
@@ -2628,7 +2887,7 @@ function init() {
               </button>
             </div>
           `;
-          capReportEl.innerHTML = `${statsHtml}${listHtml}${mitHtml}${testingCtaHtml}`;
+          capReportEl.innerHTML = `${kpiHtml}${septicToggleHtml}${constituentsHtml}${mathHtml}${listHtml}${mitHtml}${testingCtaHtml}`;
         }
       }
 
@@ -2640,7 +2899,8 @@ function init() {
             { color: CAPTURE_TIERS[0].chipHex, name: "1-Year Zone", range: "Immediate concern" },
             { color: CAPTURE_TIERS[1].chipHex, name: "5-Year Zone", range: "Priority protection" },
             { color: CAPTURE_TIERS[2].chipHex, name: "15-Year Area", range: "Recharge zone" },
-            { color: "#c93b2b", name: "Ringed Site", range: "Mapped upstream risk", kind: "ring" },
+            { color: "#a84a28", name: "Upgradient Septic", range: "Mapped parcel dot" },
+            { color: "#c93b2b", name: "Ringed Site", range: "UIC / regulatory site", kind: "ring" },
           ],
           "Animated blue dots show groundwater flowing upgradient → into your location."
         );
@@ -2652,8 +2912,33 @@ function init() {
     updateFocusSheetToggleLabel();
   }
 
+  function refreshCaptureWaterQuality(analysis, upgradient) {
+    if (!analysis || !analysis.valid) {
+      captureWaterQuality = null;
+      return null;
+    }
+    const vplSummary =
+      valleyPlumes && typeof valleyPlumes.samplePointSummary === "function"
+        ? valleyPlumes.samplePointSummary(analysis.lat, analysis.lon, { depthKey: captureDepthKey })
+        : null;
+    captureWaterQuality = evaluateCaptureWaterQuality({
+      analysis,
+      flowField: loadedFlowField,
+      flowField3d: loadedFlowField3D,
+      septicGeojson: captureSepticCache,
+      wastewaterGapSummary: captureGapCache,
+      upgradientSources: upgradient,
+      wqStationsGeojson: captureWqpCache,
+      vplSummary,
+      benzenePpb: vplSummary?.benzene ?? null,
+      depthKey: captureDepthKey,
+    });
+    return captureWaterQuality;
+  }
+
   function runCaptureZoneAnalysis({ fitBounds = false } = {}) {
     if (!loadedFlowField) return;
+    const seq = captureRunSeq;
     const analysis = createCaptureZoneAnalysis({
       flowField: loadedFlowField,
       flowField3d: loadedFlowField3D,
@@ -2666,13 +2951,57 @@ function init() {
     captureAnalysis = analysis;
     const features = verifiedSources?.getFeatures?.() || [];
     captureUpgradient = evaluateUpgradientSources(analysis, { type: "FeatureCollection", features });
+
+    const needsLazy =
+      !captureSepticCache ||
+      !captureGapCache ||
+      !captureWqpCache ||
+      !(valleyPlumes?.getMeta?.()?.initialized);
+    captureLazyLoading = Boolean(analysis.valid && !captureSepticCache);
+
+    const wq = refreshCaptureWaterQuality(analysis, captureUpgradient);
     if (captureOverlay) {
       captureOverlay.setActive(focusedView === "capture");
-      captureOverlay.setAnalysis(analysis, captureUpgradient);
+      captureOverlay.setAnalysis(analysis, captureUpgradient, {
+        upgradientSeptics: wq?.upgradientSeptics || [],
+        showSeptics: captureShowSeptics,
+      });
     }
     renderFocusStoryCard();
     updateMapCoordsPill();
     scheduleUrlSync();
+
+    if (analysis.valid && needsLazy) {
+      Promise.all([
+        captureSepticCache ? Promise.resolve(captureSepticCache) : loadSeptic().catch(() => null),
+        captureGapCache ? Promise.resolve(captureGapCache) : loadWastewaterGapSummary().catch(() => null),
+        captureWqpCache ? Promise.resolve(captureWqpCache) : loadWqpStations().catch(() => null),
+        valleyPlumes && !valleyPlumes.getMeta?.()?.initialized
+          ? valleyPlumes.init().catch(() => null)
+          : Promise.resolve(null),
+      ])
+        .then(([septicData, gapData, wqpData]) => {
+          if (septicData) captureSepticCache = septicData;
+          if (gapData) captureGapCache = gapData;
+          if (wqpData) captureWqpCache = wqpData;
+          captureLazyLoading = false;
+          if (focusedView !== "capture" || seq !== captureRunSeq || captureAnalysis !== analysis) {
+            return;
+          }
+          const updatedWq = refreshCaptureWaterQuality(analysis, captureUpgradient);
+          if (captureOverlay) {
+            captureOverlay.setAnalysis(analysis, captureUpgradient, {
+              upgradientSeptics: updatedWq?.upgradientSeptics || [],
+              showSeptics: captureShowSeptics,
+            });
+          }
+          renderFocusStoryCard();
+        })
+        .catch(() => {
+          captureLazyLoading = false;
+        });
+    }
+
     if (fitBounds && analysis.valid && analysis.grid && waterMap?.map) {
       const g = analysis.grid;
       try {
@@ -3718,7 +4047,11 @@ function init() {
         if (focusedView === "capture" && captureAnalysis?.valid) {
           const features = verifiedSources?.getFeatures?.() || [];
           captureUpgradient = evaluateUpgradientSources(captureAnalysis, { type: "FeatureCollection", features });
-          captureOverlay?.setAnalysis(captureAnalysis, captureUpgradient);
+          const updatedWq = refreshCaptureWaterQuality(captureAnalysis, captureUpgradient);
+          captureOverlay?.setAnalysis(captureAnalysis, captureUpgradient, {
+            upgradientSeptics: updatedWq?.upgradientSeptics || [],
+            showSeptics: captureShowSeptics,
+          });
           renderFocusStoryCard();
         }
       },
@@ -5724,6 +6057,12 @@ function init() {
       })
       .catch(() => null);
   });
+  $("fsc-capture-report")?.addEventListener("change", (e) => {
+    const chk = e.target.closest("input[data-cap-toggle-septics]");
+    if (!chk) return;
+    captureShowSeptics = Boolean(chk.checked);
+    captureOverlay?.setShowSeptics?.(captureShowSeptics);
+  });
   $("fsc-capture-report")?.addEventListener("click", (e) => {
     const testBtn = e.target.closest("button[data-cap-open-testing]");
     if (testBtn) {
@@ -5734,6 +6073,7 @@ function init() {
           src: "well",
           lat: captureLat,
           lon: captureLon,
+          depthKey: captureDepthKey,
           label: captureLocationLabel || "Selected capture point",
         },
       });

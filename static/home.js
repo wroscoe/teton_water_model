@@ -625,14 +625,15 @@ function ensureHomeStyles() {
     }
     :where(.home-accuracy-note) {
       margin: 0 0 12px 0;
-      padding: 10px 13px;
+      padding: 10px 14px;
       border-left: 3px solid var(--border-strong);
       background: var(--surface-subtle);
       border-radius: 0 var(--radius) var(--radius) 0;
       color: var(--ink-secondary);
       font-size: 12px;
-      line-height: 1.55;
-      max-width: 92ch;
+      line-height: 1.5;
+      width: 100%;
+      max-width: none;
     }
     :where(.home-accuracy-note strong) {
       color: var(--ink);
@@ -1398,11 +1399,9 @@ export function renderHomePage(
           </div>
         </div>
         <p class="home-accuracy-note">
-          <strong>Accuracy &amp; data status:</strong> Every layer separates public regulatory records from screening estimates
-          (unsewered septic buildout, turf/ag loading). The model is largely untested against local private well tests and
-          should be read as <strong>directionally accurate</strong> rather than a substitute for sampling your own well.
-          Adding local private well test results (concentration, depth, and approximate location) and agency monitoring logs
-          is the fastest way to calibrate and improve accuracy into the strongest predictive groundwater tool for Teton County.
+          <strong>Accuracy &amp; data status:</strong> Public regulatory records are kept separate from screening estimates
+          (septic and turf/ag loading). Results are <strong>directionally accurate</strong>, not a substitute for testing your
+          own well—sharing private well lab results (concentration, depth, approximate location) is the fastest way to improve accuracy.
         </p>
         <div class="home-data-footer-links">
           <button type="button" class="btn-link" data-home-action="data-sources">Full Data Sources &amp; Sizes →</button>

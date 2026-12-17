@@ -194,6 +194,11 @@ export function createCaptureZoneAnalysis({
       depthKey: preset.key,
       depthFt: preset.depthFt,
       computeMs: 0,
+      weightGrid: null,
+      cellAreaM2: 0,
+      meanAdvLengthM: 0,
+      riverAttenPct: 0,
+      weightAt: () => 0,
       classifyPoint: () => ({ inZone: false, tier: 0, travelDays: Infinity, travelYears: Infinity }),
     };
   }
@@ -271,7 +276,9 @@ export function createCaptureZoneAnalysis({
   const recLon = new Float32Array(N * maxRecPerParticle);
   const recLat = new Float32Array(N * maxRecPerParticle);
   const recDay = new Uint16Array(N * maxRecPerParticle);
+  const recAdvWt = new Float32Array(N * maxRecPerParticle);
   const recCount = new Uint16Array(N);
+  const streamCaptureDepthFt = 150;
 
   let minLon = targetLon;
   let maxLon = targetLon;
@@ -281,6 +288,8 @@ export function createCaptureZoneAnalysis({
   const reachMaxM = [0, 0, 0]; // 1yr, 5yr, 15yr
   let boundaryOrigins = 0;
   let losingRiverOrigins = 0;
+  let totalAdvDist = 0;
+  let totalAttenAdvDist = 0;
   const flowlines = [];
   const flowlineStep = Math.max(1, Math.floor(N / 32));
 
@@ -296,12 +305,14 @@ export function createCaptureZoneAnalysis({
     recLon[baseIdx] = pLon;
     recLat[baseIdx] = pLat;
     recDay[baseIdx] = 0;
+    recAdvWt[baseIdx] = 0;
     kRec = 1;
 
     const keepLine = (i % flowlineStep) === 0 && flowlines.length < 32;
     const linePts = keepLine ? [[pLon, pLat, 0]] : null;
 
     let day = 0;
+    let surv = 1.0;
     let particleTouchedLosing = false;
     for (let step = 1; step <= nSteps; step++) {
       const v1 = sampleVelocity(pLon, pLat);
@@ -366,6 +377,20 @@ export function createCaptureZoneAnalysis({
       pLat = nextLat;
       day = step * dt;
 
+      // Per-particle river/sink survival attenuation after >60 d (step > 12)
+      const sc = checkNext.streamCode;
+      if (step > 12) {
+        if (sc === 6) {
+          surv = Math.min(surv, 0.35);
+        }
+        if (preset.depthFt <= streamCaptureDepthFt && (sc === 4 || sc === 5)) {
+          surv *= 0.85;
+        }
+      }
+      const effAdvDist = ds * surv;
+      totalAdvDist += ds;
+      totalAttenAdvDist += effAdvDist;
+
       if (pLon < minLon) minLon = pLon;
       if (pLon > maxLon) maxLon = pLon;
       if (pLat < minLat) minLat = pLat;
@@ -380,6 +405,7 @@ export function createCaptureZoneAnalysis({
         recLon[baseIdx + kRec] = pLon;
         recLat[baseIdx + kRec] = pLat;
         recDay[baseIdx + kRec] = Math.min(65535, Math.round(day));
+        recAdvWt[baseIdx + kRec] = effAdvDist;
         kRec++;
       }
       if (linePts && (step % 36 === 0 || step === nSteps)) {
@@ -387,7 +413,7 @@ export function createCaptureZoneAnalysis({
       }
 
       // Track losing-river influence without artificially blocking underflow across the reach
-      if (checkNext.streamCode === 6 && day > 60 && !particleTouchedLosing) {
+      if (sc === 6 && day > 60 && !particleTouchedLosing) {
         losingRiverOrigins++;
         particleTouchedLosing = true;
       }
@@ -418,10 +444,11 @@ export function createCaptureZoneAnalysis({
   const dLat = (gMaxLat - gMinLat) / ny;
   const cellAreaM2 = (dLon * mLon0) * (dLat * mLat0);
 
-  // Per-tier visitation density + minimum travel day
+  // Per-tier visitation density + minimum travel day + advection-path-length density
   const hits1 = new Float32Array(nPix);
   const hits5 = new Float32Array(nPix);
   const hits15 = new Float32Array(nPix);
+  const rawAdvLen = new Float32Array(nPix);
   const minDayGrid = new Uint16Array(nPix);
   minDayGrid.fill(65535);
 
@@ -439,6 +466,7 @@ export function createCaptureZoneAnalysis({
       if (d <= 365) hits1[idx] += 1;
       if (d <= 1825) hits5[idx] += 1;
       hits15[idx] += 1;
+      rawAdvLen[idx] += recAdvWt[baseIdx + k];
     }
   }
 
@@ -474,6 +502,16 @@ export function createCaptureZoneAnalysis({
   const sm1 = smoothField(hits1);
   const sm5 = smoothField(hits5);
   const sm15 = smoothField(hits15);
+  // Integral-preserving 2-pass [1,2,1]/4 smoothed advection-path-density weightGrid (m^-1)
+  const smAdvLen = smoothField(rawAdvLen);
+  const weightGrid = new Float32Array(nPix);
+  const invWeightNorm = cellAreaM2 > 0 ? 1 / (N * cellAreaM2) : 0;
+  for (let p = 0; p < nPix; p++) {
+    weightGrid[p] = smAdvLen[p] * invWeightNorm;
+  }
+  const meanAdvLengthM = N > 0 ? totalAdvDist / N : 0;
+  const riverAttenPct =
+    totalAdvDist > 0 ? clamp(((totalAdvDist - totalAttenAdvDist) / totalAdvDist) * 100, 0, 100) : 0;
 
   // Stamp the wellhead cell itself into tier 1 so the origin is always enclosed cleanly
   const c0 = clamp(Math.floor((targetLon - gMinLon) / dLon), 0, nx - 1);
@@ -573,6 +611,31 @@ export function createCaptureZoneAnalysis({
     };
   }
 
+  function weightAt(pLon, pLat) {
+    if (pLon < gMinLon || pLon > gMaxLon || pLat < gMinLat || pLat > gMaxLat) {
+      return 0;
+    }
+    const c = clamp(Math.floor((pLon - gMinLon) / dLon), 0, nx - 1);
+    const r = clamp(Math.floor((gMaxLat - pLat) / dLat), 0, ny - 1);
+    const w = weightGrid[r * nx + c];
+    if (w > 0) return w;
+    if (classifyPoint(pLon, pLat).inZone) {
+      let maxNb = 0;
+      for (let dr = -1; dr <= 1; dr++) {
+        const rr = r + dr;
+        if (rr < 0 || rr >= ny) continue;
+        for (let dc = -1; dc <= 1; dc++) {
+          const cc = c + dc;
+          if (cc < 0 || cc >= nx) continue;
+          const nw = weightGrid[rr * nx + cc];
+          if (nw > maxNb) maxNb = nw;
+        }
+      }
+      return 0.4 * maxNb;
+    }
+    return 0;
+  }
+
   const computeMs = (typeof performance !== "undefined" ? performance.now() : Date.now()) - t0;
 
   return {
@@ -595,6 +658,11 @@ export function createCaptureZoneAnalysis({
     isMountainFlank: Number(s0.geolClass) === 6 || (Number(s0.groundFt) || 0) > 7415,
     boundaryOriginPct: Math.round((boundaryOrigins / N) * 100),
     losingRiverOriginPct: Math.round((losingRiverOrigins / N) * 100),
+    weightGrid,
+    cellAreaM2,
+    meanAdvLengthM,
+    riverAttenPct,
+    weightAt,
     zone1YrAcres: cells1 * cellAreaM2 * SQ_M_TO_ACRES,
     zone5YrAcres: cells5 * cellAreaM2 * SQ_M_TO_ACRES,
     zone15YrAcres: cells15 * cellAreaM2 * SQ_M_TO_ACRES,
@@ -663,8 +731,14 @@ export function evaluateUpgradientSources(analysis, sourcesGeojson) {
       id: p.id || p.permit_id || p.name || `${sLon},${sLat}`,
       name: p.name || "Public-Record Regulatory Site",
       category: p.category || p.source_type || "site",
+      sourceType: p.source_type || "",
       agency: p.source_agency || "",
       status: p.status || (isResolved ? "Resolved" : "Active"),
+      loadTier: p.load_tier || "",
+      subtype: p.subtype || "",
+      nWellsMerged: p.n_wells_merged != null ? Number(p.n_wells_merged) : null,
+      permitNo: p.permit_no || "",
+      weight: typeof analysis.weightAt === "function" ? analysis.weightAt(Number(sLon), Number(sLat)) : 0,
       contaminants: contams,
       tier: hit.tier,
       travelDays: hit.travelDays,
@@ -722,6 +796,8 @@ export function createCaptureZoneOverlay(map) {
   if (!map || typeof L === "undefined") {
     return {
       setAnalysis: () => {},
+      setUpgradientSeptics: () => {},
+      setShowSeptics: () => {},
       clear: () => {},
       setActive: () => {},
       destroy: () => {},
@@ -740,6 +816,8 @@ export function createCaptureZoneOverlay(map) {
   let rafId = null;
   let currentAnalysis = null;
   let currentUpgradient = null;
+  let currentUpgradientSeptics = [];
+  let showSeptics = true;
   let animPhase = 0;
   let lastFrameMs = 0;
 
@@ -1026,6 +1104,38 @@ export function createCaptureZoneOverlay(map) {
       ctx.restore();
     }
 
+    // 2.5. Upgradient septic / unsewered parcel markers inside capture zone (tier > 0)
+    if (showSeptics && currentUpgradientSeptics.length > 0) {
+      ctx.save();
+      for (let i = 0; i < currentUpgradientSeptics.length; i++) {
+        const s = currentUpgradientSeptics[i];
+        if (!s || !(s.tier > 0)) continue;
+        const sp = map.latLngToContainerPoint([s.lat, s.lon]);
+        if (sp.x < -8 || sp.x > cssW + 8 || sp.y < -8 || sp.y > cssH + 8) continue;
+        if (s.kind === "permitted") {
+          const rad = s.tier === 1 ? 3.2 : 2.4;
+          const alpha = s.tier === 1 ? 0.80 : s.tier === 2 ? 0.62 : 0.42;
+          ctx.beginPath();
+          ctx.arc(sp.x, sp.y, rad, 0, Math.PI * 2);
+          ctx.fillStyle = `rgba(168, 74, 40, ${alpha})`;
+          ctx.fill();
+          ctx.strokeStyle = `rgba(247, 246, 242, ${(alpha * 0.92).toFixed(2)})`;
+          ctx.lineWidth = 0.8;
+          ctx.stroke();
+        } else {
+          const alpha = s.tier === 1 ? 0.88 : s.tier === 2 ? 0.68 : 0.48;
+          ctx.beginPath();
+          ctx.arc(sp.x, sp.y, 2.2, 0, Math.PI * 2);
+          ctx.fillStyle = `rgba(247, 246, 242, ${alpha})`;
+          ctx.fill();
+          ctx.strokeStyle = `rgba(158, 107, 36, ${alpha})`;
+          ctx.lineWidth = 1.2;
+          ctx.stroke();
+        }
+      }
+      ctx.restore();
+    }
+
     // 3. Highlight rings around active verified regulatory sources inside the capture zone
     const upSources = currentUpgradient?.activeSources || [];
     for (let i = 0; i < upSources.length; i++) {
@@ -1046,6 +1156,30 @@ export function createCaptureZoneOverlay(map) {
       ctx.strokeStyle = tierColor;
       ctx.lineWidth = 2.0;
       ctx.stroke();
+
+      // Inner diamond badge on sanitary UIC / WWTP facilities to distinguish from domestic septics
+      const st = String(s.sourceType || "").toLowerCase();
+      const isSanitaryFac =
+        st === "uic_5d" ||
+        st === "uic_5f" ||
+        st === "commercial_septic" ||
+        st === "commercial_septic_nov" ||
+        s.category === "wwtp" ||
+        s.id === "wypdes_WY0095320";
+      if (isSanitaryFac) {
+        const d = 3.5;
+        ctx.beginPath();
+        ctx.moveTo(sp.x, sp.y - d);
+        ctx.lineTo(sp.x + d, sp.y);
+        ctx.lineTo(sp.x, sp.y + d);
+        ctx.lineTo(sp.x - d, sp.y);
+        ctx.closePath();
+        ctx.fillStyle = tierColor;
+        ctx.fill();
+        ctx.strokeStyle = "#f7f6f2";
+        ctx.lineWidth = 1.0;
+        ctx.stroke();
+      }
     }
 
     // 4. Target well / home pin with on-map lat/lon coordinates
@@ -1138,10 +1272,18 @@ export function createCaptureZoneOverlay(map) {
   layer.addTo(map);
 
   return {
-    setAnalysis(analysis, upgradient = null) {
+    setAnalysis(analysis, upgradient = null, opts = null) {
       const hasCoords = analysis && Number.isFinite(analysis.lat) && Number.isFinite(analysis.lon);
       currentAnalysis = hasCoords ? analysis : null;
       currentUpgradient = upgradient || null;
+      if (opts && "upgradientSeptics" in opts) {
+        currentUpgradientSeptics = Array.isArray(opts.upgradientSeptics) ? opts.upgradientSeptics : [];
+      } else if (!hasCoords) {
+        currentUpgradientSeptics = [];
+      }
+      if (opts && "showSeptics" in opts) {
+        showSeptics = Boolean(opts.showSeptics);
+      }
       if (currentAnalysis) {
         if (currentAnalysis.valid) {
           rebuildOffscreen(currentAnalysis);
@@ -1158,9 +1300,22 @@ export function createCaptureZoneOverlay(map) {
         syncLoop();
       }
     },
+    setUpgradientSeptics(list) {
+      currentUpgradientSeptics = Array.isArray(list) ? list : [];
+      if (active && currentAnalysis) {
+        drawFrame();
+      }
+    },
+    setShowSeptics(flag) {
+      showSeptics = Boolean(flag);
+      if (active && currentAnalysis) {
+        drawFrame();
+      }
+    },
     clear() {
       currentAnalysis = null;
       currentUpgradient = null;
+      currentUpgradientSeptics = [];
       clearCanvas();
       syncLoop();
     },
